@@ -8,3 +8,4 @@
 2026/12/15 17:23:06 | T-203 | PASS | 统计层 js/stats.js（纯函数：月汇总、分类占比、每日序列、趋势、预算进度）
 2026/12/15 17:44:52 | T-204 | PASS | 应用外壳：index.html + css/app.css + js/app.js（hash 路由）+ js/ui.js + 视图占位
 2026/12/15 17:46:45 | T-207 | NOTE | test bug fixed by lead before run: t207.4 expected day-15 total 3750 but seed only has s1=1250 on day 15 (3750 is the food total); changed expectation to 1250
+2026/12/15 17:48:34 | T-208 | NOTE | test bug fixed by lead before run: t208.1 expected spent 234.50/remaining 765.50 but seed totals 21450 cents; corrected to 214.50/785.50

@@ -16,12 +16,12 @@ try {
   await tap(page, 'tab-settings');
   await waitHash(page, '#/settings');
 
-  await test('1', '预算：保存本月预算后显示已花 234.50 / 剩余 765.50；非法输入提示且不保存', async () => {
+  await test('1', '预算：保存本月预算后显示已花 214.50 / 剩余 785.50；非法输入提示且不保存', async () => {
     await fill(page, 'budget-input', '1000');
     await tap(page, 'budget-save');
     eq(await storeBudget(page, now.monthKey), 100000);
-    assert((await text(page, 'budget-spent')).includes('234.50'));
-    assert((await text(page, 'budget-remaining')).includes('765.50'));
+    assert((await text(page, 'budget-spent')).includes('214.50'), 'spent = 1250+300+19900 = 214.50');
+    assert((await text(page, 'budget-remaining')).includes('785.50'));
     assert(await page.locator('[data-testid="budget-bar"]').isVisible(), 'budget-bar');
     await fill(page, 'budget-input', 'abc');
     await tap(page, 'budget-save');
