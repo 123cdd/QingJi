@@ -1,0 +1,18 @@
+
+===== t211.mjs =====
+
+== T-211 设计系统 + 图标库 ==
+  ok   T-211.1  js/icons.js：icon(name) 返回 24×24 线性 SVG（viewBox、aria-hidden、currentColor），ICON_NAMES 覆盖全部必需图标，每个图标都有实际图形
+  ok   T-211.2  css/app.css 令牌：--primary / --grad-primary / --expense / --income / --radius-card / --shadow-card / --bg 在浅色与深色下都有定义，且深色 --bg 与浅色不同
+  ok   T-211.3  运行时：:root 计算样式含设计令牌，深色主题下 --bg 与浅色不同；Tab 栏 4 个图标为 SVG，无 emoji；所有可点控件 ≥44
+  ok   T-211.4  记一笔页分类网格：每个分类是 SVG 图标圆（无 emoji），5 列，选中项有可见环
+  ok   T-211.5  应用图标：icon-512.png 为 512×512 圆角（角透明）、颜色丰富；icon-maskable-512.png 角不透明；manifest 引用的图标都存在
+  ok   T-211.6  回归：Tab 切换四个页面无横向溢出、无控制台错误
+
+6/6 checks passed
+
+===== SUMMARY =====
+PASS  t211.mjs  3.1s
+1/1 files passed
+
+[exit code: 0]

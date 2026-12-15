@@ -295,8 +295,8 @@
       "id": "T-211",
       "title": "设计系统 + SVG 图标库 + 应用图标（去 emoji）",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "css/app.css",
         "js/icons.js",
@@ -313,7 +313,13 @@
         "js/icons.js 导出 icon(name,{size,className})（返回 <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"> 内含图形、stroke currentColor）、ICON_NAMES、hasIcon、categoryIconName(cat)；内置 ≥40 个图标：四个 tab、20 个内置分类、以及工具图标",
         "底部 tab 栏四个图标为 SVG；记一笔页分类网格全部为 SVG 图标（无 emoji），5 列，选中态有明显描边/阴影",
         "icons/icon-512.png 为 512×512 含渐变的应用图标，icons/icon-maskable-512.png 四角不透明（maskable），icon-192.png 192×192；manifest 名称含“轻记”并声明这些图标"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T11:53:49.395Z",
+        "exitCode": 0,
+        "log": "runs/T-211-20261215-192016/verify.log",
+        "seconds": 3.2
+      }
     },
     {
       "id": "T-212",
