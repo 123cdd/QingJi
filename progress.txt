@@ -13,3 +13,5 @@
 2026/12/15 17:53:55 | T-205 | PASS | 记一笔页：js/keypad.js + js/views/add.js
 2026/12/15 18:01:47 | T-206 | PASS | 明细页 js/views/list.js（按日分组、月份切换、搜索、编辑对话框、删除二次确认）
 2026/12/15 18:02:58 | T-210 | NOTE | test bug fixed by lead before run: t210.7 tapped category travel (旅行) but expected 交通 in the row; corrected to 旅行
+2026/12/15 18:14:04 | T-207 | PASS | 统计页：js/charts.js + js/views/stats.js（SVG 环图 / 每日柱状 / 6 个月趋势）
+2026/12/15 18:15:23 | T-205 | NOTE | flaky t205.2 root cause (found by lead after T-207 report): test helper key() first tapped the keypad container center, which sometimes landed on a digit key (12.65 instead of 12.55); removed the stray tap, 3/3 green
