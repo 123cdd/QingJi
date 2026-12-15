@@ -16,3 +16,5 @@
 2026/12/15 18:14:04 | T-207 | PASS | 统计页：js/charts.js + js/views/stats.js（SVG 环图 / 每日柱状 / 6 个月趋势）
 2026/12/15 18:15:23 | T-205 | NOTE | flaky t205.2 root cause (found by lead after T-207 report): test helper key() first tapped the keypad container center, which sometimes landed on a digit key (12.65 instead of 12.55); removed the stray tap, 3/3 green
 2026/12/15 18:25:17 | T-208 | PASS | 设置页 js/views/settings.js（预算、分类管理、主题、货币符号、导出/导入、清空）
+2026/12/15 18:37:13 | T-209 | PASS | PWA：manifest.webmanifest + icons + sw.js 离线缓存 + index.html 元信息
+2026/12/15 18:37:31 | T-209 | NOTE | card text fixed by lead after PASS: sw registration lives in an inline script in index.html (card said js/app.js); implementer noted tests/t209.mjs test 5 can hang forever before sw.js exists (serviceWorker.ready has no timeout) - acceptable since verify only runs after implementation

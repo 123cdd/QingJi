@@ -1,0 +1,12 @@
+
+== T-209 PWA：manifest / icons / sw.js ==
+  ok   T-209.1  manifest.webmanifest：name/short_name/start_url/display=standalone/lang=zh-CN/theme_color/background_color，icons 含 192 与 512 的 PNG 且至少一个 maskable
+  ok   T-209.2  图标文件真实存在，PNG 签名与 IHDR 尺寸和 manifest 声明一致
+  ok   T-209.3  sw.js：缓存名带版本号、PRECACHE 清单里的每个文件都存在、注册 install/activate/fetch 监听
+  ok   T-209.4  index.html：manifest 链接、theme-color、mobile-web-app-capable、apple-touch-icon；css tabbar 使用 env(safe-area-inset-bottom)
+  ok   T-209.5  E2E: Service Worker 注册并接管页面；离线刷新后仍可打开并切换页面；无控制台错误
+  ok   T-209.6  HTTP: manifest 与图标可获取，MIME 正确（application/manifest+json、image/png）
+
+6/6 checks passed
+
+[exit code: 0]
