@@ -21,3 +21,4 @@
 2026/12/15 19:00:39 | T-210 | PASS | 安卓适配总审计 + README（多视口 / 深色模式 / 返回键 / 极端数据 / 完整回归）
 2026/12/15 19:01:06 | T-210 | NOTE | card text fixed by lead after PASS: prompt card claimed LAN http://<IP>:5173 gives offline PWA, but Service Workers only register on https:// or http://localhost (README documents adb reverse / chrome flag / HTTPS); prompt said run-all has 9 test files, actual 10 (t201-t210). All cards T-201..T-210 PASS.
 2026/12/15 19:53:49 | T-211 | PASS | 设计系统 + SVG 图标库 + 应用图标（去 emoji）
+2026-12-15 19:58 | T-212 | TEST-FIX | t212 用例 4 期望值写错（并列应为最近日期优先 → transport,salary,food）；implementer 上报矛盾后由 lead 修测试，规则不变。

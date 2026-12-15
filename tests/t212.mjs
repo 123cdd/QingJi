@@ -74,7 +74,7 @@ await test('4', 'stats.frequentCategories(records, categories, { limit, sinceDat
   ];
   const hidden = cats.map((c) => (c.id === 'pet' ? { ...c, hidden: true } : c));
   const f = stats.frequentCategories(records, hidden, { sinceDate: '2026-12-01' });
-  eq(f.map((c) => c.id).join(','), 'transport,food,salary', 'pet hidden, 11月 record excluded, tie food/salary → later date first');
+  eq(f.map((c) => c.id).join(','), 'transport,salary,food', 'pet hidden, 11月 record excluded, tie food/salary → later date first');
   eq(stats.frequentCategories(records, hidden, { limit: 2, sinceDate: '2026-12-01' }).length, 2);
   eq(stats.frequentCategories([], hidden, { sinceDate: '2026-12-01' }).length, 0);
   const all = stats.frequentCategories(records, cats, { sinceDate: '2026-01-01', limit: 1 });
