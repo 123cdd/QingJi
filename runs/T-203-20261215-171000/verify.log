@@ -1,0 +1,12 @@
+
+== T-203 统计层 js/stats.js ==
+  ok   T-203.1  monthKey / monthRange / daysInMonth / monthLabel / shiftMonth
+  ok   T-203.2  summarize(records, {year, month}) -> { expense, income, balance, count }（只统计当月）
+  ok   T-203.3  breakdownByCategory(records, categories, {year, month, kind})：按金额降序，带 name/icon/color/total/count/ratio，不含零
+  ok   T-203.4  dailySeries(records, {year, month, kind})：长度=当月天数，每项 {day, date, total}
+  ok   T-203.5  monthlyTrend(records, endDate, months=6)：最近 N 个月（含 endDate 所在月），旧→新
+  ok   T-203.6  budgetProgress(records, {year, month, budgetCents, today})：已花/剩余/比例/剩余天数/日均可用
+
+6/6 checks passed
+
+[exit code: 0]

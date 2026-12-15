@@ -1,0 +1,18 @@
+
+== T-202 存储层 js/store.js ==
+  ok   T-202.1  createStore(storage?)：无 storage 时纯内存；首次加载带 20 个默认分类、记录为空
+  ok   T-202.2  addRecord/getRecord/listRecords：返回带 id 的记录；非法输入抛中文 Error
+  ok   T-202.3  listRecords 排序：日期降序，同日按创建时间降序
+  ok   T-202.4  listRecords(filter)：year/month、kind、categoryId、keyword（备注或分类名）、from/to
+  ok   T-202.5  updateRecord / deleteRecord
+  ok   T-202.6  持久化：写入 localStorage 兼容对象，键 qingji.v1，JSON 含 version:1/records；新实例读回；损坏数据不抛错
+  ok   T-202.7  分类：addCategory（自定义 id c-N、不可与同类型重名）/updateCategory/setCategoryHidden/deleteCategory（内置或使用中不可删）
+  ok   T-202.8  预算：getBudget 默认 0，setBudget 校验月份与整数分
+  ok   T-202.9  设置：默认 currency ¥ / theme auto；updateSettings 校验取值
+  ok   T-202.10  exportJSON / importJSON(merge|replace)
+  ok   T-202.11  exportCSV：表头 + 金额两位小数 + 分类名 + 逗号/引号转义
+  ok   T-202.12  clearAll 清空记录/预算/设置并恢复默认分类；subscribe 在每次变更后回调、可取消
+
+12/12 checks passed
+
+[exit code: 0]

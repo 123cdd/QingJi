@@ -1,0 +1,12 @@
+
+== T-201 领域模型：js/money.js + js/categories.js + js/domain.js ==
+  ok   T-201.1  js/money.js: parseAmount 把用户输入解析为整数分（最多两位小数、最多 9 位整数）
+  ok   T-201.2  js/money.js: formatAmount / formatMoney / sumCents
+  ok   T-201.3  js/categories.js: 20 个内置分类字段完整、id 唯一、返回深拷贝；makeCategoryId / validateCategory
+  ok   T-201.4  js/domain.js: createRecord 生成完整记录、唯一 id、默认空备注/账户
+  ok   T-201.5  js/domain.js: validateRecord 校验类型/金额/分类归属/真实日历日期/备注长度/账户
+  ok   T-201.6  js/domain.js: isValidDate 闰年/格式；ACCOUNTS 固定四种
+
+6/6 checks passed
+
+[exit code: 0]

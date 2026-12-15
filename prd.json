@@ -7,8 +7,8 @@
       "id": "T-201",
       "title": "领域模型：金额 / 分类 / 记录（js/money.js, js/categories.js, js/domain.js）",
       "priority": 1,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/money.js",
         "js/categories.js",
@@ -22,14 +22,20 @@
         "js/categories.js 导出 makeCategoryId(categories)->'c-N'（N 为现有最大 c-N + 1）、validateCategory(cat)->null 或中文错误文案（名称 1–8 字去空格、图标非空、kind ∈ expense|income、color 形如 #rrggbb）",
         "js/domain.js 导出 ACCOUNTS=['现金','微信','支付宝','银行卡']、createRecord(input)->记录（生成 ≥6 位唯一 id、createdAt/updatedAt 为 ISO、note/account 默认 ''）、validateRecord(rec, categories)->null 或中文错误文案（kind、amountCents 正整数、categoryId 存在且类型匹配、真实日历日期 YYYY-MM-DD、note ≤200 字、account ∈ ACCOUNTS 或 ''；隐藏分类仍有效）、isValidDate(str)",
         "三个模块都是纯 ES 模块，不访问 DOM，Node 可直接 import；所有错误文案为中文"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T09:09:23.476Z",
+        "exitCode": 0,
+        "log": "runs/T-201-20261215-170426/verify.log",
+        "seconds": 0.1
+      }
     },
     {
       "id": "T-202",
       "title": "存储层 js/store.js（localStorage 持久化、CRUD、分类、预算、设置、导入导出、订阅）",
       "priority": 2,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/store.js"
       ],
@@ -37,22 +43,28 @@
       "acceptance": [
         "createStore(storage?)：不传 storage 时纯内存；首次加载含 20 个默认分类、记录为空、预算 0、设置 {currency:'¥', theme:'auto'}",
         "addRecord(input) 先用 validateRecord 校验，失败抛中文 Error（文案含“金额/分类/日期”等字样）；getRecord(id)；listRecords(filter?) 按 date 降序、同日按 createdAt 降序；filter 支持 {year, month, kind, categoryId, keyword(匹配备注或分类名), from, to}",
-        "updateRecord(id, patch) 未知 id 抛含“不存在/找不到”的 Error；deleteRecord(id)->boolean",
+        "updateRecord(id, patch) 未知 id 抛含“不存在/找不到”的 Error；deleteRecord(id)->boolean；addRecord 若显式传入 id/createdAt/updatedAt 则沿用（tests/e2e.mjs seedRecords 造数依赖，id 重复抛错）",
         "持久化到 storage 键 qingji.v1，JSON 形如 {version:1, records, categories, budgets, settings}；JSON 损坏时重置为初始状态且不抛错",
         "addCategory({name,icon,kind,color})->分类（id 形如 c-N，同类型重名抛错）；updateCategory；setCategoryHidden(id, hidden)；deleteCategory(id)->boolean（内置或仍被记录引用的分类返回 false）",
-        "getBudget(month)->整数分（默认 0）；setBudget(month, cents)：月份非 YYYY-MM 抛含“月份”的 Error，金额非正整数抛含“预算”的 Error",
-        "getSettings()；updateSettings({currency, theme})：currency 仅 ¥/$/€/£，theme 仅 auto/light/dark，非法值抛中文 Error",
+        "getBudget(month)->整数分（默认 0）；setBudget(month, cents)：月份非 YYYY-MM 抛含“月份”的 Error，金额非“不小于 0 的整数”抛含“预算”的 Error（t202.8：setBudget(month, 0) 合法，表示取消预算）",
+        "getSettings()；updateSettings({currency, theme})：currency 为单个货币符号字符（默认 ¥，设置页提供 ¥/$/€/£），theme 仅 auto/light/dark，非法值抛中文 Error",
         "exportJSON()->字符串（信封 {app:'qingji', version:1, exportedAt, records, categories, budgets, settings}）；importJSON(text, 'merge'|'replace')->{added, updated}（非法 JSON / 信封 / 记录抛中文 Error；replace 同时替换预算与分类）",
         "exportCSV()：首行表头 id,kind,amount,date,category,account,note,createdAt；金额两位小数；分类显示名称；含逗号/引号的字段按 RFC 4180 转义",
         "clearAll() 清空记录/预算/设置并恢复默认分类；subscribe(fn)->取消函数，每次数据变更回调一次"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T09:16:32.597Z",
+        "exitCode": 0,
+        "log": "runs/T-202-20261215-170632/verify.log",
+        "seconds": 0.2
+      }
     },
     {
       "id": "T-203",
       "title": "统计层 js/stats.js（纯函数：月汇总、分类占比、每日序列、趋势、预算进度）",
       "priority": 3,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/stats.js"
       ],
@@ -64,14 +76,20 @@
         "dailySeries(records, {year, month, kind})->长度=当月天数 的 [{day, date, total}]，无数据的天 total=0",
         "monthlyTrend(records, endDate, months=6)->从旧到新的 [{month:'YYYY-MM', expense, income}]",
         "budgetProgress(records, {year, month, budgetCents, today?})->{budget, spent, remaining, ratio, daysTotal, daysLeft, dailyAllowance}；today 缺省取真实时钟；ratio 为 0–1 小数"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T09:23:06.836Z",
+        "exitCode": 0,
+        "log": "runs/T-203-20261215-171000/verify.log",
+        "seconds": 0.1
+      }
     },
     {
       "id": "T-204",
       "title": "应用外壳：index.html + css/app.css + js/app.js（hash 路由）+ js/ui.js + 视图占位",
       "priority": 4,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "index.html",
         "css/app.css",
@@ -86,12 +104,18 @@
       "acceptance": [
         "index.html：<html lang=zh-CN>、viewport 含 width=device-width, initial-scale=1, viewport-fit=cover、theme-color、<title> 含“轻记/记账”、<div id=\"view\">、data-testid=\"tabbar\" 内四个 Tab（data-testid=tab-add/list/stats/settings，href 分别 #/add #/list #/stats #/settings）、<link href=\"css/app.css\">、<script type=\"module\" src=\"js/app.js\">",
         "css/app.css：定义 --bg --surface --text --muted --primary --border --radius；深色模式（prefers-color-scheme: dark 与 [data-theme=dark]）；tabbar 使用 env(safe-area-inset-bottom)；min-height: 100vh 与 100dvh；touch-action: manipulation；-webkit-tap-highlight-color: transparent；.tab min-height ≥ 44px；input 字号 ≥ 16px（避免安卓聚焦缩放）",
-        "js/app.js：用 location.hash + hashchange 路由，import ./views/add.js|list.js|stats.js|settings.js 并调用 mount(container, ctx)；ctx = { store, navigate(hash), refresh(), toast(msg), confirm(opts)->Promise<boolean>, categories, settings }；未知路由回退到 #/add；切换视图前调用上一个视图 mount 返回的 unmount？()；store = createStore(localStorage) 全局唯一",
-        "js/ui.js 导出 h(tag, props, ...children)、toast(message)、confirmDialog({title, message, okText, cancelText})->Promise<boolean>；顶层不访问 document（可在 Node import）",
+        "js/app.js：用 location.hash + hashchange 路由，import ./views/add.js|list.js|stats.js|settings.js 并调用 mount(container, ctx)；ctx = { store, ui, navigate(hash), refresh(), toast(msg), confirm(opts)->Promise<boolean>, categories(), settings() }；空 hash 进入 #/add；未知路由在 #view 内显示“页面不存在”且 hash 不变（t204.6）；切换视图前调用上一个视图 mount 返回的 unmount？()；store = createStore(localStorage) 全局唯一",
+        "js/ui.js 导出 h(tag, props, ...children)、toast(message)、openModal(content, {onClose})->{el, close(result)}（栈式可嵌套，压入 history 使返回键只关栈顶对话框）、confirmDialog({title, message, confirmText, cancelText, danger})->Promise<boolean>（testid confirm-dialog/confirm-ok/confirm-cancel）、closeAllModals()；顶层不访问 document（可在 Node import）",
         "js/views/{add,list,stats,settings}.js 各导出 mount(container, ctx)（本卡只放占位内容，后续卡实现）",
         "server.mjs 已就绪：首页/CSS/JS 200 且 MIME 正确（本卡不需改 server）",
         "E2E（安卓模拟）：启动无控制台错误、四个 Tab 可点且 ≥44×44、无横向溢出、返回键按历史回退路由"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T09:44:52.493Z",
+        "exitCode": 0,
+        "log": "runs/T-204-20261215-171200/verify.log",
+        "seconds": 3.2
+      }
     },
     {
       "id": "T-205",

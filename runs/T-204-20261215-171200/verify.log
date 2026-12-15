@@ -1,0 +1,12 @@
+
+== T-204 应用外壳：index.html / css/app.css / js/app.js / js/ui.js ==
+  ok   T-204.1  index.html: lang=zh-CN、viewport 含 viewport-fit=cover、theme-color、标题含“轻记/记账”、#view 容器、四个底部 Tab、引入 css/app.css 与 js/app.js
+  ok   T-204.2  css/app.css: 主题变量、深色模式、安全区 env()、100dvh、touch-action、Tab ≥44px、表单控件字号 ≥16px
+  ok   T-204.3  js/app.js: hash 路由（location.hash + hashchange）并挂载四个视图；js/ui.js 导出 h/toast/confirmDialog 且顶层不访问 document
+  ok   T-204.4  server.mjs: 首页/CSS/JS 200 且 MIME 正确，未知路径 404，目录穿越被拒绝
+  ok   T-204.5  E2E(安卓模拟): 应用启动无报错，四个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由
+  ok   T-204.6  E2E: 页面脚本可通过 /js/store.js 使用 createStore(localStorage)，默认 20 个分类；视图占位模块在四个路由下均能挂载
+
+6/6 checks passed
+
+[exit code: 0]

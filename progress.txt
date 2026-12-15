@@ -2,3 +2,8 @@
 2026/12/15 17:05:00 | BOOT | INIT | lead 完成 bootstrap：package.json、server.mjs、tests/harness.mjs、tests/e2e.mjs、tests/t201-t210.mjs、run-all.mjs、loop.mjs、prd.json（T-201…T-210）、AGENTS.md；基线全红（尚无实现）
 2026/12/15 17:03:53 | T-201 | NOOP | allowed_paths 无任何改动
 2026/12/15 17:04:26 | BOOT | NOTE | loop.mjs NOOP smoke test on T-201 reset attempted to 0 (lead)
+2026/12/15 17:09:23 | T-201 | PASS | 领域模型：金额 / 分类 / 记录（js/money.js, js/categories.js, js/domain.js）
+2026/12/15 17:16:32 | T-202 | PASS | 存储层 js/store.js（localStorage 持久化、CRUD、分类、预算、设置、导入导出、订阅）
+2026/12/15 17:16:49 | T-202 | NOTE | implementer report: addRecord honors explicit id/createdAt/updatedAt (needed by tests/e2e.mjs seedRecords and t206); setBudget accepts 0; prd.json acceptance text for budget/currency differs from tests - tests are the contract
+2026/12/15 17:23:06 | T-203 | PASS | 统计层 js/stats.js（纯函数：月汇总、分类占比、每日序列、趋势、预算进度）
+2026/12/15 17:44:52 | T-204 | PASS | 应用外壳：index.html + css/app.css + js/app.js（hash 路由）+ js/ui.js + 视图占位
