@@ -150,7 +150,7 @@ await test('7', '完整流程回归：记一笔 → 明细页可见 → 统计�
     await tap(page, 'tab-list');
     await waitHash(page, '#/list');
     const row = await page.locator('[data-testid="record-row"]').first().innerText();
-    assert(row.includes('88.80') && row.includes('交通'), `list row: ${row}`);
+    assert(row.includes('88.80') && row.includes('旅行'), `list row: ${row}`);
     await tap(page, 'tab-stats');
     await waitHash(page, '#/stats');
     assert((await text(page, 'stat-expense')).includes('88.80'));

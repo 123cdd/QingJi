@@ -10,3 +10,6 @@
 2026/12/15 17:46:45 | T-207 | NOTE | test bug fixed by lead before run: t207.4 expected day-15 total 3750 but seed only has s1=1250 on day 15 (3750 is the food total); changed expectation to 1250
 2026/12/15 17:48:34 | T-208 | NOTE | test bug fixed by lead before run: t208.1 expected spent 234.50/remaining 765.50 but seed totals 21450 cents; corrected to 214.50/785.50
 2026/12/15 17:53:51 | T-205 | NOTE | test bug fixed by lead: t205.5 read the first toast (still-alive previous one) instead of the newest; now reads [data-testid=toast] last()
+2026/12/15 17:53:55 | T-205 | PASS | 记一笔页：js/keypad.js + js/views/add.js
+2026/12/15 18:01:47 | T-206 | PASS | 明细页 js/views/list.js（按日分组、月份切换、搜索、编辑对话框、删除二次确认）
+2026/12/15 18:02:58 | T-210 | NOTE | test bug fixed by lead before run: t210.7 tapped category travel (旅行) but expected 交通 in the row; corrected to 旅行
