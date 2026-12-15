@@ -50,7 +50,7 @@ await test('1', 'js/keypad.js: createAmountInput() 纯状态机（最多两位�
 const app = await launchApp();
 try {
   const { page } = app;
-  const key = async (k) => tap(page, 'keypad').catch(() => {}) && page.locator(`[data-testid="keypad"] [data-key="${k}"]`).first().tap();
+  const key = (k) => page.locator(`[data-testid="keypad"] [data-key="${k}"]`).first().tap();
 
   await test('2', '金额键盘：12 个按键（0-9、.、back）可点，金额显示随输入变化（初始为 0）', async () => {
     await expectCount(page, '[data-testid="keypad"] [data-key]', 12);
