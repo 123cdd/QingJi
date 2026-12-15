@@ -1,0 +1,320 @@
+// js/stats.js — 统计层：月汇总、分类占比、每日序列、月度趋势、预算进度
+// 全部是纯函数：不碰 DOM 和存储、不取全局状态、不修改入参（唯一例外：budgetProgress 省略 today 时读系统时钟）。
+// 金额一律为整数分（见 money.js）。参数约定：年月、收支类型等查询参数不合法时抛中文 Error（调用方的 bug 应尽早暴露）；
+// 记录、分类里的坏条目（金额不是正整数、日期不存在、找不到分类等）则跳过或用占位值，不让一条脏数据拖垮整个统计页。
+import { isValidDate } from './domain.js';
+
+const KINDS = ['expense', 'income'];
+// 'YYYY-MM' 或 'YYYY-MM-DD'
+const YEAR_MONTH_RE = /^(\d{4})-(\d{2})(?:-\d{2})?$/;
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// 记录引用了分类表里没有的分类时使用的占位颜色
+const UNKNOWN_COLOR = '#999999';
+
+// ---------- 内部小工具 ----------
+
+function pad(value, length) {
+  return String(value).padStart(length, '0');
+}
+
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+// 'YYYY-MM'（年份补足 4 位、月份补足 2 位）
+function monthId(year, month) {
+  return `${pad(year, 4)}-${pad(month, 2)}`;
+}
+
+// 参数省略（undefined / null）时返回 true
+function isAbsent(value) {
+  return value === undefined || value === null;
+}
+
+// 把年月参数统一成 { year, month }：接受 { year, month }、'YYYY-MM'、'YYYY-MM-DD' 或 Date（取本地年月）；不合法时抛中文 Error
+function toYearMonth(value, label = '年月') {
+  let year;
+  let month;
+  if (value instanceof Date) {
+    if (!Number.isNaN(value.getTime())) {
+      year = value.getFullYear();
+      month = value.getMonth() + 1;
+    }
+  } else if (typeof value === 'string') {
+    const m = YEAR_MONTH_RE.exec(value);
+    if (m) {
+      year = Number(m[1]);
+      month = Number(m[2]);
+    }
+  } else if (value && typeof value === 'object') {
+    year = value.year;
+    month = value.month;
+  }
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new Error(`${label}不合法：year 应为整数、month 应为 1–12 的整数，收到：year=${String(year)}、month=${String(month)}`);
+  }
+  return { year, month };
+}
+
+// Date → 本地时区的 'YYYY-MM-DD'
+function localDateKey(date) {
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
+}
+
+// 记录可用于统计的条件：收支类型合法、金额为正整数（分）、日期是真实存在的日历日期（与 domain.js 的 validateRecord 一致）
+function isCountable(record) {
+  return !!record && typeof record === 'object'
+    && KINDS.includes(record.kind)
+    && Number.isInteger(record.amountCents) && record.amountCents > 0
+    && isValidDate(record.date);
+}
+
+// 某年某月的可统计记录（返回新数组，不修改入参）
+function recordsOfMonth(records, year, month) {
+  const prefix = `${monthId(year, month)}-`;
+  return records.filter((record) => isCountable(record) && record.date.startsWith(prefix));
+}
+
+// 把一条记录的金额累加到 { expense, income } 上
+function addByKind(total, record) {
+  if (record.kind === 'expense') total.expense += record.amountCents;
+  else total.income += record.amountCents;
+}
+
+function checkRecords(records) {
+  if (!Array.isArray(records)) throw new Error('records 必须是记录数组');
+}
+
+function checkKind(kind) {
+  if (!KINDS.includes(kind)) throw new Error('收支类型不合法，只能是 expense 或 income');
+}
+
+// 分类表 → Map(id → 分类)；没有 id 的条目忽略，id 重复时先出现的优先
+function categoryIndex(categories) {
+  const index = new Map();
+  if (!Array.isArray(categories)) return index;
+  for (const category of categories) {
+    if (category && typeof category === 'object' && typeof category.id === 'string' && !index.has(category.id)) {
+      index.set(category.id, category);
+    }
+  }
+  return index;
+}
+
+// ---------- 月份工具 ----------
+
+/**
+ * 取日期所在的月份键。
+ * @param {string|Date} date 'YYYY-MM-DD'（记录的 date）、'YYYY-MM' 或 Date（取本地年月）
+ * @returns {string} 'YYYY-MM'
+ */
+export function monthKey(date) {
+  const { year, month } = toYearMonth(date, '日期');
+  return monthId(year, month);
+}
+
+/**
+ * 某年某月的起止日期（闭区间，闰年正确）。
+ * @param {number} year 整数
+ * @param {number} month 1–12
+ * @returns {{from: string, to: string}} { from: 'YYYY-MM-01', to: 'YYYY-MM-<当月最后一天>' }
+ */
+export function monthRange(year, month) {
+  const ym = toYearMonth({ year, month });
+  const head = `${monthId(ym.year, ym.month)}-`;
+  return { from: `${head}01`, to: `${head}${pad(daysInMonth(ym.year, ym.month), 2)}` };
+}
+
+/**
+ * 某年某月的天数。
+ * @param {number} year 整数
+ * @param {number} month 1–12
+ * @returns {number} 28 / 29 / 30 / 31
+ */
+export function daysInMonth(year, month) {
+  const ym = toYearMonth({ year, month });
+  return ym.month === 2 && isLeapYear(ym.year) ? 29 : MONTH_DAYS[ym.month - 1];
+}
+
+/**
+ * 月份的展示文案。
+ * @param {number} year 整数
+ * @param {number} month 1–12
+ * @returns {string} 形如 "2026年12月"
+ */
+export function monthLabel(year, month) {
+  const ym = toYearMonth({ year, month });
+  return `${ym.year}年${ym.month}月`;
+}
+
+/**
+ * 月份偏移：返回新的 { year, month }（month 为 1–12，跨年正确），不修改入参。
+ * @param {{year: number, month: number}} ym 起始年月
+ * @param {number} delta 偏移量，可为负
+ * @returns {{year: number, month: number}}
+ */
+export function shiftMonth(ym, delta) {
+  const { year, month } = toYearMonth(ym);
+  if (!Number.isInteger(delta)) throw new Error('月份偏移量必须是整数');
+  const index = year * 12 + (month - 1) + delta;
+  const newYear = Math.floor(index / 12);
+  return { year: newYear, month: index - newYear * 12 + 1 };
+}
+
+// ---------- 统计 ----------
+
+/**
+ * 某月的收支汇总（只统计该月的记录）。
+ * @param {Array<object>} records 记录数组；金额不是正整数、日期不合法等坏记录会被跳过
+ * @param {{year: number, month: number}} ym 目标年月
+ * @returns {{expense: number, income: number, balance: number, count: number}}
+ *   单位均为分；balance = income - expense；count 为当月记录条数；无记录时全部为 0
+ */
+export function summarize(records, ym) {
+  checkRecords(records);
+  const { year, month } = toYearMonth(ym);
+  const total = { expense: 0, income: 0 };
+  let count = 0;
+  for (const record of recordsOfMonth(records, year, month)) {
+    count += 1;
+    addByKind(total, record);
+  }
+  return { expense: total.expense, income: total.income, balance: total.income - total.expense, count };
+}
+
+/**
+ * 某月某类（支出 / 收入）按分类的金额占比，按金额降序。
+ * @param {Array<object>} records 记录数组
+ * @param {Array<{id: string, name?: string, icon?: string, color?: string, order?: number}>} categories 分类表（含隐藏分类）
+ * @param {{year: number, month: number, kind: string}} query 目标年月与收支类型（'expense' | 'income'）
+ * @returns {Array<{categoryId: string, name: string, icon: string, color: string, total: number, count: number, ratio: number}>}
+ *   只含当月、该类型且金额 > 0 的分类；ratio = total / 该月该类型总额（总额为 0 时为 0）；
+ *   金额相同时按分类表的 order 升序、再按 categoryId 升序；
+ *   name / icon / color 取自分类表，找不到分类时 name 用 id、icon 用 ''、color 用 '#999999'
+ */
+export function breakdownByCategory(records, categories, query) {
+  checkRecords(records);
+  const { year, month, kind } = query && typeof query === 'object' ? query : {};
+  checkKind(kind);
+  const ym = toYearMonth({ year, month });
+  const index = categoryIndex(categories);
+  const groups = new Map();
+  let overall = 0;
+  for (const record of recordsOfMonth(records, ym.year, ym.month)) {
+    if (record.kind !== kind) continue;
+    overall += record.amountCents;
+    const group = groups.get(record.categoryId) || { total: 0, count: 0 };
+    group.total += record.amountCents;
+    group.count += 1;
+    groups.set(record.categoryId, group);
+  }
+  const items = [];
+  for (const [categoryId, group] of groups) {
+    if (group.total <= 0) continue;
+    const category = index.get(categoryId);
+    items.push({
+      categoryId,
+      name: category && typeof category.name === 'string' ? category.name : categoryId,
+      icon: category && typeof category.icon === 'string' ? category.icon : '',
+      color: category && typeof category.color === 'string' ? category.color : UNKNOWN_COLOR,
+      total: group.total,
+      count: group.count,
+      ratio: overall > 0 ? group.total / overall : 0,
+    });
+  }
+  // 分类表里的 order（没有则排在最后），用于金额相同时的稳定排序
+  const orderOf = (item) => {
+    const order = index.get(item.categoryId)?.order;
+    return Number.isInteger(order) ? order : Infinity;
+  };
+  const compareId = (a, b) => (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0);
+  items.sort((a, b) => b.total - a.total || orderOf(a) - orderOf(b) || compareId(a, b));
+  return items;
+}
+
+/**
+ * 某月某类（支出 / 收入）的每日金额序列，旧 → 新。
+ * @param {Array<object>} records 记录数组
+ * @param {{year: number, month: number, kind: string}} query 目标年月与收支类型（'expense' | 'income'）
+ * @returns {Array<{day: number, date: string, total: number}>} 长度 = 当月天数；date 为 'YYYY-MM-DD'；total 单位为分
+ */
+export function dailySeries(records, query) {
+  checkRecords(records);
+  const { year, month, kind } = query && typeof query === 'object' ? query : {};
+  checkKind(kind);
+  const ym = toYearMonth({ year, month });
+  const days = daysInMonth(ym.year, ym.month);
+  const head = `${monthId(ym.year, ym.month)}-`;
+  const series = Array.from({ length: days }, (_, i) => ({ day: i + 1, date: `${head}${pad(i + 1, 2)}`, total: 0 }));
+  for (const record of recordsOfMonth(records, ym.year, ym.month)) {
+    if (record.kind !== kind) continue;
+    series[Number(record.date.slice(8, 10)) - 1].total += record.amountCents;
+  }
+  return series;
+}
+
+/**
+ * 最近几个月的收支趋势（含 endDate 所在月），旧 → 新。
+ * @param {Array<object>} records 记录数组
+ * @param {string|Date} [endDate] 截止日期 'YYYY-MM-DD'（也接受 'YYYY-MM' 或 Date）；省略时取系统时钟的今天（本地时区）
+ * @param {number} [months=6] 月数
+ * @returns {Array<{month: string, expense: number, income: number}>} month 为 'YYYY-MM'；金额单位为分
+ */
+export function monthlyTrend(records, endDate, months = 6) {
+  checkRecords(records);
+  if (!Number.isInteger(months) || months < 0) throw new Error('月数必须是不小于 0 的整数');
+  const end = toYearMonth(isAbsent(endDate) ? new Date() : endDate, '结束日期');
+  // 先按月聚合一次，避免每个月都把全部记录扫一遍
+  const byMonth = new Map();
+  for (const record of records) {
+    if (!isCountable(record)) continue;
+    const key = record.date.slice(0, 7);
+    const bucket = byMonth.get(key) || { expense: 0, income: 0 };
+    addByKind(bucket, record);
+    byMonth.set(key, bucket);
+  }
+  const trend = [];
+  for (let offset = months - 1; offset >= 0; offset -= 1) {
+    const { year, month } = shiftMonth(end, -offset);
+    const key = monthId(year, month);
+    const bucket = byMonth.get(key);
+    trend.push({ month: key, expense: bucket ? bucket.expense : 0, income: bucket ? bucket.income : 0 });
+  }
+  return trend;
+}
+
+/**
+ * 某月的预算执行进度。
+ * @param {Array<object>} records 记录数组
+ * @param {{year: number, month: number, budgetCents?: number, today?: string|Date}} options
+ *   budgetCents 为月预算（分，省略按 0）；today 为 'YYYY-MM-DD'（也接受 Date），省略时取系统时钟的今天（本地时区）
+ * @returns {{budget: number, spent: number, remaining: number, ratio: number, daysTotal: number, daysLeft: number, dailyAllowance: number}}
+ *   spent 为当月支出合计；remaining = budget - spent（可为负）；ratio = spent / budget（不截断，budget 为 0 时为 0）；
+ *   daysTotal 为当月天数；daysLeft 为从 today 到月末的天数（含 today；today 早于当月取整月天数，晚于当月取 0）；
+ *   dailyAllowance = remaining > 0 且 daysLeft > 0 时 floor(remaining / daysLeft)，否则为 0
+ */
+export function budgetProgress(records, options) {
+  checkRecords(records);
+  const { year, month, budgetCents, today } = options && typeof options === 'object' ? options : {};
+  const ym = toYearMonth({ year, month });
+  const budget = isAbsent(budgetCents) ? 0 : budgetCents;
+  if (!Number.isInteger(budget) || budget < 0) throw new Error('预算金额必须是不小于 0 的整数（单位：分）');
+  const todayValue = isAbsent(today) ? new Date() : today;
+  const todayKey = todayValue instanceof Date ? localDateKey(todayValue) : todayValue;
+  if (typeof todayKey !== 'string' || !isValidDate(todayKey)) throw new Error('今天日期不合法，应为 YYYY-MM-DD');
+  const spent = summarize(records, ym).expense;
+  const daysTotal = daysInMonth(ym.year, ym.month);
+  const { from, to } = monthRange(ym.year, ym.month);
+  // 同为 'YYYY-MM-DD' 格式，直接按字符串比较先后
+  const daysLeft = todayKey < from ? daysTotal : todayKey > to ? 0 : daysTotal - (Number(todayKey.slice(8, 10)) - 1);
+  const remaining = budget - spent;
+  return {
+    budget,
+    spent,
+    remaining,
+    ratio: budget > 0 ? spent / budget : 0,
+    daysTotal,
+    daysLeft,
+    dailyAllowance: remaining > 0 && daysLeft > 0 ? Math.floor(remaining / daysLeft) : 0,
+  };
+}
