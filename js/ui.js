@@ -1,0 +1,325 @@
+// js/ui.js — 界面工具库
+// 导出：h, clear, mountView, toast, openModal, confirmDialog, closeAllModals, todayISO, formatMoney（转发自 money.js）
+// 约定：模块顶层不访问 document / window（Node 可直接 import），所有 DOM 操作都在函数调用时进行。
+//
+// 模态框与安卓返回键：每个模态框打开时 pushState 一条 { modal: true } 历史记录，因此返回键只会关闭栈顶的模态框，
+// 不会离开当前路由；按钮、遮罩、返回键三种关闭方式最终都走同一个清理函数 finishModal()（移除 DOM、恢复焦点、
+// 调用 onClose(result)）。模态框可以嵌套（例如编辑框上再弹确认框），关闭下层模态框时会连同上层的一起关闭。
+
+export { formatMoney } from './money.js';
+
+// ---------- 元素构造 ----------
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SVG_TAGS = new Set([
+  'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'g', 'text', 'tspan',
+  'defs', 'use', 'title', 'desc', 'linearGradient', 'radialGradient', 'stop', 'mask', 'clipPath',
+  'foreignObject', 'marker', 'pattern', 'image',
+]);
+// 必须通过 DOM 属性赋值才可靠的特性（布尔特性传 false 时要真正取消）
+const PROP_ATTRS = new Set(['checked', 'selected', 'disabled', 'readOnly', 'multiple', 'indeterminate']);
+// style 对象中允许无单位数字的属性
+const UNITLESS_PROPS = new Set([
+  'opacity', 'zIndex', 'flex', 'flexGrow', 'flexShrink', 'order', 'fontWeight', 'lineHeight', 'zoom', 'scale',
+  'gridRow', 'gridColumn', 'gridRowStart', 'gridRowEnd', 'gridColumnStart', 'gridColumnEnd',
+  'animationIterationCount', 'strokeWidth', 'strokeOpacity', 'fillOpacity', 'orphans', 'widows',
+]);
+
+function kebabCase(name) {
+  return name.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+}
+
+function isNodeLike(value) {
+  return !!value && typeof value === 'object' && typeof value.nodeType === 'number';
+}
+
+// 把 children（字符串 / 数字 / Node / 数组，忽略 null、undefined、布尔值）追加到 el
+function appendChildren(el, children) {
+  for (const child of children) {
+    if (child === null || child === undefined || typeof child === 'boolean') continue;
+    if (Array.isArray(child)) {
+      appendChildren(el, child);
+    } else if (typeof child === 'string' || typeof child === 'number') {
+      el.appendChild(document.createTextNode(String(child)));
+    } else if (isNodeLike(child)) {
+      el.appendChild(child);
+    }
+  }
+}
+
+function applyStyle(el, style) {
+  for (const [key, raw] of Object.entries(style)) {
+    if (raw === null || raw === undefined) continue;
+    const value = typeof raw === 'number' && raw !== 0 && !UNITLESS_PROPS.has(key) ? `${raw}px` : String(raw);
+    el.style.setProperty(kebabCase(key), value);
+  }
+}
+
+function applyAttrs(el, attrs, isSvg) {
+  if (!attrs) return;
+  for (const [key, raw] of Object.entries(attrs)) {
+    if (raw === null || raw === undefined) continue;
+    if (key === 'class' || key === 'className') {
+      const names = Array.isArray(raw) ? raw.filter(Boolean).join(' ') : String(raw);
+      if (isSvg) el.setAttribute('class', names);
+      else el.className = names;
+      continue;
+    }
+    if (key === 'style') {
+      if (typeof raw === 'object') applyStyle(el, raw);
+      continue;
+    }
+    if (key.startsWith('on') && typeof raw === 'function') {
+      el.addEventListener(key.slice(2).toLowerCase(), raw);
+      continue;
+    }
+    if (typeof raw === 'function' || typeof raw === 'object') continue;
+    if (!isSvg && PROP_ATTRS.has(key)) {
+      el[key] = raw;
+      continue;
+    }
+    if (raw === false) {
+      el.removeAttribute(kebabCase(key));
+      continue;
+    }
+    el.setAttribute(kebabCase(key), raw === true ? '' : String(raw));
+  }
+}
+
+/**
+ * 创建 DOM 元素。
+ * @param {string} tag 标签名（svg / path / rect 等自动使用 SVG 命名空间）
+ * @param {object|null} [attrs] 特性：class / id / type / placeholder / value / disabled / title / data-* / style(对象) / aria-* / for，
+ *   以及 onclick / oninput / onchange 等 on 开头的事件监听器
+ * @param {...(string|number|Node|Array|null|undefined|boolean)} children 子节点：字符串、数字、Node、数组（递归展开）；
+ *   null / undefined / false 被忽略
+ * @returns {HTMLElement|SVGElement}
+ */
+export function h(tag, attrs, ...children) {
+  if (typeof tag !== 'string' || !tag) throw new Error('h() 需要一个标签名');
+  const name = tag.toLowerCase();
+  const isSvg = SVG_TAGS.has(name);
+  const el = isSvg ? document.createElementNS(SVG_NS, name) : document.createElement(name);
+  // value（尤其是 <select> 的 value）必须在子节点追加之后再设置，这里先取出来
+  let value;
+  let rest = attrs;
+  if (attrs && typeof attrs === 'object' && 'value' in attrs) {
+    value = attrs.value === null ? '' : attrs.value;
+    rest = { ...attrs, value: undefined };
+  }
+  applyAttrs(el, rest, isSvg);
+  appendChildren(el, children);
+  if (value !== undefined && value !== false) el.value = value;
+  return el;
+}
+
+// ---------- 视图挂载 ----------
+
+// 清空容器的所有子节点
+export function clear(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+  return el;
+}
+
+// 清空容器并挂载新的子节点（字符串 / 数字 / Node / 数组）
+export function mountView(container, ...children) {
+  clear(container);
+  appendChildren(container, children);
+  return container;
+}
+
+// ---------- 提示（Toast） ----------
+
+let toastHost = null;
+
+/**
+ * 在页面底部（Tab 栏上方）显示一条提示，自动消失；多条提示会上下堆叠。
+ * @param {string} message 提示文案
+ * @param {number} [ms=2200] 显示时长（毫秒）
+ * @returns {{ el: HTMLElement, dismiss: Function }}
+ */
+export function toast(message, ms = 2200) {
+  if (!toastHost || !toastHost.isConnected) {
+    toastHost = h('div', { class: 'toast-host', 'aria-live': 'polite' });
+    document.body.appendChild(toastHost);
+  }
+  const node = h('div', { class: 'toast', role: 'status', 'data-testid': 'toast' }, message);
+  toastHost.appendChild(node);
+  let timer = setTimeout(dismiss, Math.max(0, Number(ms) || 0));
+  function dismiss() {
+    clearTimeout(timer);
+    node.classList.add('is-leaving');
+    setTimeout(() => node.remove(), 220);
+  }
+  return { el: node, dismiss };
+}
+
+// ---------- 模态框 ----------
+
+// 打开中的模态框栈（栈顶为最上层）
+const modals = [];
+let popListenerReady = false;
+let ignoredPops = 0;
+let modalSeq = 0;
+let titleSeq = 0;
+
+// 唯一的清理函数：从栈中移除、删除 DOM、恢复焦点、调用 onClose(result)
+function finishModal(entry, result) {
+  const index = modals.indexOf(entry);
+  if (index === -1) return;
+  modals.splice(index, 1);
+  entry.closed = true;
+  entry.backdrop.remove();
+  document.documentElement.classList.toggle('has-modal', modals.length > 0);
+  const previous = entry.previousFocus;
+  if (previous && previous !== document.body && previous.isConnected && typeof previous.focus === 'function') {
+    try {
+      previous.focus({ preventScroll: true });
+    } catch {
+      /* 忽略无法聚焦的元素 */
+    }
+  }
+  if (typeof entry.onClose === 'function') entry.onClose(result);
+}
+
+// 返回键（popstate）只关闭栈顶的模态框
+function ensurePopListener() {
+  if (popListenerReady) return;
+  popListenerReady = true;
+  window.addEventListener('popstate', () => {
+    if (ignoredPops > 0) {
+      ignoredPops -= 1;
+      return;
+    }
+    const top = modals[modals.length - 1];
+    if (top) finishModal(top, top.pendingResult);
+  });
+}
+
+// 立即关闭所有模态框（路由切换时由 app.js 调用），不改动历史记录
+export function closeAllModals() {
+  while (modals.length) finishModal(modals[modals.length - 1], undefined);
+}
+
+/**
+ * 打开一个模态框（遮罩 + 居中面板）。
+ * @param {Node|string|number|Array} content 面板内容
+ * @param {object} [options]
+ * @param {Function} [options.onClose] 关闭时回调，收到 close(result) 传入的 result；返回键 / 点遮罩关闭时为 undefined
+ * @param {object} [options.attrs] 附加到面板上的特性（如 { 'data-testid': 'edit-dialog', 'aria-label': '编辑' }）
+ * @param {string} [options.testId] 面板的 data-testid（attrs 的简写）
+ * @param {boolean} [options.closeOnBackdrop=true] 点击遮罩是否关闭
+ * @returns {{ el: HTMLElement, backdrop: HTMLElement, close: Function }} el 为面板元素；close(result) 关闭并传递结果
+ */
+export function openModal(content, { onClose, attrs, testId, closeOnBackdrop = true } = {}) {
+  ensurePopListener();
+  const doc = document;
+  const entry = { closed: false, pendingResult: undefined, onClose, previousFocus: doc.activeElement };
+  const panel = h(
+    'div',
+    {
+      class: 'dialog',
+      role: 'dialog',
+      'aria-modal': 'true',
+      tabindex: '-1',
+      ...(attrs || {}),
+      ...(testId ? { 'data-testid': testId } : {}),
+    },
+    content,
+  );
+  const backdrop = h(
+    'div',
+    {
+      class: 'dialog-backdrop',
+      onclick: closeOnBackdrop
+        ? (event) => {
+            if (event.target === backdrop) entry.close(undefined);
+          }
+        : null,
+    },
+    panel,
+  );
+  backdrop.style.zIndex = String(100 + modals.length);
+  entry.backdrop = backdrop;
+  entry.panel = panel;
+  entry.close = (result) => {
+    if (entry.closed) return;
+    entry.pendingResult = result;
+    const index = modals.indexOf(entry);
+    if (index === -1) {
+      finishModal(entry, result);
+      return;
+    }
+    const depth = modals.length - index; // 本模态框及其上方模态框占用的历史条目数
+    if (depth > 1) {
+      // 关闭的不是栈顶：连同上层的一起关闭，并一次性回退对应数量的历史条目（随后的 popstate 由本模块消化）
+      ignoredPops += 1;
+      for (let i = modals.length - 1; i >= index; i -= 1) finishModal(modals[i], modals[i].pendingResult);
+      history.go(-depth);
+    } else {
+      // 栈顶：history.back() 触发 popstate，由 popstate 监听器调用 finishModal，避免残留历史条目
+      history.back();
+    }
+  };
+  modals.push(entry);
+  history.pushState({ modal: true, id: (modalSeq += 1) }, '');
+  doc.body.appendChild(backdrop);
+  doc.documentElement.classList.add('has-modal');
+  requestAnimationFrame(() => {
+    if (entry.closed) return;
+    const target = panel.querySelector('[autofocus]') || panel;
+    try {
+      target.focus({ preventScroll: true });
+    } catch {
+      target.focus();
+    }
+  });
+  return { el: panel, backdrop, close: entry.close };
+}
+
+/**
+ * 确认框（基于 openModal）。
+ * @param {object} [options]
+ * @param {string} [options.title='确认'] 标题
+ * @param {string} [options.message=''] 说明文字
+ * @param {string} [options.confirmText='确定'] 确认按钮文字（也接受 okText）
+ * @param {string} [options.cancelText='取消'] 取消按钮文字
+ * @param {boolean} [options.danger=false] 危险操作：确认按钮显示为红色
+ * @returns {Promise<boolean>} 确定 → true；取消 / 点遮罩 / 系统返回键 → false
+ */
+export function confirmDialog({ title = '确认', message = '', confirmText, okText, cancelText = '取消', danger = false } = {}) {
+  const okLabel = confirmText ?? okText ?? '确定';
+  const titleId = `qingji-dialog-title-${(titleSeq += 1)}`;
+  return new Promise((resolve) => {
+    const modal = openModal(
+      h(
+        'div',
+        { class: 'dialog-body' },
+        h('h2', { class: 'dialog-title', id: titleId }, title),
+        message ? h('p', { class: 'dialog-message' }, message) : null,
+        h(
+          'div',
+          { class: 'dialog-actions' },
+          h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'confirm-cancel', onclick: () => modal.close(false) }, cancelText),
+          h(
+            'button',
+            { class: danger ? 'btn btn-danger' : 'btn btn-primary', type: 'button', 'data-testid': 'confirm-ok', onclick: () => modal.close(true) },
+            okLabel,
+          ),
+        ),
+      ),
+      {
+        attrs: { role: 'alertdialog', 'aria-labelledby': titleId, 'data-testid': 'confirm-dialog' },
+        onClose: (result) => resolve(result === true),
+      },
+    );
+  });
+}
+
+// ---------- 其他工具 ----------
+
+// 本地时区的今天，格式 YYYY-MM-DD（用于 <input type="date"> 的默认值）
+export function todayISO(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
