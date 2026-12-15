@@ -1,0 +1,527 @@
+// js/store.js — 存储层：localStorage 持久化 + 记录/分类/预算/设置的 CRUD + 导入导出 + 订阅通知
+// 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
+// 持久化：键 qingji.v1，内容 { version: 1, records, categories, budgets: { 'YYYY-MM': 分 }, settings }，每次变更整体写回。
+import { formatAmount } from './money.js';
+import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
+import { createRecord, validateRecord } from './domain.js';
+
+export const STORAGE_KEY = 'qingji.v1';
+
+const DATA_VERSION = 1;
+const THEMES = ['auto', 'light', 'dark'];
+const KINDS = ['expense', 'income'];
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
+// 允许通过 updateRecord / updateCategory 的 patch 修改的字段（id、builtin、时间戳等不能被 patch 改动）
+const RECORD_FIELDS = ['kind', 'amountCents', 'categoryId', 'date', 'note', 'account'];
+const CATEGORY_FIELDS = ['name', 'icon', 'kind', 'color'];
+const CSV_HEADER = 'id,kind,amount,date,category,account,note,createdAt';
+
+// ---------- 通用小工具 ----------
+
+function isObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+// 日期降序比较（字符串比较；时间戳在写入时已统一为 toISOString 格式）
+function descend(a, b) {
+  return a < b ? 1 : a > b ? -1 : 0;
+}
+
+// 可解析的时间字符串 → 标准 ISO 字符串；否则返回 fallback
+function toIso(value, fallback) {
+  if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) return new Date(value).toISOString();
+  return fallback;
+}
+
+// 货币符号：长度为 1 的非空白字符
+function isCurrencySymbol(value) {
+  return typeof value === 'string' && [...value].length === 1 && value.trim() !== '';
+}
+
+// 从 raw 中挑出合法的设置项叠加到 base 上
+function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
+  const out = { ...base };
+  if (!isObject(raw)) return out;
+  if (THEMES.includes(raw.theme)) out.theme = raw.theme;
+  if (isCurrencySymbol(raw.currency)) out.currency = raw.currency;
+  return out;
+}
+
+function normalizeBudgets(raw) {
+  const out = {};
+  if (!isObject(raw)) return out;
+  for (const [month, cents] of Object.entries(raw)) {
+    if (MONTH_RE.test(month) && Number.isInteger(cents) && cents >= 0) out[month] = cents;
+  }
+  return out;
+}
+
+// 统一记录的字段形状（不校验业务合法性，那由 validateRecord 负责）
+function normalizeRecord(raw, now) {
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    amountCents: raw.amountCents,
+    categoryId: raw.categoryId,
+    date: typeof raw.date === 'string' ? raw.date : '',
+    note: typeof raw.note === 'string' ? raw.note : '',
+    account: typeof raw.account === 'string' ? raw.account : '',
+    createdAt: toIso(raw.createdAt, now),
+    updatedAt: toIso(raw.updatedAt, now),
+  };
+}
+
+function normalizeCategory(raw, fallbackOrder) {
+  return {
+    id: raw.id,
+    name: typeof raw.name === 'string' ? raw.name : '',
+    icon: typeof raw.icon === 'string' ? raw.icon : '',
+    kind: KINDS.includes(raw.kind) ? raw.kind : 'expense',
+    color: typeof raw.color === 'string' ? raw.color : '#868e96',
+    builtin: raw.builtin === true,
+    hidden: raw.hidden === true,
+    order: Number.isInteger(raw.order) ? raw.order : fallbackOrder,
+  };
+}
+
+function defaultState() {
+  return { records: [], categories: defaultCategories(), budgets: {}, settings: { ...DEFAULT_SETTINGS } };
+}
+
+// ---------- 存储后端 ----------
+
+// 把 localStorage 兼容对象包成永不抛错的读/写：读失败按“没有数据”处理，写失败（超配额、隐私模式等）静默忽略。
+// 只要求对象提供 getItem / setItem（removeItem 用不到，可有可无）；未传入或对象不可用时退回纯内存 Map，所有功能照常可用。
+function createBackend(storage) {
+  const usable = isObject(storage)
+    && typeof storage.getItem === 'function'
+    && typeof storage.setItem === 'function';
+  const memory = new Map();
+  if (!usable) {
+    return {
+      read: (key) => (memory.has(key) ? memory.get(key) : null),
+      write: (key, value) => void memory.set(key, value),
+    };
+  }
+  return {
+    read(key) {
+      try {
+        const value = storage.getItem(key);
+        return typeof value === 'string' ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    write(key, value) {
+      try {
+        storage.setItem(key, value);
+      } catch {
+        // 持久化失败不影响当前会话：内存状态已经更新
+      }
+    },
+  };
+}
+
+function loadState(backend) {
+  const raw = backend.read(STORAGE_KEY);
+  if (typeof raw !== 'string' || raw === '') return defaultState();
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return defaultState();
+  }
+  if (!isObject(parsed) || parsed.version !== DATA_VERSION || !Array.isArray(parsed.records) || !Array.isArray(parsed.categories)) {
+    return defaultState();
+  }
+  const now = new Date().toISOString();
+  const records = parsed.records
+    .filter((item) => isObject(item) && typeof item.id === 'string' && item.id)
+    .map((item) => normalizeRecord(item, now));
+  const categories = parsed.categories
+    .filter((item) => isObject(item) && typeof item.id === 'string' && item.id)
+    .map((item, index) => normalizeCategory(item, index + 1));
+  return {
+    records,
+    categories: categories.length ? categories : defaultCategories(),
+    budgets: normalizeBudgets(parsed.budgets),
+    settings: normalizeSettings(parsed.settings),
+  };
+}
+
+// ---------- CSV ----------
+
+function csvCell(value) {
+  const text = String(value ?? '');
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * 创建一个数据仓库实例（应用内应全局唯一，例如 createStore(localStorage)）。
+ * @param {{getItem: Function, setItem: Function, removeItem?: Function}} [storage] localStorage 兼容对象；省略则为纯内存
+ * @returns {{
+ *   listRecords: Function, getRecord: Function, addRecord: Function, updateRecord: Function, deleteRecord: Function,
+ *   getCategories: Function, getCategory: Function, addCategory: Function, updateCategory: Function,
+ *   setCategoryHidden: Function, deleteCategory: Function, getBudget: Function, setBudget: Function,
+ *   getSettings: Function, updateSettings: Function, exportJSON: Function, importJSON: Function,
+ *   exportCSV: Function, clearAll: Function, subscribe: Function
+ * }}
+ */
+export function createStore(storage) {
+  const backend = createBackend(storage);
+  const state = loadState(backend);
+  const listeners = new Set();
+
+  const findRecordIndex = (id) => state.records.findIndex((record) => record.id === id);
+  const findCategoryIndex = (id) => state.categories.findIndex((category) => category.id === id);
+  const categoryIsUsed = (id) => state.records.some((record) => record.categoryId === id);
+  const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
+
+  function persist() {
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, budgets: state.budgets, settings: state.settings };
+    backend.write(STORAGE_KEY, JSON.stringify(data));
+  }
+
+  // 每次成功变更：先写回存储，再通知订阅者（订阅者抛错不影响数据层，错误延后重新抛出以便在控制台可见）
+  function commit(type, action) {
+    persist();
+    for (const listener of [...listeners]) {
+      try {
+        listener({ type, action });
+      } catch (error) {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  }
+
+  // ---------- 记录 ----------
+
+  function listRecords(filter) {
+    const f = isObject(filter) ? filter : {};
+    const keyword = typeof f.keyword === 'string' ? f.keyword.trim().toLowerCase() : '';
+    const names = categoryNames();
+    const hits = state.records
+      .map((record, index) => ({ record, index }))
+      .filter(({ record }) => {
+        if (f.year != null && Number(record.date.slice(0, 4)) !== Number(f.year)) return false;
+        if (f.month != null && Number(record.date.slice(5, 7)) !== Number(f.month)) return false;
+        if (f.kind != null && record.kind !== f.kind) return false;
+        if (f.categoryId != null && record.categoryId !== f.categoryId) return false;
+        if (f.from != null && record.date < String(f.from)) return false;
+        if (f.to != null && record.date > String(f.to)) return false;
+        if (keyword) {
+          const haystack = `${record.note} ${names.get(record.categoryId) ?? ''}`.toLowerCase();
+          if (!haystack.includes(keyword)) return false;
+        }
+        return true;
+      });
+    // 日期降序 → 同日按创建时间降序 → 仍相同则后加入的在前（数组下标即加入顺序）
+    hits.sort((a, b) => descend(a.record.date, b.record.date)
+      || descend(a.record.createdAt, b.record.createdAt)
+      || b.index - a.index);
+    return hits.map(({ record }) => ({ ...record }));
+  }
+
+  function getRecord(id) {
+    const index = findRecordIndex(id);
+    return index === -1 ? null : { ...state.records[index] };
+  }
+
+  function addRecord(input) {
+    if (!isObject(input)) throw new Error('记录数据不合法');
+    const record = createRecord(input);
+    // 调用方显式给出 id / 时间戳（如测试造数、数据恢复）时沿用；id 与现有记录冲突视为错误
+    if (input.id != null) {
+      if (typeof input.id !== 'string' || !input.id) throw new Error('记录 id 不合法');
+      if (findRecordIndex(input.id) !== -1) throw new Error(`已存在 id 为「${input.id}」的记录`);
+      record.id = input.id;
+    }
+    record.createdAt = toIso(input.createdAt, record.createdAt);
+    record.updatedAt = toIso(input.updatedAt, record.updatedAt);
+    const error = validateRecord(record, state.categories);
+    if (error) throw new Error(error);
+    state.records.push(record);
+    commit('records', 'add');
+    return { ...record };
+  }
+
+  function updateRecord(id, patch) {
+    const index = findRecordIndex(id);
+    if (index === -1) throw new Error(`找不到要修改的记录（id：${String(id)}）`);
+    if (!isObject(patch)) throw new Error('记录数据不合法');
+    const next = { ...state.records[index] };
+    for (const field of RECORD_FIELDS) {
+      if (patch[field] !== undefined) next[field] = patch[field];
+    }
+    next.updatedAt = new Date().toISOString();
+    const error = validateRecord(next, state.categories);
+    if (error) throw new Error(error);
+    state.records[index] = next;
+    commit('records', 'update');
+    return { ...next };
+  }
+
+  function deleteRecord(id) {
+    const index = findRecordIndex(id);
+    if (index === -1) return false;
+    state.records.splice(index, 1);
+    commit('records', 'delete');
+    return true;
+  }
+
+  // ---------- 分类 ----------
+
+  function getCategories() {
+    return state.categories
+      .map((category, index) => ({ category, index }))
+      .sort((a, b) => a.category.order - b.category.order || a.index - b.index)
+      .map(({ category }) => ({ ...category }));
+  }
+
+  function getCategory(id) {
+    const index = findCategoryIndex(id);
+    return index === -1 ? null : { ...state.categories[index] };
+  }
+
+  function assertNameFree(name, kind, exceptId) {
+    const duplicated = state.categories.some((category) => category.id !== exceptId && category.kind === kind && category.name === name);
+    if (duplicated) throw new Error(`${kind === 'income' ? '收入' : '支出'}类型下已存在同名分类「${name}」`);
+  }
+
+  function addCategory(input) {
+    const error = validateCategory(input);
+    if (error) throw new Error(error);
+    const name = input.name.trim();
+    assertNameFree(name, input.kind, null);
+    let id = makeCategoryId(state.categories);
+    while (findCategoryIndex(id) !== -1) id = `c-${Number(id.slice(2)) + 1}`;
+    const lastOrder = Math.max(0, ...state.categories.map((category) => category.order));
+    const category = { id, name, icon: input.icon.trim(), kind: input.kind, color: input.color, builtin: false, hidden: false, order: lastOrder + 1 };
+    state.categories.push(category);
+    commit('categories', 'add');
+    return { ...category };
+  }
+
+  function updateCategory(id, patch) {
+    const index = findCategoryIndex(id);
+    if (index === -1) throw new Error(`找不到要修改的分类（id：${String(id)}）`);
+    if (!isObject(patch)) throw new Error('分类数据不合法');
+    const current = state.categories[index];
+    const next = { ...current };
+    for (const field of CATEGORY_FIELDS) {
+      if (patch[field] !== undefined) next[field] = patch[field];
+    }
+    if (patch.hidden !== undefined) next.hidden = Boolean(patch.hidden);
+    next.name = typeof next.name === 'string' ? next.name.trim() : next.name;
+    next.icon = typeof next.icon === 'string' ? next.icon.trim() : next.icon;
+    if (next.kind !== current.kind && categoryIsUsed(id)) throw new Error('该分类已被记录使用，不能修改类型');
+    const error = validateCategory(next);
+    if (error) throw new Error(error);
+    assertNameFree(next.name, next.kind, id);
+    state.categories[index] = next;
+    commit('categories', 'update');
+    return { ...next };
+  }
+
+  function setCategoryHidden(id, hidden) {
+    return updateCategory(id, { hidden: Boolean(hidden) });
+  }
+
+  function deleteCategory(id) {
+    const index = findCategoryIndex(id);
+    if (index === -1) return false;
+    if (state.categories[index].builtin || categoryIsUsed(id)) return false;
+    state.categories.splice(index, 1);
+    commit('categories', 'delete');
+    return true;
+  }
+
+  // ---------- 预算 / 设置 ----------
+
+  function getBudget(month) {
+    return typeof month === 'string' && hasOwn(state.budgets, month) ? state.budgets[month] : 0;
+  }
+
+  function setBudget(month, cents) {
+    if (typeof month !== 'string' || !MONTH_RE.test(month)) throw new Error('月份格式不正确，应为 YYYY-MM');
+    if (!Number.isInteger(cents) || cents < 0) throw new Error('预算金额必须是不小于 0 的整数（单位：分）');
+    state.budgets[month] = cents;
+    commit('budgets', 'set');
+    return cents;
+  }
+
+  function getSettings() {
+    return { ...state.settings };
+  }
+
+  function updateSettings(patch) {
+    if (!isObject(patch)) throw new Error('设置数据不合法');
+    if (patch.theme !== undefined && !THEMES.includes(patch.theme)) throw new Error('主题取值不合法，只能是 auto、light 或 dark');
+    if (patch.currency !== undefined && !isCurrencySymbol(patch.currency)) throw new Error('货币符号不合法，必须是单个非空白字符');
+    for (const field of ['currency', 'theme']) {
+      if (patch[field] !== undefined) state.settings[field] = patch[field];
+    }
+    commit('settings', 'update');
+    return getSettings();
+  }
+
+  // ---------- 导入 / 导出 ----------
+
+  function exportJSON() {
+    const data = {
+      app: 'qingji',
+      version: DATA_VERSION,
+      exportedAt: new Date().toISOString(),
+      records: listRecords(),
+      categories: getCategories(),
+      budgets: { ...state.budgets },
+      settings: getSettings(),
+    };
+    return JSON.stringify(data);
+  }
+
+  function exportCSV() {
+    const names = categoryNames();
+    const lines = [CSV_HEADER];
+    for (const record of listRecords()) {
+      const cells = [record.id, record.kind, formatAmount(record.amountCents), record.date, names.get(record.categoryId) ?? record.categoryId, record.account, record.note, record.createdAt];
+      lines.push(cells.map(csvCell).join(','));
+    }
+    return lines.join('\n');
+  }
+
+  // 校验并整理导入文件里的分类；任何问题都抛中文 Error
+  function parseFileCategories(raw) {
+    if (raw == null) return [];
+    if (!Array.isArray(raw)) throw new Error('导入失败：文件里的分类数据不合法');
+    const seen = new Set();
+    return raw.map((item, index) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的分类数据不合法');
+      if (seen.has(item.id)) throw new Error(`导入失败：分类 id「${item.id}」重复`);
+      const error = validateCategory(item);
+      if (error) throw new Error(`导入失败：分类「${typeof item.name === 'string' ? item.name : item.id}」不合法（${error}）`);
+      seen.add(item.id);
+      return normalizeCategory(item, index + 1);
+    });
+  }
+
+  // 校验并整理导入文件里的记录；categories 为记录可以引用的全部分类
+  function parseFileRecords(raw, categories, now) {
+    const seen = new Set();
+    return raw.map((item) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的记录数据不合法');
+      if (seen.has(item.id)) throw new Error(`导入失败：记录 id「${item.id}」重复`);
+      const record = normalizeRecord(item, now);
+      const error = validateRecord(record, categories);
+      if (error) throw new Error(`导入失败：记录不合法（${error}）`);
+      seen.add(item.id);
+      return record;
+    });
+  }
+
+  // 先完整校验文件，再一次性套用：文件有任何问题都会抛错且不改动现有数据
+  function importJSON(text, mode = 'merge') {
+    if (mode !== 'merge' && mode !== 'replace') throw new Error('导入模式不合法，只能是 merge 或 replace');
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error('导入失败：文件不是有效的 JSON');
+    }
+    if (!isObject(data) || data.app !== 'qingji' || data.version !== DATA_VERSION || !Array.isArray(data.records)) {
+      throw new Error('导入失败：文件格式不正确，需要轻记导出的 JSON 文件');
+    }
+    const now = new Date().toISOString();
+    const fileCategories = parseFileCategories(data.categories);
+    const replaceCategories = fileCategories.length ? fileCategories : defaultCategories();
+    const baseCategories = mode === 'merge' ? state.categories : replaceCategories;
+    // 记录校验时允许引用：现有分类 + 文件里的分类（merge），或替换后的分类（replace）
+    const lookup = new Map(baseCategories.map((category) => [category.id, category]));
+    for (const category of fileCategories) lookup.set(category.id, category);
+    const fileRecords = parseFileRecords(data.records, [...lookup.values()], now);
+    const fileBudgets = normalizeBudgets(data.budgets);
+
+    let added = 0;
+    let updated = 0;
+    if (mode === 'replace') {
+      for (const record of fileRecords) {
+        if (findRecordIndex(record.id) === -1) added += 1;
+        else updated += 1;
+      }
+      state.records = fileRecords;
+      state.categories = replaceCategories;
+      state.budgets = fileBudgets;
+      state.settings = normalizeSettings(data.settings);
+    } else {
+      for (const record of fileRecords) {
+        const index = findRecordIndex(record.id);
+        if (index === -1) {
+          state.records.push(record);
+          added += 1;
+        } else {
+          state.records[index] = record;
+          updated += 1;
+        }
+      }
+      for (const category of fileCategories) {
+        const index = findCategoryIndex(category.id);
+        if (index === -1) state.categories.push(category);
+        else state.categories[index] = category;
+      }
+      Object.assign(state.budgets, fileBudgets);
+      state.settings = normalizeSettings(data.settings, state.settings);
+    }
+    commit('all', 'import');
+    return { added, updated };
+  }
+
+  // ---------- 其他 ----------
+
+  function clearAll() {
+    const fresh = defaultState();
+    state.records = fresh.records;
+    state.categories = fresh.categories;
+    state.budgets = fresh.budgets;
+    state.settings = fresh.settings;
+    commit('all', 'clear');
+  }
+
+  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|budgets|settings|all）
+  function subscribe(listener) {
+    if (typeof listener !== 'function') throw new Error('订阅者必须是函数');
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  return {
+    listRecords,
+    getRecord,
+    addRecord,
+    updateRecord,
+    deleteRecord,
+    getCategories,
+    getCategory,
+    addCategory,
+    updateCategory,
+    setCategoryHidden,
+    deleteCategory,
+    getBudget,
+    setBudget,
+    getSettings,
+    updateSettings,
+    exportJSON,
+    importJSON,
+    exportCSV,
+    clearAll,
+    subscribe,
+  };
+}
