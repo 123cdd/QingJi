@@ -5,31 +5,27 @@
 import { h, mountView, clear, todayISO } from '../ui.js';
 import { ACCOUNTS } from '../domain.js';
 import { createAmountInput } from '../keypad.js';
+import { icon, iconEl, categoryIconName } from '../icons.js';
 
-// 键盘布局（4 列 × 3 行）：7 8 9 ⌫ / 4 5 6 . / 1 2 3 0
+// 键盘布局（4 列 × 3 行）：7 8 9 退格 / 4 5 6 . / 1 2 3 0
 const KEYS = ['7', '8', '9', 'back', '4', '5', '6', '.', '1', '2', '3', '0'];
 // 与 domain.js 的 NOTE_MAX_LENGTH 一致（未导出，这里单独声明）
 const NOTE_MAX_LENGTH = 200;
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
 
-// 分类图标底色：分类颜色 + 约 13% 不透明度（#rrggbbaa）
+// 分类图标底色：分类颜色 + 14% 不透明度（#rrggbbaa，0x24 ≈ 14%）
 function tint(color) {
-  return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}22`;
+  return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}24`;
 }
 
-// 退格键图标（内联 SVG，避免依赖字体里的 ⌫ 字形）
-function backspaceIcon() {
-  const svg = h(
-    'svg',
-    { width: 24, height: 24, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' },
-    h('path', { d: 'M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z' }),
-    h('line', { x1: 18, y1: 9, x2: 12, y2: 15 }),
-    h('line', { x1: 12, y1: 9, x2: 18, y2: 15 }),
-  );
-  // h() 把特性名转成 kebab-case，而 SVG 只认驼峰的 viewBox，这里单独设置
-  svg.setAttribute('viewBox', '0 0 24 24');
-  return svg;
+// 分类图标圆（DESIGN.md §2）：底色为分类颜色的 14% 透明，SVG 图标用分类颜色本身；
+// 图标名由 js/icons.js 的 categoryIconName 决定（内置分类 = id，自定义分类的 icon 若是图标名则用它，否则按收支类型回退），不再渲染 emoji
+function categoryIconEl(category) {
+  const color = HEX_COLOR_RE.test(category.color || '') ? category.color : FALLBACK_COLOR;
+  const wrap = h('span', { class: 'category-icon', style: { background: tint(category.color), color }, 'aria-hidden': 'true' });
+  wrap.innerHTML = icon(categoryIconName(category));
+  return wrap;
 }
 
 /**
@@ -86,7 +82,7 @@ export function mount(container, ctx) {
             amountEl.textContent = keypad.value;
           },
         },
-        key === 'back' ? backspaceIcon() : key,
+        key === 'back' ? iconEl('backspace') : key,
       ),
     ),
   );
@@ -116,7 +112,7 @@ export function mount(container, ctx) {
             'aria-pressed': String(category.id === state.categoryId),
             onclick: () => selectCategory(category.id),
           },
-          h('span', { class: 'category-icon', style: { background: tint(category.color) }, 'aria-hidden': 'true' }, category.icon || '🏷️'),
+          categoryIconEl(category),
           h('span', { class: 'category-name' }, category.name),
         ),
       );

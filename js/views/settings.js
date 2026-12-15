@@ -8,9 +8,10 @@
 import { h, clear, mountView, closeAllModals, todayISO, formatMoney } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthKey, monthLabel } from '../stats.js';
+import { icon, categoryIconName } from '../icons.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
-// 新增分类未填图标时使用的图标（与记一笔页、明细页的占位图标一致）
+// 新增分类未填图标时写入数据的图标值（旧数据字段，页面不再把它渲染出来；记一笔页 / 设置页显示的是 js/icons.js 的 SVG 图标）
 const DEFAULT_ICON = '🏷️';
 // 自定义分类的颜色：按已有自定义分类的数量在这组颜色里轮换
 const CUSTOM_COLORS = ['#5c7cfa', '#20c997', '#fcc419', '#fa5252', '#e599f7', '#339af0', '#94d82d', '#ffa94d', '#f06595', '#38d9a9'];
@@ -21,9 +22,17 @@ const FALLBACK_COLOR = '#868e96';
 // 下载触发后延迟释放 Blob 地址，给浏览器留出开始读取文件的时间
 const REVOKE_URL_DELAY = 10000;
 
-// 分类图标底色：分类颜色 + 约 13% 不透明度（与 add.js / list.js 一致）
+// 分类图标底色：分类颜色 + 14% 不透明度（与 add.js 一致；list.js 仍是旧值）
 function tint(color) {
-  return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}22`;
+  return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}24`;
+}
+
+// 分类图标圆：SVG 线性图标（js/icons.js），颜色为分类颜色本身，不再渲染 emoji
+function categoryIconEl(category) {
+  const color = HEX_COLOR_RE.test(category.color || '') ? category.color : FALLBACK_COLOR;
+  const wrap = h('span', { class: 'category-icon cat-icon', style: { background: tint(category.color), color }, 'aria-hidden': 'true' });
+  wrap.innerHTML = icon(categoryIconName(category));
+  return wrap;
 }
 
 // store 抛出的中文错误文案；没有文案时用 fallback
@@ -122,7 +131,7 @@ export function mount(container, ctx) {
 
   const catName = h('input', { type: 'text', 'data-testid': 'cat-name', placeholder: '分类名称', maxlength: '8', autocomplete: 'off', 'aria-label': '分类名称', enterkeyhint: 'done' });
   // 图标多为 emoji，有的由多个码点组成，上限放宽
-  const catIcon = h('input', { type: 'text', 'data-testid': 'cat-icon', placeholder: '图标，如 ☕', maxlength: '32', autocomplete: 'off', 'aria-label': '分类图标', enterkeyhint: 'done' });
+  const catIcon = h('input', { type: 'text', 'data-testid': 'cat-icon', placeholder: '图标名，如 food', maxlength: '32', autocomplete: 'off', 'aria-label': '分类图标', enterkeyhint: 'done' });
   const catKind = h('select', { 'data-testid': 'cat-kind' }, h('option', { value: 'expense' }, '支出'), h('option', { value: 'income' }, '收入'));
   const catAdd = h('button', { class: 'btn btn-primary cat-add', type: 'submit', 'data-testid': 'cat-add' }, '添加');
   const catList = h('ul', { class: 'card cat-list', 'data-testid': 'cat-list' });
@@ -201,7 +210,7 @@ export function mount(container, ctx) {
     return h(
       'li',
       { class: hidden ? 'cat-row is-hidden' : 'cat-row', 'data-testid': 'cat-item', 'data-id': category.id },
-      h('span', { class: 'category-icon cat-icon', style: { background: tint(category.color) }, 'aria-hidden': 'true' }, category.icon || DEFAULT_ICON),
+      categoryIconEl(category),
       h(
         'div',
         { class: 'cat-main' },

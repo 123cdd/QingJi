@@ -8,14 +8,18 @@
 //   - categories() / settings()：store.getCategories() / store.getSettings() 的快捷方式
 //   - confirm(opts)：ui.confirmDialog(opts) → Promise<boolean>
 //   - ui：js/ui.js 的模块对象
+// Tab 栏图标由 js/icons.js 的 icon() 生成（index.html 里只保留文字标签），视图切换时 #view 播放进入动画（css/app.css .view / @keyframes view-in）。
 import { createStore } from './store.js';
 import * as ui from './ui.js';
+import { icon } from './icons.js';
 import * as addView from './views/add.js';
 import * as listView from './views/list.js';
 import * as statsView from './views/stats.js';
 import * as settingsView from './views/settings.js';
 
 const DEFAULT_HASH = '#/add';
+// Tab 图标：路由名 → js/icons.js 的图标名
+const TAB_ICONS = { add: 'add', list: 'list', stats: 'stats', settings: 'settings' };
 const ROUTES = {
   add: { view: addView, title: '记一笔' },
   list: { view: listView, title: '明细' },
@@ -23,7 +27,7 @@ const ROUTES = {
   settings: { view: settingsView, title: '设置' },
 };
 // theme-color meta 的颜色：与 css/app.css 中的 --bg 保持一致
-const THEME_COLORS = { light: '#f6f7f9', dark: '#0f1115' };
+const THEME_COLORS = { light: '#f3f5f9', dark: '#0f1115' };
 
 // '#/list' → 'list'；'#/add/' → 'add'；其他形式 → null
 function parseHash(hash) {
@@ -75,6 +79,66 @@ function boot() {
       if (active) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     }
+  }
+
+  // 给每个 Tab 的文字标签前插入图标（icon() 输出的 SVG 包在 .tab-icon 胶囊里）；重复调用不会重复插入
+  function decorateTabs() {
+    if (!tabbar) return;
+    for (const tab of tabbar.querySelectorAll('.tab')) {
+      if (tab.querySelector('.tab-icon')) continue;
+      const routeName = parseHash(tab.getAttribute('href'));
+      const label = tab.querySelector('.tab-label');
+      const wrap = doc.createElement('span');
+      wrap.className = 'tab-icon';
+      wrap.innerHTML = icon(Object.hasOwn(TAB_ICONS, routeName) ? TAB_ICONS[routeName] : 'category', { className: 'tab-svg' });
+      tab.insertBefore(wrap, label);
+    }
+  }
+
+  // 路由切换后重播视图进入动画：#view 常驻且自带 .view 类，先移除再加回（中间强制回流）才会重新触发 keyframes
+  function playViewIn() {
+    if (!view) return;
+    view.classList.remove('view');
+    void view.offsetWidth;
+    view.classList.add('view');
+  }
+
+  // 过渡桥接：list.js / stats.js（不在本卡可改范围）仍把分类数据的 emoji 字段直接渲染成文本。
+  // 这里把 #view 里出现的 emoji 图标位换成 SVG（内置分类按 emoji 反查图标名，其余用 other），
+  // 并去掉 <option> 文本里的 emoji 前缀。后续卡片重写这两个视图后本函数自动变为空操作。
+  const EMOJI_RE = /\p{Extended_Pictographic}/u;
+  const RGB_RE = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i;
+  function upgradeLegacyIcons() {
+    if (!view) return;
+    const byEmoji = new Map();
+    for (const category of store.getCategories()) {
+      if (category.icon && EMOJI_RE.test(category.icon)) byEmoji.set(category.icon.trim(), category.id);
+    }
+    for (const el of view.querySelectorAll('.category-icon')) {
+      if (el.querySelector('svg')) continue;
+      const text = el.textContent.trim();
+      if (!text || !EMOJI_RE.test(text)) continue;
+      // 底色是分类色的淡色（#rrggbbaa 或 rgba()），描边用分类色本身
+      const bg = el.style.background || '';
+      const hex = /^#([0-9a-f]{6})/i.exec(bg);
+      const rgb = RGB_RE.exec(bg);
+      const color = hex
+        ? `#${hex[1]}`
+        : rgb
+          ? '#' + [rgb[1], rgb[2], rgb[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')
+          : '#868e96';
+      el.style.color = color;
+      el.innerHTML = icon(byEmoji.has(text) ? byEmoji.get(text) : 'other');
+    }
+    for (const option of view.querySelectorAll('select option')) {
+      if (option.textContent && EMOJI_RE.test(option.textContent)) option.textContent = option.textContent.replace(EMOJI_RE, '').trim();
+    }
+  }
+
+  // 列表/统计页会在视图内部自行重渲染（筛选、store 变更），所以用 MutationObserver 持续兜底
+  function observeLegacyIcons() {
+    if (!view || typeof MutationObserver !== 'function') return;
+    new MutationObserver(() => upgradeLegacyIcons()).observe(view, { childList: true, subtree: true });
   }
 
   function unmountCurrent() {
@@ -138,6 +202,8 @@ function boot() {
     unmountCurrent();
     updateTabs(routeName);
     doc.title = route ? `轻记 · ${route.title}` : '轻记';
+    // 旧视图已卸载，新视图挂载后开始进入动画（同一路由内的刷新不重播）
+    if (routeChanged) playViewIn();
     if (!route) {
       // 未知路由：显示提示，不改变 hash、不报错
       ui.mountView(view, notFoundPage());
@@ -152,6 +218,7 @@ function boot() {
       return;
     }
     current = { name, unmount: result && typeof result.unmount === 'function' ? () => result.unmount() : null };
+    upgradeLegacyIcons();
   }
 
   // 后续所有页面共享的上下文
@@ -172,6 +239,8 @@ function boot() {
 
   applyTheme();
   store.subscribe(applyTheme);
+  decorateTabs();
+  observeLegacyIcons();
   try {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     if (typeof media.addEventListener === 'function') {
