@@ -57,6 +57,20 @@
 - `.empty`：居中线性插画（SVG，复用 icons）+ 标题 + 说明 + 一个主按钮。
 - 底部 Tab 栏：4 个 Tab，图标 24px + 10px 文字；选中 Tab 图标外有 48×32 的 `--primary-soft` 胶囊底，图标与文字 `--primary`；未选中 `--text-3`；保留 `env(safe-area-inset-bottom)`。
 
+### 4.1 动效与质感（用户要求“好看、炫酷”，这一节是硬要求）
+
+- 令牌：`--ease: cubic-bezier(.2,.8,.2,1)`、`--dur: .25s`；所有过渡都用它们。
+- 页面进入：`.view` 挂 `animation: view-in var(--dur) var(--ease)`（translateY 12px→0、opacity 0→1）。切换 Tab 时旧视图不闪烁。
+- 按压反馈：所有可点元素（按钮、chip、行、tab、 keypad 键）`:active { transform: scale(.96) }`，并有 `transition: transform .12s, box-shadow .2s, background-color .2s`。
+- 渐变与光晕：hero 叠加径向高光 `radial-gradient(circle at 20% 0%, rgba(255,255,255,.28), transparent 60%)`；主按钮/hero 阴影带主色光晕（如 `0 10px 30px rgba(79,70,229,.35)`）；支出/收入分别用 `--grad-expense`/`--grad-income`。
+- 玻璃拟态：sheet 遮罩 `backdrop-filter: blur(6px)`；sheet 本体与底部 Tab 栏在深色模式下 `backdrop-filter: blur(18px)` + 半透明 surface。
+- 数字动效：金额/合计变化时加 `.pop` 类（scale 1→1.08→1，240ms）；保存成功后 hero 数字必须 pop 一次。
+- 图表动效：环图扇区用 `stroke-dasharray/stroke-dashoffset` 过渡（600ms）；每日柱 `transform-origin: bottom` + `scaleY` 0→1，逐根 `animation-delay: 18ms`；趋势线 `stroke-dashoffset` 描边动画 800ms；图例占比条 `width` 过渡 500ms。
+- 微交互：segmented 滑块位移过渡；toast 从下方滑入 + 淡出；chips 选中弹性（scale 1.05→1）；骨架屏不需要。
+- 无障碍：`@media (prefers-reduced-motion: reduce)` 下关闭所有 animation/transition。
+- 深色模式：背景更深（#0f1115）、渐变更亮、光晕更明显，文字对比度 ≥ 4.5。
+- 克制：同屏渐变不超过两种（hero + 一个强调），不要彩虹堆砌，不要外链字体。
+
 ## 5. 页面布局
 
 ### 记一笔 `#/add`

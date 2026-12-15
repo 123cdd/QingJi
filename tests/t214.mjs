@@ -61,6 +61,14 @@ try {
     await tap(page, 'filter-open');
     const sheet = page.locator('[data-testid="filter-sheet"]');
     assert(await sheet.isVisible(), 'filter sheet visible');
+    const blur = await page.evaluate(() => {
+      const s = document.querySelector('[data-testid="filter-sheet"]');
+      const all = [s, ...document.querySelectorAll('[data-testid="filter-sheet"] *')];
+      return [...document.querySelectorAll('body *')].some((el) => (getComputedStyle(el).backdropFilter || '').includes('blur')) || all.some((el) => (getComputedStyle(el).backdropFilter || '').includes('blur'));
+    });
+    eq(blur, true, 'sheet or overlay uses backdrop blur');
+    const rowTransition = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="record-row"]')).transitionDuration);
+    assert(rowTransition !== '0s', `rows have transition: ${rowTransition}`);
     for (const t of ['filter-kind', 'filter-category', 'filter-account', 'filter-min', 'filter-max', 'filter-sort', 'filter-reset', 'filter-apply']) assert((await page.locator(`[data-testid="${t}"]`).count()) >= 1, `${t} present`);
     await sheet.locator('[data-testid="filter-kind"][data-value="expense"]').first().tap();
     await sheet.locator('[data-testid="filter-category"][data-id="food"]').first().tap();

@@ -1,5 +1,5 @@
 // T-213 记一笔页 2.0：hero 金额卡（渐变随类型）、常用分类、一键再记、账户余额、键盘图标、保存/再记按钮
-import { suite, test, finish, assert, eq } from './harness.mjs';
+import { suite, test, finish, assert, eq, read } from './harness.mjs';
 import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, seedRecords, rec, shanghaiNow, waitHash } from './e2e.mjs';
 
 const now = shanghaiNow();
@@ -132,6 +132,30 @@ try {
     eq(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
     await noOverflow(page, 'add-dark');
     await shot(page, 't213-add-dark');
+  });
+
+  await test('8', '动效与质感：CSS 含 ≥3 个 @keyframes、hero 叠加径向高光、按键有 :active 缩放、视图进入有动画、保存后金额 pop', async () => {
+    const css = await read('css/app.css');
+    assert((css.match(/@keyframes\s+[\w-]+/g) || []).length >= 3, 'keyframes');
+    assert(/:active[^{]*\{[^}]*scale\(/.test(css), ':active scale feedback');
+    const heroBg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="hero"]')).backgroundImage);
+    assert(heroBg.includes('radial-gradient') && heroBg.includes('linear-gradient'), `hero layers: ${heroBg}`);
+    const anim = await page.evaluate(() => {
+      const v = document.querySelector('[data-testid="view"], main, [data-testid="page"]');
+      return v ? getComputedStyle(v).animationName : 'none';
+    });
+    assert(anim && anim !== 'none', `view enter animation: ${anim}`);
+    await page.locator('[data-testid="keypad"] [data-key="5"]').first().tap();
+    await page.locator('[data-testid="save"]').first().tap();
+    const popped = await page.evaluate(async () => {
+      const el = document.querySelector('[data-testid="hero"] [data-testid="amount"]');
+      for (let i = 0; i < 25; i++) {
+        if (el.classList.contains('pop') || getComputedStyle(el).animationName !== 'none') return true;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return false;
+    });
+    assert(popped, 'amount pops after save');
   });
 } finally {
   await app.close();

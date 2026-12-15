@@ -1,5 +1,5 @@
 // T-215 统计页 2.0：月/年模式、环图中心合计与笔数、图例占比条、每日柱（星期/今天/点按提示）、趋势折线双系列、本月报告、年度图表
-import { suite, test, finish, assert, eq } from './harness.mjs';
+import { suite, test, finish, assert, eq, read } from './harness.mjs';
 import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, shiftMonth, waitHash } from './e2e.mjs';
 
 const now = shanghaiNow();
@@ -58,6 +58,15 @@ try {
     eq(await page.locator('[data-testid="trend"] [data-series="income"]').count() >= 1, true, 'income series');
     const t = await page.locator('[data-testid="trend"]').innerText();
     assert(t.includes('月'), 'month labels');
+    const css = await read('css/app.css');
+    assert(/stroke-dash(array|offset)/.test(css + (await page.locator('[data-testid="donut"]').innerHTML())), 'donut/trend animated via dash');
+    assert(/scaleY|@keyframes\s+[\w-]*(bar|grow)/.test(css), 'bars grow animation');
+    const barAnim = await page.evaluate(() => {
+      const b = document.querySelector('[data-testid="daily-bars"] [data-testid="bar"]');
+      const s = getComputedStyle(b);
+      return s.animationName !== 'none' || s.transitionDuration !== '0s' || getComputedStyle(b.firstElementChild || b).transitionDuration !== '0s';
+    });
+    eq(barAnim, true, 'daily bars animate');
   });
 
   await test('4', '本月报告：日均 8.76、最大单笔 89.00、较上月 ↓34%、结余率 98%、预计月末 271.56', async () => {

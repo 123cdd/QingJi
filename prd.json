@@ -351,7 +351,8 @@
         "有记录时显示 [data-testid=freq-item] 常用分类 chips（2~8 个，按笔数排序）与 [data-testid=recent-item] 最近 3 笔（新→旧）；点常用 chip 选中分类；点最近记录回填金额/分类/账户/备注，保存后生成今天的记录",
         "“再记”保存后保留分类/账户/备注，金额清零",
         "账户 chips 显示 [data-testid=account-balance]（初始余额 + 收入 − 支出，如 现金 初始 100 元后为 -17.00）",
-        "无横向溢出、可点控件 ≥44、深色模式正常"
+        "无横向溢出、可点控件 ≥44、深色模式正常",
+        "动效与质感（DESIGN.md 4.1）：css/app.css 含 ≥3 个 @keyframes、可点元素 :active 缩放、hero 叠加径向高光 + 线性渐变、视图进入动画、保存后金额 pop"
       ]
     },
     {
@@ -372,7 +373,8 @@
         "记录行含 SVG 图标；今天的分组标题含“今天”、日期与星期；支出金额前缀 −，收入前缀 +",
         "[data-testid=filter-sheet] 筛选弹层：类型/分类/账户/金额区间/排序/重置/应用；按支出+餐饮筛选得到 2 笔并显示筛选摘要与数量角标；金额 ≥20 元降序只剩 1 笔；重置后恢复全部",
         "按账户（现金）+ 金额升序 → 2 笔且第一笔 3.00；搜索“电影”与筛选可叠加",
-        "空月份显示带 SVG 的空状态与 [data-testid=empty-cta]，点击跳转 #/add"
+        "空月份显示带 SVG 的空状态与 [data-testid=empty-cta]，点击跳转 #/add",
+        "筛选弹层/遮罩使用 backdrop-filter 模糊；记录行有过渡动画"
       ]
     },
     {
@@ -393,7 +395,8 @@
         "每日支出柱：整月每天一根 [data-testid=bar][data-day]，今天 data-today，未来 data-future，带星期标签；点按显示“5日 89.00”",
         "趋势图为 SVG 折线，含 data-series=expense 与 income 两个系列及月份标签",
         "本月报告：日均 8.76、最大单笔 89.00、较上月下降 34%、结余率 98%、预计月末 271.56",
-        "年模式：[data-testid=year-chart] 12 根月柱、[data-testid=year-total] 年度支出/收入/月均支出；年模式隐藏报告卡"
+        "年模式：[data-testid=year-chart] 12 根月柱、[data-testid=year-total] 年度支出/收入/月均支出；年模式隐藏报告卡",
+        "图表动效：环图/趋势线用 stroke-dasharray/dashoffset 动画，每日柱 scaleY 逐根生长"
       ]
     },
     {
