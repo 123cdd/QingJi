@@ -1,0 +1,173 @@
+// tests/e2e.mjs — lead-owned E2E helper: real Chromium (system Chrome/Edge) with Android mobile emulation.
+// No browser download: playwright-core drives an already-installed Chromium-based browser.
+import { chromium, devices } from 'playwright-core';
+import { accessSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { startServer } from '../server.mjs';
+import { assert, ROOT } from './harness.mjs';
+
+export const SHOTS = path.join(ROOT, 'runs', 'screenshots');
+
+const BROWSERS = [
+  process.env.QINGJI_BROWSER,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].filter(Boolean);
+
+function findBrowser() {
+  for (const p of BROWSERS) {
+    try {
+      accessSync(p);
+      return p;
+    } catch {
+      /* try next */
+    }
+  }
+  throw new Error('No Chromium-based browser found. Install Chrome/Edge or set QINGJI_BROWSER=<path to chrome.exe>');
+}
+
+const { defaultBrowserType, ...PIXEL5 } = devices['Pixel 5']; // 393 wide, DPR 2.75, touch, Android UA
+
+export async function shot(page, name) {
+  mkdirSync(SHOTS, { recursive: true });
+  const file = path.join(SHOTS, name + '.png');
+  await page.screenshot({ path: file, fullPage: false });
+  return file;
+}
+
+/**
+ * Launch the app in a mobile-emulated browser. Returns { page, context, browser, url, port, errors, noErrors, close }.
+ * options: viewport {width,height} (default Pixel 5), colorScheme 'light'|'dark', initScript(fn) run before page scripts.
+ */
+export async function launchApp({ viewport, colorScheme = 'light', initScript, url = '/' } = {}) {
+  const srv = await startServer({ port: 0 });
+  const browser = await chromium.launch({ executablePath: findBrowser(), headless: true });
+  const context = await browser.newContext({
+    ...PIXEL5,
+    ...(viewport ? { viewport } : {}),
+    colorScheme,
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    acceptDownloads: true,
+  });
+  if (initScript) await context.addInitScript(initScript);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + (e.stack || e.message)));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push('console.error: ' + m.text());
+  });
+  await page.goto(srv.url + url, { waitUntil: 'load' });
+  return {
+    ...srv,
+    browser,
+    context,
+    page,
+    errors,
+    noErrors: (label = '') => assert(errors.length === 0, `${label}page errors:\n${errors.join('\n')}`),
+    close: async () => {
+      await browser.close();
+      await srv.close();
+    },
+  };
+}
+
+export async function noOverflow(page, label = '') {
+  const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, tag: location.hash }));
+  assert(r.sw <= r.iw, `${label}${r.tag}: horizontal overflow scrollWidth=${r.sw} > innerWidth=${r.iw}`);
+}
+
+// Every visible tappable control must be at least `min` x `min` CSS px (Android guideline 48dp, WCAG minimum 44).
+export async function tapTargets(page, label = '', min = 44) {
+  const bad = await page.evaluate((m) => {
+    const sel = 'button, [role="button"], a, select, input:not([type="file"]), textarea, [data-key]';
+    const out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      const rects = el.getClientRects();
+      if (!rects.length) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none' || cs.opacity === '0') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < m || r.height < m) {
+        out.push(`${el.tagName.toLowerCase()}${el.dataset.testid ? `[${el.dataset.testid}]` : ''}"${(el.textContent || el.value || '').trim().slice(0, 12)}" ${Math.round(r.width)}x${Math.round(r.height)}`);
+      }
+    }
+    return out;
+  }, min);
+  assert(bad.length === 0, `${label}tap targets smaller than ${min}px: ${bad.join(' | ')}`);
+}
+
+export async function expectCount(page, selector, n, label = '') {
+  const ok = await page
+    .waitForFunction(([s, k]) => document.querySelectorAll(s).length === k, [selector, n], { timeout: 5000 })
+    .then(() => true, () => false);
+  if (!ok) throw new Error(`${label}expected ${n} x ${selector}, got ${await page.locator(selector).count()}`);
+}
+
+export async function waitHash(page, hash) {
+  const ok = await page.waitForFunction((h) => location.hash === h, hash, { timeout: 5000 }).then(() => true, () => false);
+  if (!ok) throw new Error(`expected hash ${hash}, got ${await page.evaluate(() => location.hash)}`);
+}
+
+export async function tap(page, testid) {
+  const loc = page.locator(`[data-testid="${testid}"]`).first();
+  await loc.tap();
+  return loc;
+}
+
+export async function text(page, testid) {
+  const loc = page.locator(`[data-testid="${testid}"]`).first();
+  await loc.waitFor({ state: 'visible', timeout: 5000 });
+  return (await loc.innerText()).replace(/\s+/g, ' ').trim();
+}
+
+export async function fill(page, testid, value) {
+  const loc = page.locator(`[data-testid="${testid}"]`).first();
+  await loc.fill(value);
+  return loc;
+}
+
+// ---- store helpers: talk to the app's public store API inside the page ----
+export const storeList = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).listRecords(); });
+export const storeCategories = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getCategories(); });
+export const storeBudget = (page, month) => page.evaluate(async (m) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getBudget(m); }, month);
+export const storeSettings = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getSettings(); });
+
+export async function seedRecords(page, records) {
+  await page.evaluate(async (recs) => {
+    const { createStore } = await import('/js/store.js');
+    const s = createStore(window.localStorage);
+    for (const r of recs) s.addRecord(r);
+  }, records);
+  await page.reload({ waitUntil: 'load' });
+}
+
+// "today" in Asia/Shanghai, independent of the host machine timezone -> { year, month, day, date:'YYYY-MM-DD', monthKey:'YYYY-MM' }
+export function shanghaiNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const [y, m, d] = parts.split('-').map(Number);
+  return { year: y, month: m, day: d, date: parts, monthKey: `${y}-${String(m).padStart(2, '0')}` };
+}
+
+export function shiftMonth(year, month, delta) {
+  const idx = year * 12 + (month - 1) + delta;
+  return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
+}
+
+export const pad2 = (n) => String(n).padStart(2, '0');
+
+export const rec = (id, kind, amountCents, categoryId, date, note = '', account = '') => ({
+  id,
+  kind,
+  amountCents,
+  categoryId,
+  date,
+  note,
+  account,
+  createdAt: `${date}T08:00:00.000Z`,
+  updatedAt: `${date}T08:00:00.000Z`,
+});

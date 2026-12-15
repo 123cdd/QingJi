@@ -1,0 +1,5 @@
+node_modules/
+runs/screenshots/
+*.tmp
+Thumbs.db
+.DS_Store

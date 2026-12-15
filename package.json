@@ -1,0 +1,18 @@
+{
+  "name": "qingji",
+  "version": "0.1.0",
+  "private": true,
+  "description": "轻记 · 移动端记账本（PWA，安卓适配）",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/run-all.mjs",
+    "test:all": "node tests/run-all.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}

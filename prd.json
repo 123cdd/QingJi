@@ -1,0 +1,187 @@
+{
+  "project": "轻记 qingji — 移动端（安卓）记账 PWA",
+  "stack": "vanilla HTML/CSS/ES modules, localStorage, hash routing, PWA(manifest+sw). 无构建步骤、无运行时依赖。",
+  "verify_runner": "node loop.mjs verify <cardId>",
+  "stories": [
+    {
+      "id": "T-201",
+      "title": "领域模型：金额 / 分类 / 记录（js/money.js, js/categories.js, js/domain.js）",
+      "priority": 1,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/money.js", "js/categories.js", "js/domain.js"],
+      "verify": "node tests/t201.mjs",
+      "acceptance": [
+        "js/money.js 导出 parseAmount(str)->整数分|null（最多 9 位整数、2 位小数；'', 'abc', '-5', '1.234', '1,234', ' 12.5', '1e3', '.', '12.3.4', 非字符串 均返回 null；'.5'->50，'12.'->1200，'007'->700）",
+        "js/money.js 导出 formatAmount(cents)->'12.50'（非整数或负数抛错）、formatMoney(cents, symbol='¥')->'¥12.50'、sumCents(arr)->整数分",
+        "js/categories.js 导出 defaultCategories()：20 个内置分类的深拷贝（支出 food餐饮/transport/shopping/house/fun/medical/edu/phone/gift/pet/travel/digital/clothes/other，收入 salary/bonus/invest/redpacket/parttime/other-income），每个含 id/name/icon/kind/color(#rrggbb)/builtin:true/hidden:false/order",
+        "js/categories.js 导出 makeCategoryId(categories)->'c-N'（N 为现有最大 c-N + 1）、validateCategory(cat)->null 或中文错误文案（名称 1–8 字去空格、图标非空、kind ∈ expense|income、color 形如 #rrggbb）",
+        "js/domain.js 导出 ACCOUNTS=['现金','微信','支付宝','银行卡']、createRecord(input)->记录（生成 ≥6 位唯一 id、createdAt/updatedAt 为 ISO、note/account 默认 ''）、validateRecord(rec, categories)->null 或中文错误文案（kind、amountCents 正整数、categoryId 存在且类型匹配、真实日历日期 YYYY-MM-DD、note ≤200 字、account ∈ ACCOUNTS 或 ''；隐藏分类仍有效）、isValidDate(str)",
+        "三个模块都是纯 ES 模块，不访问 DOM，Node 可直接 import；所有错误文案为中文"
+      ]
+    },
+    {
+      "id": "T-202",
+      "title": "存储层 js/store.js（localStorage 持久化、CRUD、分类、预算、设置、导入导出、订阅）",
+      "priority": 2,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/store.js"],
+      "verify": "node tests/t202.mjs",
+      "acceptance": [
+        "createStore(storage?)：不传 storage 时纯内存；首次加载含 20 个默认分类、记录为空、预算 0、设置 {currency:'¥', theme:'auto'}",
+        "addRecord(input) 先用 validateRecord 校验，失败抛中文 Error（文案含“金额/分类/日期”等字样）；getRecord(id)；listRecords(filter?) 按 date 降序、同日按 createdAt 降序；filter 支持 {year, month, kind, categoryId, keyword(匹配备注或分类名), from, to}",
+        "updateRecord(id, patch) 未知 id 抛含“不存在/找不到”的 Error；deleteRecord(id)->boolean",
+        "持久化到 storage 键 qingji.v1，JSON 形如 {version:1, records, categories, budgets, settings}；JSON 损坏时重置为初始状态且不抛错",
+        "addCategory({name,icon,kind,color})->分类（id 形如 c-N，同类型重名抛错）；updateCategory；setCategoryHidden(id, hidden)；deleteCategory(id)->boolean（内置或仍被记录引用的分类返回 false）",
+        "getBudget(month)->整数分（默认 0）；setBudget(month, cents)：月份非 YYYY-MM 抛含“月份”的 Error，金额非正整数抛含“预算”的 Error",
+        "getSettings()；updateSettings({currency, theme})：currency 仅 ¥/$/€/£，theme 仅 auto/light/dark，非法值抛中文 Error",
+        "exportJSON()->字符串（信封 {app:'qingji', version:1, exportedAt, records, categories, budgets, settings}）；importJSON(text, 'merge'|'replace')->{added, updated}（非法 JSON / 信封 / 记录抛中文 Error；replace 同时替换预算与分类）",
+        "exportCSV()：首行表头 id,kind,amount,date,category,account,note,createdAt；金额两位小数；分类显示名称；含逗号/引号的字段按 RFC 4180 转义",
+        "clearAll() 清空记录/预算/设置并恢复默认分类；subscribe(fn)->取消函数，每次数据变更回调一次"
+      ]
+    },
+    {
+      "id": "T-203",
+      "title": "统计层 js/stats.js（纯函数：月汇总、分类占比、每日序列、趋势、预算进度）",
+      "priority": 3,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/stats.js"],
+      "verify": "node tests/t203.mjs",
+      "acceptance": [
+        "monthKey(date)->'YYYY-MM'；monthRange(y, m)->{from:'YYYY-MM-01', to:当月最后一天}；daysInMonth(y, m)；monthLabel(y, m)->'2026年12月'；shiftMonth({year, month}, delta)->{year, month}（跨年正确）",
+        "summarize(records, {year, month})->{expense, income, balance: income-expense, count}（只统计该月）",
+        "breakdownByCategory(records, categories, {year, month, kind})->[{categoryId, name, icon, color, total, count, ratio}]，按 total 降序，不含 total 为 0 的分类，ratio 为 0–1 小数",
+        "dailySeries(records, {year, month, kind})->长度=当月天数 的 [{day, date, total}]，无数据的天 total=0",
+        "monthlyTrend(records, endDate, months=6)->从旧到新的 [{month:'YYYY-MM', expense, income}]",
+        "budgetProgress(records, {year, month, budgetCents, today?})->{budget, spent, remaining, ratio, daysTotal, daysLeft, dailyAllowance}；today 缺省取真实时钟；ratio 为 0–1 小数"
+      ]
+    },
+    {
+      "id": "T-204",
+      "title": "应用外壳：index.html + css/app.css + js/app.js（hash 路由）+ js/ui.js + 视图占位",
+      "priority": 4,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["index.html", "css/app.css", "js/app.js", "js/ui.js", "js/views/add.js", "js/views/list.js", "js/views/stats.js", "js/views/settings.js"],
+      "verify": "node tests/t204.mjs",
+      "acceptance": [
+        "index.html：<html lang=zh-CN>、viewport 含 width=device-width, initial-scale=1, viewport-fit=cover、theme-color、<title> 含“轻记/记账”、<div id=\"view\">、data-testid=\"tabbar\" 内四个 Tab（data-testid=tab-add/list/stats/settings，href 分别 #/add #/list #/stats #/settings）、<link href=\"css/app.css\">、<script type=\"module\" src=\"js/app.js\">",
+        "css/app.css：定义 --bg --surface --text --muted --primary --border --radius；深色模式（prefers-color-scheme: dark 与 [data-theme=dark]）；tabbar 使用 env(safe-area-inset-bottom)；min-height: 100vh 与 100dvh；touch-action: manipulation；-webkit-tap-highlight-color: transparent；.tab min-height ≥ 44px；input 字号 ≥ 16px（避免安卓聚焦缩放）",
+        "js/app.js：用 location.hash + hashchange 路由，import ./views/add.js|list.js|stats.js|settings.js 并调用 mount(container, ctx)；ctx = { store, navigate(hash), refresh(), toast(msg), confirm(opts)->Promise<boolean>, categories, settings }；未知路由回退到 #/add；切换视图前调用上一个视图 mount 返回的 unmount？()；store = createStore(localStorage) 全局唯一",
+        "js/ui.js 导出 h(tag, props, ...children)、toast(message)、confirmDialog({title, message, okText, cancelText})->Promise<boolean>；顶层不访问 document（可在 Node import）",
+        "js/views/{add,list,stats,settings}.js 各导出 mount(container, ctx)（本卡只放占位内容，后续卡实现）",
+        "server.mjs 已就绪：首页/CSS/JS 200 且 MIME 正确（本卡不需改 server）",
+        "E2E（安卓模拟）：启动无控制台错误、四个 Tab 可点且 ≥44×44、无横向溢出、返回键按历史回退路由"
+      ]
+    },
+    {
+      "id": "T-205",
+      "title": "记一笔页：js/keypad.js + js/views/add.js",
+      "priority": 5,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/keypad.js", "js/views/add.js", "css/app.css", "js/ui.js"],
+      "verify": "node tests/t205.mjs",
+      "acceptance": [
+        "js/keypad.js 导出 createAmountInput()->{value:'0', press(key), clear(), cents()}；最多 2 位小数、9 位整数；前导 0 被替换；back 删到空为 '0'；未知按键忽略；cents() 把 value 转成整数分",
+        "页面顶部 data-testid=amount 显示当前金额（初始 '0'，显示原始输入如 '12.5'）；data-testid=keypad 内 12 个按键 [data-key]（0-9、'.'、'back'），每个 ≥44×44",
+        "收支切换 data-testid=kind-expense / kind-income（aria-pressed）；分类网格 [data-testid=category][data-id][data-name]：支出 14 个、收入 6 个（不显示 hidden 分类），默认选中第一个分类（aria-pressed=true），点选切换",
+        "data-testid=note（备注 input，≤200 字）、[data-testid=account][data-id] 四个账户 chip（现金/微信/支付宝/银行卡，aria-pressed）、data-testid=date（input type=date，默认 Asia/Shanghai 今天）",
+        "data-testid=save：金额>0 时 store.addRecord 并 toast 含“已记”，键盘与备注复位；金额为 0 时 toast 含“金额”且不写入",
+        "安卓适配：无横向溢出、所有可点控件 ≥44px、无控制台错误"
+      ]
+    },
+    {
+      "id": "T-206",
+      "title": "明细页 js/views/list.js（按日分组、月份切换、搜索、编辑对话框、删除二次确认）",
+      "priority": 6,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/views/list.js", "css/app.css", "js/ui.js"],
+      "verify": "node tests/t206.mjs",
+      "acceptance": [
+        "data-testid=month-label（'YYYY年M月'）、month-prev / month-next 切换月份（默认当月）",
+        "按日分组 data-testid=day-group，组头含 'N日' 与当日支出合计；每行 [data-testid=record-row][data-kind]，显示分类名、备注、金额（收入带 + 号或不同颜色）、账户",
+        "data-testid=month-summary 显示当月支出与收入合计；data-testid=search 输入关键字按备注或分类名过滤；无结果时显示 data-testid=empty",
+        "点行打开编辑对话框 [data-testid=edit-dialog]：edit-amount（input，预填 '25.00'）、edit-category（select，value=分类 id）、edit-note、edit-account、edit-date、edit-save、edit-delete、edit-cancel；保存后 store.updateRecord 并刷新列表",
+        "edit-delete 弹出确认 [data-testid=confirm-dialog]（confirm-ok / confirm-cancel）；取消后回到仍打开的编辑框；确认后 store.deleteRecord 并刷新",
+        "对话框打开时压入 history（Android 返回键只关闭对话框，不离开页面）",
+        "安卓适配：列表与对话框无横向溢出、可点控件 ≥44px、无控制台错误"
+      ]
+    },
+    {
+      "id": "T-207",
+      "title": "统计页：js/charts.js + js/views/stats.js（SVG 环图 / 每日柱状 / 6 个月趋势）",
+      "priority": 7,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/charts.js", "js/views/stats.js", "css/app.css", "js/ui.js"],
+      "verify": "node tests/t207.mjs",
+      "acceptance": [
+        "汇总卡片 data-testid=stat-expense / stat-income / stat-balance（当月，使用 formatMoney）",
+        "分类占比 SVG data-testid=donut，每个分段元素带 data-cat=分类 id（按分类颜色着色）；图例 [data-testid=legend] [data-cat=…] 显示名称、金额与百分比（一位小数，如 '15.7%'）",
+        "data-testid=stat-kind-expense / stat-kind-income 切换统计类型",
+        "每日柱状图 SVG data-testid=daily-bars：当月每天一根 rect[data-day='1..N'][data-total=当日分]，有数据的柱高度 > 0",
+        "近 6 个月趋势 SVG data-testid=trend：6 个 g[data-month='YYYY-MM']，各含 rect.expense[data-total] 与 rect.income[data-total]",
+        "month-prev / month-next 切换月份后所有卡片与图表更新",
+        "js/charts.js 为纯函数（输入数据，输出 SVG 字符串或节点），Node 可 import",
+        "安卓适配：图表随宽度自适应不横向溢出、可点控件 ≥44px、无控制台错误"
+      ]
+    },
+    {
+      "id": "T-208",
+      "title": "设置页 js/views/settings.js（预算、分类管理、主题、货币符号、导出/导入、清空）",
+      "priority": 8,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["js/views/settings.js", "css/app.css", "js/ui.js"],
+      "verify": "node tests/t208.mjs",
+      "acceptance": [
+        "预算：budget-input（number）+ budget-save 写入 store.setBudget(当月)；budget-spent / budget-remaining 显示已花/剩余；budget-bar 进度条；非法输入 toast 含“预算”",
+        "分类管理：cat-name、cat-icon、cat-kind（select: expense|income）、cat-add 新增自定义分类；每个分类 data-testid=cat-item[data-id]，内含 cat-toggle 隐藏/显示开关；隐藏后记一笔页不再出现但已有记录不受影响",
+        "主题 theme-select（auto/light/dark）：dark/light 写入 <html data-theme>，auto 移除属性；持久化到 store 设置",
+        "货币符号 currency-select（¥/$/€/£）写入 store 设置，明细/统计页金额使用该符号",
+        "导出：export-json / export-csv 触发浏览器下载（文件内容来自 store.exportJSON / exportCSV）",
+        "导入：import-file（input type=file，接受 .json）+ 单选 import-mode-merge（默认选中）/ import-mode-replace + import-run；merge 追加、replace 整体覆盖",
+        "清空：clear-all 弹出 confirm-dialog（confirm-ok / confirm-cancel），确认后 store.clearAll",
+        "安卓适配：无横向溢出、可点控件（含 select）≥44px、无控制台错误"
+      ]
+    },
+    {
+      "id": "T-209",
+      "title": "PWA：manifest.webmanifest + icons + sw.js 离线缓存 + index.html 元信息",
+      "priority": 9,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["manifest.webmanifest", "icons", "sw.js", "index.html", "js/app.js", "css/app.css", "server.mjs"],
+      "verify": "node tests/t209.mjs",
+      "acceptance": [
+        "manifest.webmanifest：name 含“轻记/记账”、short_name、start_url 以 / 开头、display=standalone、lang=zh-CN、theme_color/background_color 为 #rrggbb、icons 含 192x192 与 512x512 的 PNG 且至少一个 purpose 含 maskable",
+        "图标文件为真实 PNG，IHDR 宽高与 manifest 声明一致（可用 Node 脚本程序化生成：圆角底色 + '¥' 或“轻”字图形）",
+        "sw.js：const CACHE 带版本号；const PRECACHE = [...] 列出应用全部静态文件（均存在）；addEventListener install（cache.addAll(PRECACHE)）/ activate（清理旧缓存）/ fetch（caches.match 命中返回，否则 fetch）；clients.claim() 让首个页面即被接管",
+        "index.html：<link rel=manifest href=manifest.webmanifest>、<meta name=mobile-web-app-capable content=yes>、<link rel=apple-touch-icon>；js/app.js 注册 './sw.js'；css .tabbar 使用 env(safe-area-inset-bottom)",
+        "E2E：Service Worker 接管页面；离线刷新后仍可打开并切换页面；manifest 与图标 MIME 正确"
+      ]
+    },
+    {
+      "id": "T-210",
+      "title": "安卓适配总审计 + README（多视口 / 深色模式 / 返回键 / 极端数据 / 完整回归）",
+      "priority": 10,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": ["README.md", "css/app.css", "js", "index.html"],
+      "verify": "node tests/run-all.mjs",
+      "acceptance": [
+        "README.md：项目简介、npm start 启动与局域网手机访问、安卓安装为 PWA（添加到主屏幕）步骤、数据存储说明（localStorage，键 qingji.v1，导入/导出备份）、npm test 运行测试",
+        "五种视口（320×568 / 360×640 / 393×851 / 412×915 / 851×393 横屏）× 四个页面：无横向溢出、无控制台错误",
+        "所有页面及对话框内可点控件 ≥44×44",
+        "系统深色模式（主题 auto）下页面背景为深色且无溢出",
+        "Android 返回键：页面间按历史回退；编辑对话框打开时返回只关闭对话框",
+        "200 字备注与 9999999.99 金额在明细/统计页正常显示不溢出",
+        "完整流程：记一笔 → 明细页可见 → 统计页更新（npm test 全部通过）"
+      ]
+    }
+  ]
+}
