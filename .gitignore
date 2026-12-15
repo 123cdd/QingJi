@@ -3,3 +3,4 @@ runs/screenshots/
 *.tmp
 Thumbs.db
 .DS_Store
+.memsearch/

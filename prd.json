@@ -290,6 +290,153 @@
         "log": "runs/T-210-20261215-180300/verify.log",
         "seconds": 31
       }
+    },
+    {
+      "id": "T-211",
+      "title": "设计系统 + SVG 图标库 + 应用图标（去 emoji）",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "css/app.css",
+        "js/icons.js",
+        "js/app.js",
+        "js/views/add.js",
+        "js/views/settings.js",
+        "index.html",
+        "manifest.webmanifest",
+        "icons"
+      ],
+      "verify": "node tests/run-all.mjs t211",
+      "acceptance": [
+        "css/app.css 定义设计令牌（--primary/--primary-soft/--grad-primary/--grad-expense/--grad-income/--expense/--income/--radius-card/--radius-tile/--shadow-card/--shadow-hero/--surface/--surface-2/--text-2/--border 等），深色主题有独立 --bg；不引入外部字体或 @import",
+        "js/icons.js 导出 icon(name,{size,className})（返回 <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"> 内含图形、stroke currentColor）、ICON_NAMES、hasIcon、categoryIconName(cat)；内置 ≥40 个图标：四个 tab、20 个内置分类、以及工具图标",
+        "底部 tab 栏四个图标为 SVG；记一笔页分类网格全部为 SVG 图标（无 emoji），5 列，选中态有明显描边/阴影",
+        "icons/icon-512.png 为 512×512 含渐变的应用图标，icons/icon-maskable-512.png 四角不透明（maskable），icon-192.png 192×192；manifest 名称含“轻记”并声明这些图标"
+      ]
+    },
+    {
+      "id": "T-212",
+      "title": "数据层扩展：账户初始余额、账户余额、常用分类、本月报告",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "js/store.js",
+        "js/stats.js"
+      ],
+      "verify": "node tests/run-all.mjs t212",
+      "acceptance": [
+        "store.getAccounts() 默认四个账户（现金/微信/支付宝/银行卡，initialCents 0，按 order 排序）；setAccountInitial(id, cents) 校验未知账户（/账户/）与非法金额（/余额/），持久化并触发 accounts 事件；导出含 accounts，导入 replace 恢复 accounts，旧备份无 accounts 时回退默认",
+        "stats.accountBalances(records, accounts) 返回按账户 order 排序的 {id,name,initialCents,incomeCents,expenseCents,balanceCents}，忽略未知账户",
+        "stats.frequentCategories(records, categories, {limit, sinceDate}) 按笔数降序（同票数取最近一笔更近者），排除隐藏分类，返回分类对象",
+        "stats.monthReport(records, prevRecords, {year, month, daysInMonth, today}) 返回 {expenseCents, incomeCents, expenseCount, avgDailyCents, maxExpenseCents, maxExpenseRecordId, momRatio, savingsRate, projectedExpenseCents}，上月无支出时 momRatio 为 null，无收入时 savingsRate 为 null"
+      ]
+    },
+    {
+      "id": "T-213",
+      "title": "记一笔页 2.0：渐变头卡、常用分类、最近记录、一键再记、账户余额",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "js/views/add.js",
+        "css/app.css",
+        "js/app.js",
+        "index.html"
+      ],
+      "verify": "node tests/run-all.mjs t213",
+      "acceptance": [
+        "金额输入位于 [data-testid=hero] 内且字号 ≥32px，输入 12345 显示为 12,345；退格为 SVG 图标；两个保存键文案为“保存”和“再记”，支出/收入模式下头卡渐变不同",
+        "有记录时显示 [data-testid=freq-item] 常用分类 chips（2~8 个，按笔数排序）与 [data-testid=recent-item] 最近 3 笔（新→旧）；点常用 chip 选中分类；点最近记录回填金额/分类/账户/备注，保存后生成今天的记录",
+        "“再记”保存后保留分类/账户/备注，金额清零",
+        "账户 chips 显示 [data-testid=account-balance]（初始余额 + 收入 − 支出，如 现金 初始 100 元后为 -17.00）",
+        "无横向溢出、可点控件 ≥44、深色模式正常"
+      ]
+    },
+    {
+      "id": "T-214",
+      "title": "明细页 2.0：渐变头卡 + 预算进度、记录行图标、按日分组（今天/星期）、筛选弹层、空状态引导",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "js/views/list.js",
+        "css/app.css",
+        "js/app.js",
+        "index.html"
+      ],
+      "verify": "node tests/run-all.mjs t214",
+      "acceptance": [
+        "头部 [data-testid=hero] 有渐变背景并显示本月支出 131.40 / 收入 8000.00；设置预算 200 元后 [data-testid=list-budget] 显示已用 68.60 与剩余金额及进度条",
+        "记录行含 SVG 图标；今天的分组标题含“今天”、日期与星期；支出金额前缀 −，收入前缀 +",
+        "[data-testid=filter-sheet] 筛选弹层：类型/分类/账户/金额区间/排序/重置/应用；按支出+餐饮筛选得到 2 笔并显示筛选摘要与数量角标；金额 ≥20 元降序只剩 1 笔；重置后恢复全部",
+        "按账户（现金）+ 金额升序 → 2 笔且第一笔 3.00；搜索“电影”与筛选可叠加",
+        "空月份显示带 SVG 的空状态与 [data-testid=empty-cta]，点击跳转 #/add"
+      ]
+    },
+    {
+      "id": "T-215",
+      "title": "统计页 2.0：月/年模式、环图中心合计、图例占比条、每日柱、趋势折线、本月报告",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "js/views/stats.js",
+        "css/app.css",
+        "js/app.js",
+        "index.html"
+      ],
+      "verify": "node tests/run-all.mjs t215",
+      "acceptance": [
+        "月模式默认：环图中心显示合计 131.40 与笔数 4；图例按金额降序，每行含百分比与 [data-testid=legend-bar] 占比条（宽度≈百分比）",
+        "每日支出柱：整月每天一根 [data-testid=bar][data-day]，今天 data-today，未来 data-future，带星期标签；点按显示“5日 89.00”",
+        "趋势图为 SVG 折线，含 data-series=expense 与 income 两个系列及月份标签",
+        "本月报告：日均 8.76、最大单笔 89.00、较上月下降 34%、结余率 98%、预计月末 271.56",
+        "年模式：[data-testid=year-chart] 12 根月柱、[data-testid=year-total] 年度支出/收入/月均支出；年模式隐藏报告卡"
+      ]
+    },
+    {
+      "id": "T-216",
+      "title": "设置页 2.0：概览头卡、分组列表、账户管理弹层、分类图标选择器、关于信息",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "js/views/settings.js",
+        "css/app.css",
+        "js/app.js",
+        "index.html"
+      ],
+      "verify": "node tests/run-all.mjs t216",
+      "acceptance": [
+        "概览头卡 [data-testid=profile] 显示“轻记”、记账笔数与累计支出",
+        "列表分为 ledger/prefs/data/about 四组，每行带 SVG 图标；预算行 [data-testid=budget-summary] 显示本月预算；关于组显示版本号与存储占用（about-version/about-storage）",
+        "[data-testid=accounts-sheet] 账户管理：四个账户行（含图标与余额），点行可设置初始余额；非法输入提示“余额”；现金初始 500 元后余额 497.00 并持久化",
+        "新增分类时 [data-testid=icon-picker] 提供 ≥20 个 SVG 图标，选择后写入 cat-icon；保存的新分类在记一笔页显示为 SVG 图标"
+      ]
+    },
+    {
+      "id": "T-217",
+      "title": "收尾审计 2.0：多视口/深色/返回键/零 emoji/导入导出回归 + README 与 DESIGN.md",
+      "priority": 11,
+      "passes": false,
+      "attempted": 0,
+      "allowed_paths": [
+        "README.md",
+        "DESIGN.md",
+        "css/app.css",
+        "js",
+        "index.html"
+      ],
+      "verify": "node tests/run-all.mjs t217",
+      "acceptance": [
+        "五种视口 × 四页：无横向溢出、可点控件 ≥44；深色模式四页同样达标并截图留证",
+        "Android 返回键：编辑弹层 → 关闭；分类新增表单 → 关闭；设置页 → 明细",
+        "四个页面正文与 SVG 内均无 emoji 字符",
+        "导出 JSON/CSV 触发下载，导入/清空入口存在，全程无控制台错误",
+        "README.md 记录 2.0 功能与图标体系、账户初始余额；DESIGN.md 存在并描述令牌/图标/组件"
+      ]
     }
   ]
 }
