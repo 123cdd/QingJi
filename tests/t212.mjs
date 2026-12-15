@@ -77,8 +77,8 @@ await test('4', 'stats.frequentCategories(records, categories, { limit, sinceDat
   eq(f.map((c) => c.id).join(','), 'transport,salary,food', 'pet hidden, 11月 record excluded, tie food/salary → later date first');
   eq(stats.frequentCategories(records, hidden, { limit: 2, sinceDate: '2026-12-01' }).length, 2);
   eq(stats.frequentCategories([], hidden, { sinceDate: '2026-12-01' }).length, 0);
-  const all = stats.frequentCategories(records, cats, { sinceDate: '2026-01-01', limit: 1 });
-  eq(all[0].id, 'food', 'limit 1 → most frequent (food 2)');
+  const all = stats.frequentCategories([...records, R('7', 'expense', 100, 'food', '2026-12-07', '现金')], cats, { sinceDate: '2026-01-01', limit: 1 });
+  eq(all[0].id, 'food', 'limit 1 → most frequent (food 3)');
   assert(all[0].name === '餐饮' && all[0].color === '#e8590c', 'returns category objects with name/color');
 });
 
