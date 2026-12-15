@@ -1,2 +1,4 @@
 时间 | 卡号 | 结果 | 经验
 2026/12/15 17:05:00 | BOOT | INIT | lead 完成 bootstrap：package.json、server.mjs、tests/harness.mjs、tests/e2e.mjs、tests/t201-t210.mjs、run-all.mjs、loop.mjs、prd.json（T-201…T-210）、AGENTS.md；基线全红（尚无实现）
+2026/12/15 17:03:53 | T-201 | NOOP | allowed_paths 无任何改动
+2026/12/15 17:04:26 | BOOT | NOTE | loop.mjs NOOP smoke test on T-201 reset attempted to 0 (lead)

@@ -9,7 +9,11 @@
       "priority": 1,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/money.js", "js/categories.js", "js/domain.js"],
+      "allowed_paths": [
+        "js/money.js",
+        "js/categories.js",
+        "js/domain.js"
+      ],
       "verify": "node tests/t201.mjs",
       "acceptance": [
         "js/money.js 导出 parseAmount(str)->整数分|null（最多 9 位整数、2 位小数；'', 'abc', '-5', '1.234', '1,234', ' 12.5', '1e3', '.', '12.3.4', 非字符串 均返回 null；'.5'->50，'12.'->1200，'007'->700）",
@@ -26,7 +30,9 @@
       "priority": 2,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/store.js"],
+      "allowed_paths": [
+        "js/store.js"
+      ],
       "verify": "node tests/t202.mjs",
       "acceptance": [
         "createStore(storage?)：不传 storage 时纯内存；首次加载含 20 个默认分类、记录为空、预算 0、设置 {currency:'¥', theme:'auto'}",
@@ -47,7 +53,9 @@
       "priority": 3,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/stats.js"],
+      "allowed_paths": [
+        "js/stats.js"
+      ],
       "verify": "node tests/t203.mjs",
       "acceptance": [
         "monthKey(date)->'YYYY-MM'；monthRange(y, m)->{from:'YYYY-MM-01', to:当月最后一天}；daysInMonth(y, m)；monthLabel(y, m)->'2026年12月'；shiftMonth({year, month}, delta)->{year, month}（跨年正确）",
@@ -64,7 +72,16 @@
       "priority": 4,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["index.html", "css/app.css", "js/app.js", "js/ui.js", "js/views/add.js", "js/views/list.js", "js/views/stats.js", "js/views/settings.js"],
+      "allowed_paths": [
+        "index.html",
+        "css/app.css",
+        "js/app.js",
+        "js/ui.js",
+        "js/views/add.js",
+        "js/views/list.js",
+        "js/views/stats.js",
+        "js/views/settings.js"
+      ],
       "verify": "node tests/t204.mjs",
       "acceptance": [
         "index.html：<html lang=zh-CN>、viewport 含 width=device-width, initial-scale=1, viewport-fit=cover、theme-color、<title> 含“轻记/记账”、<div id=\"view\">、data-testid=\"tabbar\" 内四个 Tab（data-testid=tab-add/list/stats/settings，href 分别 #/add #/list #/stats #/settings）、<link href=\"css/app.css\">、<script type=\"module\" src=\"js/app.js\">",
@@ -82,7 +99,12 @@
       "priority": 5,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/keypad.js", "js/views/add.js", "css/app.css", "js/ui.js"],
+      "allowed_paths": [
+        "js/keypad.js",
+        "js/views/add.js",
+        "css/app.css",
+        "js/ui.js"
+      ],
       "verify": "node tests/t205.mjs",
       "acceptance": [
         "js/keypad.js 导出 createAmountInput()->{value:'0', press(key), clear(), cents()}；最多 2 位小数、9 位整数；前导 0 被替换；back 删到空为 '0'；未知按键忽略；cents() 把 value 转成整数分",
@@ -99,7 +121,11 @@
       "priority": 6,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/views/list.js", "css/app.css", "js/ui.js"],
+      "allowed_paths": [
+        "js/views/list.js",
+        "css/app.css",
+        "js/ui.js"
+      ],
       "verify": "node tests/t206.mjs",
       "acceptance": [
         "data-testid=month-label（'YYYY年M月'）、month-prev / month-next 切换月份（默认当月）",
@@ -117,7 +143,12 @@
       "priority": 7,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/charts.js", "js/views/stats.js", "css/app.css", "js/ui.js"],
+      "allowed_paths": [
+        "js/charts.js",
+        "js/views/stats.js",
+        "css/app.css",
+        "js/ui.js"
+      ],
       "verify": "node tests/t207.mjs",
       "acceptance": [
         "汇总卡片 data-testid=stat-expense / stat-income / stat-balance（当月，使用 formatMoney）",
@@ -136,7 +167,11 @@
       "priority": 8,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["js/views/settings.js", "css/app.css", "js/ui.js"],
+      "allowed_paths": [
+        "js/views/settings.js",
+        "css/app.css",
+        "js/ui.js"
+      ],
       "verify": "node tests/t208.mjs",
       "acceptance": [
         "预算：budget-input（number）+ budget-save 写入 store.setBudget(当月)；budget-spent / budget-remaining 显示已花/剩余；budget-bar 进度条；非法输入 toast 含“预算”",
@@ -155,7 +190,15 @@
       "priority": 9,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["manifest.webmanifest", "icons", "sw.js", "index.html", "js/app.js", "css/app.css", "server.mjs"],
+      "allowed_paths": [
+        "manifest.webmanifest",
+        "icons",
+        "sw.js",
+        "index.html",
+        "js/app.js",
+        "css/app.css",
+        "server.mjs"
+      ],
       "verify": "node tests/t209.mjs",
       "acceptance": [
         "manifest.webmanifest：name 含“轻记/记账”、short_name、start_url 以 / 开头、display=standalone、lang=zh-CN、theme_color/background_color 为 #rrggbb、icons 含 192x192 与 512x512 的 PNG 且至少一个 purpose 含 maskable",
@@ -171,7 +214,12 @@
       "priority": 10,
       "passes": false,
       "attempted": 0,
-      "allowed_paths": ["README.md", "css/app.css", "js", "index.html"],
+      "allowed_paths": [
+        "README.md",
+        "css/app.css",
+        "js",
+        "index.html"
+      ],
       "verify": "node tests/run-all.mjs",
       "acceptance": [
         "README.md：项目简介、npm start 启动与局域网手机访问、安卓安装为 PWA（添加到主屏幕）步骤、数据存储说明（localStorage，键 qingji.v1，导入/导出备份）、npm test 运行测试",
