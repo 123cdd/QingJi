@@ -100,8 +100,9 @@ try {
     await fill(page, 'note', '午饭');
     await page.locator('[data-testid="account"][data-id="微信"]').first().tap();
     await page.locator('[data-testid="date"]').fill('2026-12-01');
+    const lastToast = () => page.locator('[data-testid="toast"]').last().innerText();
     await tap(page, 'save');
-    assert((await text(page, 'toast')).includes('已记'), 'toast after save');
+    assert((await lastToast()).includes('已记'), 'toast after save');
     const list = await storeList(page);
     eq(list.length, 1);
     eq(list[0].kind, 'expense');
@@ -113,7 +114,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid="amount"]')?.textContent.trim() === '0', null, { timeout: 5000 }).catch(() => {});
     eq(await text(page, 'amount'), '0', 'keypad resets after save');
     await tap(page, 'save');
-    assert((await text(page, 'toast')).includes('金额'), 'toast for zero amount');
+    assert((await lastToast()).includes('金额'), 'toast for zero amount');
     eq((await storeList(page)).length, 1, 'zero amount must not be saved');
   });
 
