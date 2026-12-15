@@ -121,8 +121,8 @@
       "id": "T-205",
       "title": "记一笔页：js/keypad.js + js/views/add.js",
       "priority": 5,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/keypad.js",
         "js/views/add.js",
@@ -137,14 +137,20 @@
         "data-testid=note（备注 input，≤200 字）、[data-testid=account][data-id] 四个账户 chip（现金/微信/支付宝/银行卡，aria-pressed）、data-testid=date（input type=date，默认 Asia/Shanghai 今天）",
         "data-testid=save：金额>0 时 store.addRecord 并 toast 含“已记”，键盘与备注复位；金额为 0 时 toast 含“金额”且不写入",
         "安卓适配：无横向溢出、所有可点控件 ≥44px、无控制台错误"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T09:53:55.318Z",
+        "exitCode": 0,
+        "log": "runs/T-205-20261215-172000/verify.log",
+        "seconds": 3.7
+      }
     },
     {
       "id": "T-206",
       "title": "明细页 js/views/list.js（按日分组、月份切换、搜索、编辑对话框、删除二次确认）",
       "priority": 6,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/list.js",
         "css/app.css",
@@ -159,14 +165,20 @@
         "edit-delete 弹出确认 [data-testid=confirm-dialog]（confirm-ok / confirm-cancel）；取消后回到仍打开的编辑框；确认后 store.deleteRecord 并刷新",
         "对话框打开时压入 history（Android 返回键只关闭对话框，不离开页面）",
         "安卓适配：列表与对话框无横向溢出、可点控件 ≥44px、无控制台错误"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T10:01:47.221Z",
+        "exitCode": 0,
+        "log": "runs/T-206-20261215-174600/verify.log",
+        "seconds": 3.2
+      }
     },
     {
       "id": "T-207",
       "title": "统计页：js/charts.js + js/views/stats.js（SVG 环图 / 每日柱状 / 6 个月趋势）",
       "priority": 7,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/charts.js",
         "js/views/stats.js",
@@ -183,14 +195,20 @@
         "month-prev / month-next 切换月份后所有卡片与图表更新",
         "js/charts.js 为纯函数（输入数据，输出 SVG 字符串或节点），Node 可 import",
         "安卓适配：图表随宽度自适应不横向溢出、可点控件 ≥44px、无控制台错误"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T10:14:04.819Z",
+        "exitCode": 0,
+        "log": "runs/T-207-20261215-174800/verify.log",
+        "seconds": 2.4
+      }
     },
     {
       "id": "T-208",
       "title": "设置页 js/views/settings.js（预算、分类管理、主题、货币符号、导出/导入、清空）",
       "priority": 8,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/settings.js",
         "css/app.css",
@@ -206,7 +224,13 @@
         "导入：import-file（input type=file，接受 .json）+ 单选 import-mode-merge（默认选中）/ import-mode-replace + import-run；merge 追加、replace 整体覆盖",
         "清空：clear-all 弹出 confirm-dialog（confirm-ok / confirm-cancel），确认后 store.clearAll",
         "安卓适配：无横向溢出、可点控件（含 select）≥44px、无控制台错误"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T10:25:17.571Z",
+        "exitCode": 0,
+        "log": "runs/T-208-20261215-175000/verify.log",
+        "seconds": 4.6
+      }
     },
     {
       "id": "T-209",

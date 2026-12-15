@@ -15,3 +15,4 @@
 2026/12/15 18:02:58 | T-210 | NOTE | test bug fixed by lead before run: t210.7 tapped category travel (旅行) but expected 交通 in the row; corrected to 旅行
 2026/12/15 18:14:04 | T-207 | PASS | 统计页：js/charts.js + js/views/stats.js（SVG 环图 / 每日柱状 / 6 个月趋势）
 2026/12/15 18:15:23 | T-205 | NOTE | flaky t205.2 root cause (found by lead after T-207 report): test helper key() first tapped the keypad container center, which sometimes landed on a digit key (12.65 instead of 12.55); removed the stray tap, 3/3 green
+2026/12/15 18:25:17 | T-208 | PASS | 设置页 js/views/settings.js（预算、分类管理、主题、货币符号、导出/导入、清空）
