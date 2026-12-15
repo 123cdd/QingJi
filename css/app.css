@@ -1368,3 +1368,317 @@ a.pill[aria-pressed="true"],
 .chart-legend i.income {
   background: var(--income);
 }
+
+/* ---------- 设置页（js/views/settings.js） ---------- */
+
+.settings-page {
+  overflow-wrap: anywhere;
+}
+
+.settings-hint {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.settings-subtitle {
+  margin: 20px 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-page .btn-block + .settings-subtitle {
+  margin-top: 24px;
+}
+
+/* 本月预算：输入 + 保存 */
+.budget-form {
+  display: flex;
+  gap: 8px;
+}
+
+.budget-form input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.budget-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.budget-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.budget-stat-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.budget-stat-value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.budget-stat-value.over {
+  color: var(--danger);
+}
+
+.budget-bar {
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.budget-bar-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.2s ease;
+}
+
+.budget-bar-fill.over {
+  background: var(--danger);
+}
+
+.budget-daily {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 分类管理：两列表单 + 分类列表 */
+.cat-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cat-form .field {
+  margin-bottom: 0;
+}
+
+.cat-form-actions {
+  display: flex;
+  align-items: flex-end;
+}
+
+.cat-add {
+  width: 100%;
+}
+
+.cat-list {
+  padding: 4px 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+.cat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  min-width: 0;
+}
+
+.cat-row + .cat-row {
+  border-top: 1px solid var(--border);
+}
+
+.cat-icon {
+  flex: none;
+}
+
+.cat-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cat-name {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.cat-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cat-row.is-hidden .cat-name,
+.cat-row.is-hidden .cat-icon {
+  opacity: 0.45;
+}
+
+/* 隐藏开关：按钮内放轨道 + 圆点，用 aria-checked 表示“已隐藏” */
+.cat-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.cat-switch {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--border);
+  transition: background-color 0.15s ease;
+}
+
+.cat-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s ease;
+}
+
+.cat-toggle[aria-checked="true"] .cat-switch {
+  background: var(--primary);
+}
+
+.cat-toggle[aria-checked="true"] .cat-switch-thumb {
+  transform: translateX(14px);
+}
+
+.cat-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.cat-delete {
+  flex: none;
+  padding: 0 10px;
+}
+
+/* 导出按钮并排，均分宽度；窄屏允许换行 */
+.settings-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-actions .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 8px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+/* 导入方式：单选框铺满整个选项并透明（点击面积 = 整个选项），高亮画在 .radio-chip-face 上 */
+.import-mode {
+  margin-bottom: 12px;
+}
+
+.radio-chip {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.radio-chip input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.radio-chip input[type="radio"]:focus-visible {
+  outline: none;
+}
+
+.radio-chip-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.radio-chip input[type="radio"]:checked + .radio-chip-face {
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.radio-chip input[type="radio"]:focus-visible + .radio-chip-face {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.import-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+
+.import-pick {
+  position: relative;
+  flex: none;
+}
+
+.import-file-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* 窄屏：开关只留轨道（含义仍由 aria-label 提供），给分类名称腾出空间 */
+@media (max-width: 360px) {
+  .cat-toggle-text {
+    display: none;
+  }
+}
