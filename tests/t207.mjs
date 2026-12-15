@@ -53,7 +53,7 @@ try {
     const days = new Date(now.year, now.month, 0).getDate();
     await expectCount(page, '[data-testid="daily-bars"] rect[data-day]', days);
     const bar15 = page.locator('[data-testid="daily-bars"] rect[data-day="15"]');
-    eq(await bar15.getAttribute('data-total'), '3750');
+    eq(await bar15.getAttribute('data-total'), '1250', 'day 15 only has s1 (12.50)');
     assert((await bar15.evaluate((e) => e.getBoundingClientRect().height)) > 0, 'bar for day 15 must have height');
     eq(await page.locator('[data-testid="daily-bars"] rect[data-day="2"]').getAttribute('data-total'), '0');
   });

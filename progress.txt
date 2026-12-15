@@ -7,3 +7,4 @@
 2026/12/15 17:16:49 | T-202 | NOTE | implementer report: addRecord honors explicit id/createdAt/updatedAt (needed by tests/e2e.mjs seedRecords and t206); setBudget accepts 0; prd.json acceptance text for budget/currency differs from tests - tests are the contract
 2026/12/15 17:23:06 | T-203 | PASS | 统计层 js/stats.js（纯函数：月汇总、分类占比、每日序列、趋势、预算进度）
 2026/12/15 17:44:52 | T-204 | PASS | 应用外壳：index.html + css/app.css + js/app.js（hash 路由）+ js/ui.js + 视图占位
+2026/12/15 17:46:45 | T-207 | NOTE | test bug fixed by lead before run: t207.4 expected day-15 total 3750 but seed only has s1=1250 on day 15 (3750 is the food total); changed expectation to 1250
