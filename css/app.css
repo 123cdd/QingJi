@@ -1135,3 +1135,236 @@ a.pill[aria-pressed="true"],
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* ---------- 统计页（js/views/stats.js + js/charts.js） ---------- */
+
+/* 月份栏：与明细页一致（吸顶 .header + 两侧 .icon-btn） */
+.stats-header .month-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 月汇总：复用 .month-summary 三列网格；金额过长时允许折行，不撑破卡片 */
+.stats-summary .summary-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stats-summary .summary-value.negative {
+  color: var(--expense);
+}
+
+/* 图表卡片：标题行（标题 + 类型切换） */
+.stats-chart .chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.chart-head .card-title {
+  margin-bottom: 0;
+}
+
+.stats-kind {
+  flex: none;
+  width: 152px;
+}
+
+/* 图表通用：SVG 块级显示、宽度自适应容器 */
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 环图：固定最大宽度并居中；中心叠加合计金额 */
+.donut-wrap {
+  position: relative;
+  width: min(160px, 100%);
+  margin: 4px auto 8px;
+}
+
+.donut-track {
+  fill: var(--surface-2);
+}
+
+.donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 16%;
+  pointer-events: none;
+  text-align: center;
+}
+
+.donut-center-amount {
+  max-width: 100%;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.donut-center-amount.is-long {
+  font-size: 15px;
+}
+
+.donut-center-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 图例：图标 | 名称 | 金额 | 百分比 */
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.legend-item:first-child {
+  border-top: 0;
+}
+
+.legend-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+}
+
+.legend-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-amount {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-ratio {
+  flex: none;
+  width: 52px;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-empty,
+.chart-empty {
+  padding: 8px 0 4px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* 每日柱状图：viewBox 固定、横向拉伸铺满卡片，高度固定 */
+.chart-bars {
+  height: 120px;
+}
+
+.chart-bar {
+  fill: var(--expense);
+  fill-opacity: 0.85;
+}
+
+.chart-axis-line {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* 横轴刻度：按天数百分比定位 */
+.chart-axis {
+  position: relative;
+  height: 18px;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-axis span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.chart-axis .is-first {
+  transform: none;
+}
+
+.chart-axis .is-last {
+  transform: translateX(-100%);
+}
+
+/* 趋势图：支出 / 收入并排双柱 + 月份标签 */
+.chart-trend .expense {
+  fill: var(--expense);
+}
+
+.chart-trend .income {
+  fill: var(--income);
+}
+
+.chart-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.chart-legend i.expense {
+  background: var(--expense);
+}
+
+.chart-legend i.income {
+  background: var(--income);
+}
