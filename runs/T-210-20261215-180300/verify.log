@@ -1,0 +1,146 @@
+
+===== t201.mjs =====
+
+== T-201 领域模型：js/money.js + js/categories.js + js/domain.js ==
+  ok   T-201.1  js/money.js: parseAmount 把用户输入解析为整数分（最多两位小数、最多 9 位整数）
+  ok   T-201.2  js/money.js: formatAmount / formatMoney / sumCents
+  ok   T-201.3  js/categories.js: 20 个内置分类字段完整、id 唯一、返回深拷贝；makeCategoryId / validateCategory
+  ok   T-201.4  js/domain.js: createRecord 生成完整记录、唯一 id、默认空备注/账户
+  ok   T-201.5  js/domain.js: validateRecord 校验类型/金额/分类归属/真实日历日期/备注长度/账户
+  ok   T-201.6  js/domain.js: isValidDate 闰年/格式；ACCOUNTS 固定四种
+
+6/6 checks passed
+
+===== t202.mjs =====
+
+== T-202 存储层 js/store.js ==
+  ok   T-202.1  createStore(storage?)：无 storage 时纯内存；首次加载带 20 个默认分类、记录为空
+  ok   T-202.2  addRecord/getRecord/listRecords：返回带 id 的记录；非法输入抛中文 Error
+  ok   T-202.3  listRecords 排序：日期降序，同日按创建时间降序
+  ok   T-202.4  listRecords(filter)：year/month、kind、categoryId、keyword（备注或分类名）、from/to
+  ok   T-202.5  updateRecord / deleteRecord
+  ok   T-202.6  持久化：写入 localStorage 兼容对象，键 qingji.v1，JSON 含 version:1/records；新实例读回；损坏数据不抛错
+  ok   T-202.7  分类：addCategory（自定义 id c-N、不可与同类型重名）/updateCategory/setCategoryHidden/deleteCategory（内置或使用中不可删）
+  ok   T-202.8  预算：getBudget 默认 0，setBudget 校验月份与整数分
+  ok   T-202.9  设置：默认 currency ¥ / theme auto；updateSettings 校验取值
+  ok   T-202.10  exportJSON / importJSON(merge|replace)
+  ok   T-202.11  exportCSV：表头 + 金额两位小数 + 分类名 + 逗号/引号转义
+  ok   T-202.12  clearAll 清空记录/预算/设置并恢复默认分类；subscribe 在每次变更后回调、可取消
+
+12/12 checks passed
+
+===== t203.mjs =====
+
+== T-203 统计层 js/stats.js ==
+  ok   T-203.1  monthKey / monthRange / daysInMonth / monthLabel / shiftMonth
+  ok   T-203.2  summarize(records, {year, month}) -> { expense, income, balance, count }（只统计当月）
+  ok   T-203.3  breakdownByCategory(records, categories, {year, month, kind})：按金额降序，带 name/icon/color/total/count/ratio，不含零
+  ok   T-203.4  dailySeries(records, {year, month, kind})：长度=当月天数，每项 {day, date, total}
+  ok   T-203.5  monthlyTrend(records, endDate, months=6)：最近 N 个月（含 endDate 所在月），旧→新
+  ok   T-203.6  budgetProgress(records, {year, month, budgetCents, today})：已花/剩余/比例/剩余天数/日均可用
+
+6/6 checks passed
+
+===== t204.mjs =====
+
+== T-204 应用外壳：index.html / css/app.css / js/app.js / js/ui.js ==
+  ok   T-204.1  index.html: lang=zh-CN、viewport 含 viewport-fit=cover、theme-color、标题含“轻记/记账”、#view 容器、四个底部 Tab、引入 css/app.css 与 js/app.js
+  ok   T-204.2  css/app.css: 主题变量、深色模式、安全区 env()、100dvh、touch-action、Tab ≥44px、表单控件字号 ≥16px
+  ok   T-204.3  js/app.js: hash 路由（location.hash + hashchange）并挂载四个视图；js/ui.js 导出 h/toast/confirmDialog 且顶层不访问 document
+  ok   T-204.4  server.mjs: 首页/CSS/JS 200 且 MIME 正确，未知路径 404，目录穿越被拒绝
+  ok   T-204.5  E2E(安卓模拟): 应用启动无报错，四个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由
+  ok   T-204.6  E2E: 页面脚本可通过 /js/store.js 使用 createStore(localStorage)，默认 20 个分类；视图占位模块在四个路由下均能挂载
+
+6/6 checks passed
+
+===== t205.mjs =====
+
+== T-205 记一笔页 + 金额键盘 ==
+  ok   T-205.1  js/keypad.js: createAmountInput() 纯状态机（最多两位小数、9 位整数、前导 0、退格、clear、cents）
+  ok   T-205.2  金额键盘：12 个按键（0-9、.、back）可点，金额显示随输入变化（初始为 0）
+  ok   T-205.3  分类网格：支出 14 个 / 收入 6 个，默认选中第一个分类，选中态 aria-pressed=true，切换收支类型后网格切换
+  ok   T-205.4  备注输入框、四个账户 chip（点选 aria-pressed=true）、日期 input[type=date] 默认今天（Asia/Shanghai）
+  ok   T-205.5  保存：金额>0 时写入 store（金额/分类/日期/备注/账户）并提示“已记”，键盘复位；金额为 0 时提示“金额”且不写入
+  ok   T-205.6  安卓适配：记一笔页无横向溢出、所有可点控件 ≥44px、无控制台错误；截图
+
+6/6 checks passed
+
+===== t206.mjs =====
+
+== T-206 明细页 js/views/list.js ==
+  ok   T-206.1  默认显示本月：月份标签、按日分组（组头含日期与当日支出）、每行显示分类/备注/金额、收入行 data-kind=income、月汇总
+  ok   T-206.2  月份切换：上一月 / 下一月
+  ok   T-206.3  搜索：按备注或分类名过滤；无结果显示空状态
+  ok   T-206.4  编辑：点行打开编辑对话框（预填金额/分类/备注），修改金额与分类保存后列表与 store 同步
+  ok   T-206.5  删除：需二次确认；取消不删（回到编辑框），确认后从列表与 store 移除
+  ok   T-206.6  安卓适配：列表页与编辑对话框均无横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+6/6 checks passed
+
+===== t207.mjs =====
+
+== T-207 统计页 js/views/stats.js + js/charts.js ==
+  ok   T-207.1  当月汇总卡片：支出 239.50 / 收入 8000.00 / 结余 7760.50
+  ok   T-207.2  支出分类占比：SVG 环图每个分段 data-cat=分类 id，图例显示金额与百分比
+  ok   T-207.3  切换收入/支出：收入环图只含 salary，切回支出恢复 3 段
+  ok   T-207.4  每日支出柱状图：当月每天一根柱（data-day/data-total），有消费的柱子高度 > 0
+  ok   T-207.5  近 6 个月趋势：g[data-month] 6 组，当月支出/收入柱 data-total 正确
+  ok   T-207.6  月份切换：上一月汇总更新为 10.00 / 5000.00
+  ok   T-207.7  安卓适配：图表不横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+7/7 checks passed
+
+===== t208.mjs =====
+
+== T-208 设置页 js/views/settings.js ==
+  ok   T-208.1  预算：保存本月预算后显示已花 214.50 / 剩余 785.50；非法输入提示且不保存
+  ok   T-208.2  分类管理：新增自定义分类（名称/图标/类型）后出现在设置列表与记一笔页
+  ok   T-208.3  隐藏分类：隐藏“宠物”后记一笔页不再显示，已有记录不受影响
+  ok   T-208.4  主题：dark/light 写入 <html data-theme>，auto 移除属性；刷新后保持
+  ok   T-208.5  货币符号：切换为 $ 后明细页金额使用 $
+  ok   T-208.6  导出 JSON / CSV：下载文件内容正确
+  ok   T-208.7  导入：merge 模式追加记录，replace 模式整体覆盖
+  ok   T-208.8  清空数据：需确认，确认后记录与预算清空
+  ok   T-208.9  安卓适配：设置页无横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+9/9 checks passed
+
+===== t209.mjs =====
+
+== T-209 PWA：manifest / icons / sw.js ==
+  ok   T-209.1  manifest.webmanifest：name/short_name/start_url/display=standalone/lang=zh-CN/theme_color/background_color，icons 含 192 与 512 的 PNG 且至少一个 maskable
+  ok   T-209.2  图标文件真实存在，PNG 签名与 IHDR 尺寸和 manifest 声明一致
+  ok   T-209.3  sw.js：缓存名带版本号、PRECACHE 清单里的每个文件都存在、注册 install/activate/fetch 监听
+  ok   T-209.4  index.html：manifest 链接、theme-color、mobile-web-app-capable、apple-touch-icon；css tabbar 使用 env(safe-area-inset-bottom)
+  ok   T-209.5  E2E: Service Worker 注册并接管页面；离线刷新后仍可打开并切换页面；无控制台错误
+  ok   T-209.6  HTTP: manifest 与图标可获取，MIME 正确（application/manifest+json、image/png）
+
+6/6 checks passed
+
+===== t210.mjs =====
+
+== T-210 安卓适配审计 + README ==
+  ok   T-210.1  README.md：包含 npm start 启动方式、安卓安装为 PWA 的步骤、数据存储说明、运行测试方式
+  ok   T-210.2  五种视口（320×568 / 360×640 / 393×851 / 412×915 / 851×393 横屏）× 四个页面：无横向溢出、无控制台错误
+  ok   T-210.3  393 视口：四个页面及编辑对话框、确认对话框内所有可点控件 ≥44×44
+  ok   T-210.4  深色模式（系统深色 + 主题 auto）：四个页面背景为深色、无横向溢出、无报错；截图
+  ok   T-210.5  Android 返回键：页面之间按历史回退；编辑对话框打开时返回只关闭对话框、不离开当前页
+  ok   T-210.6  极端数据：200 字备注与 9999999.99 金额在明细页/统计页正常显示、不溢出
+  ok   T-210.7  完整流程回归：记一笔 → 明细页可见 → 统计页更新
+
+7/7 checks passed
+
+===== SUMMARY =====
+PASS  t201.mjs  0.1s
+PASS  t202.mjs  0.1s
+PASS  t203.mjs  0.1s
+PASS  t204.mjs  3.4s
+PASS  t205.mjs  2.4s
+PASS  t206.mjs  3.3s
+PASS  t207.mjs  2.0s
+PASS  t208.mjs  3.1s
+PASS  t209.mjs  2.3s
+PASS  t210.mjs  14.2s
+10/10 files passed
+
+[exit code: 0]

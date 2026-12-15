@@ -266,8 +266,8 @@
       "id": "T-210",
       "title": "安卓适配总审计 + README（多视口 / 深色模式 / 返回键 / 极端数据 / 完整回归）",
       "priority": 10,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "README.md",
         "css/app.css",
@@ -276,14 +276,20 @@
       ],
       "verify": "node tests/run-all.mjs",
       "acceptance": [
-        "README.md：项目简介、npm start 启动与局域网手机访问、安卓安装为 PWA（添加到主屏幕）步骤、数据存储说明（localStorage，键 qingji.v1，导入/导出备份）、npm test 运行测试",
+        "README.md：项目简介、npm start 启动与局域网手机访问、安卓安装为 PWA（添加到主屏幕）步骤、数据存储说明（localStorage，键 qingji.v1，导入/导出备份）、npm test 运行测试；注意：Service Worker 仅在 https:// 或 http://localhost 下注册，局域网 http://<IP>:5173 可记账但不能离线（README 说明 adb reverse / chrome 标志位 / HTTPS 三种办法）",
         "五种视口（320×568 / 360×640 / 393×851 / 412×915 / 851×393 横屏）× 四个页面：无横向溢出、无控制台错误",
         "所有页面及对话框内可点控件 ≥44×44",
         "系统深色模式（主题 auto）下页面背景为深色且无溢出",
         "Android 返回键：页面间按历史回退；编辑对话框打开时返回只关闭对话框",
         "200 字备注与 9999999.99 金额在明细/统计页正常显示不溢出",
         "完整流程：记一笔 → 明细页可见 → 统计页更新（npm test 全部通过）"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-15T11:00:39.760Z",
+        "exitCode": 0,
+        "log": "runs/T-210-20261215-180300/verify.log",
+        "seconds": 31
+      }
     }
   ]
 }
