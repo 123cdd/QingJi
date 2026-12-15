@@ -4,6 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f7f9">
+  <!-- 跟随系统深色模式（具体配色由 css/app.css 的变量决定，手动选择的外观优先） -->
+  <meta name="color-scheme" content="light dark">
+  <script>
+    // 首屏前按已保存的外观设置写入 data-theme，避免手动选择深色的用户看到一帧浅色背景（auto 由 CSS 媒体查询跟随系统）
+    try {
+      var saved = JSON.parse(localStorage.getItem('qingji.v1') || 'null');
+      var theme = saved && saved.settings && saved.settings.theme;
+      if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {}
+  </script>
   <meta name="description" content="轻记：简单好用的安卓记账本，支持预算、分类统计与离线使用。">
   <meta name="mobile-web-app-capable" content="yes">
   <title>轻记</title>

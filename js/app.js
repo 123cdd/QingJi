@@ -106,8 +106,12 @@ function boot() {
     return ui.h('section', { class: 'page' }, ui.h('div', { class: 'card empty' }, ui.h('p', { class: 'muted' }, '页面加载出错，请刷新重试')));
   }
 
+  // 路由切换时若还有打开的对话框，先回退掉它占用的历史条目再继续：见下方 popstate 监听
+  let pendingNav = null; // 等待回退完成后要继续前往的 hash；非 null 表示正在回退，render 暂不执行
+
   // 渲染当前 hash 对应的视图
   function render() {
+    if (pendingNav !== null) return; // 正在回退残留的模态框条目，由 popstate 监听恢复导航
     const hash = location.hash;
     // 空 hash、'#'、'#/'：用 replace 进入默认页（不新增历史记录）
     if (hash === '' || hash === '#' || hash === '#/') {
@@ -119,7 +123,16 @@ function boot() {
     const routeName = route ? name : null;
     const routeChanged = !current || current.name !== routeName;
     if (routeChanged) {
-      ui.closeAllModals();
+      // 对话框打开时切换了路由：每层对话框都占用一条历史记录（openModal 的 pushState），
+      // 只删 DOM 会留下残留条目，用户需要多按几次返回才能离开当前页。
+      // 历史栈形如 [页面, 对话框×n, 目标路由]：这里回退 n+1 步站到对话框下面的页面上，
+      // 再由 popstate 监听用 location.hash 跳往目标路由（同时截断残留的 n 条前向条目）。
+      const staleEntries = ui.closeAllModals();
+      if (staleEntries > 0) {
+        pendingNav = hash;
+        history.go(-(staleEntries + 1));
+        return;
+      }
       window.scrollTo(0, 0);
     }
     unmountCurrent();
@@ -171,6 +184,15 @@ function boot() {
   }
 
   window.addEventListener('hashchange', render);
+  // 残留的模态框历史条目已回退完毕：现在站在对话框下面的那条记录上，继续跳往用户要去的路由。
+  // location.hash 赋值会截断历史栈里的残留条目，得到「原页面 → 目标页面」的干净历史。
+  window.addEventListener('popstate', () => {
+    if (pendingNav === null) return;
+    const target = pendingNav;
+    pendingNav = null;
+    if (location.hash === target) render();
+    else location.hash = target;
+  });
   render();
 }
 

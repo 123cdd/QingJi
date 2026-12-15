@@ -7,7 +7,7 @@
 //       保存 / 删除成功后先关闭编辑框（走 history.back()），再在本页内重建列表并提示；不调用 ctx.refresh()，
 //       这样搜索框内容与滚动位置都保留，也不会在历史里遗留模态框的条目。
 // 安卓返回键：由 openModal 的历史栈负责（只关栈顶对话框，不离开 #/list）；unmount() 里 closeAllModals() 兜底。
-import { h, clear, mountView, openModal, closeAllModals, todayISO, formatMoney } from '../ui.js';
+import { h, clear, mountView, setAmountText, openModal, closeAllModals, todayISO, formatMoney } from '../ui.js';
 import { formatAmount, parseAmount } from '../money.js';
 import { monthLabel, shiftMonth, summarize } from '../stats.js';
 import { ACCOUNTS, isValidDate } from '../domain.js';
@@ -113,9 +113,10 @@ export function mount(container, ctx) {
     const currency = ctx.settings().currency || '¥';
     const summary = summarize(records, ym);
     labelEl.textContent = monthLabel(ym.year, ym.month);
-    expenseEl.textContent = formatMoney(summary.expense, currency);
-    incomeEl.textContent = formatMoney(summary.income, currency);
-    balanceEl.textContent = signedMoney(summary.balance, currency);
+    // 金额很长（如 ¥10000201.99）时由 setAmountText 缩小字号，避免在窄格子里折行
+    setAmountText(expenseEl, formatMoney(summary.expense, currency));
+    setAmountText(incomeEl, formatMoney(summary.income, currency));
+    setAmountText(balanceEl, signedMoney(summary.balance, currency));
     countEl.textContent = `共 ${summary.count} 笔`;
 
     clear(listEl);
@@ -177,6 +178,8 @@ export function mount(container, ctx) {
         role: 'button',
         tabindex: '0',
         'aria-label': `${isIncome ? '收入' : '支出'}：${note || category.name}${meta ? `，${meta}` : ''}，${amountText}`,
+        // 备注最多两行（见 .record-title），超长部分用 title 展示完整内容
+        title: note || category.name,
         onclick: () => openEditor(record.id),
         // 键盘可达：Enter / 空格 等同于点击
         onkeydown: (event) => {

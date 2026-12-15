@@ -24,6 +24,7 @@
   --radius-sm: 8px;
   --radius-lg: 16px;
   --danger: #dc2626;
+  --on-danger: #ffffff;
   --success: #16a34a;
   --expense: #e11d48;
   --income: #16a34a;
@@ -44,6 +45,7 @@
   --on-primary: #0b1220;
   --border: #2a2f3a;
   --danger: #f87171;
+  --on-danger: #2a0a0a;
   --success: #4ade80;
   --expense: #fb7185;
   --income: #4ade80;
@@ -64,6 +66,7 @@
     --on-primary: #0b1220;
     --border: #2a2f3a;
     --danger: #f87171;
+    --on-danger: #2a0a0a;
     --success: #4ade80;
     --expense: #fb7185;
     --income: #4ade80;
@@ -411,11 +414,11 @@ textarea::placeholder {
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.1s ease, opacity 0.1s ease, background-color 0.15s ease;
+  transition: opacity 0.1s ease, background-color 0.15s ease;
 }
 
+/* 按下只做变淡与变色，不做 scale：缩放会让按钮在测量瞬间小于 44×44 的可点尺寸 */
 .btn:active {
-  transform: scale(0.97);
   opacity: 0.85;
 }
 
@@ -431,7 +434,7 @@ textarea::placeholder {
 
 .btn-danger {
   background: var(--danger);
-  color: #ffffff;
+  color: var(--on-danger);
 }
 
 .btn-block {
@@ -1086,6 +1089,13 @@ a.pill[aria-pressed="true"],
 
 .record-title {
   font-size: 16px;
+  line-height: 1.3;
+  /* 备注最多显示两行，超出用省略号；完整内容由行上的 title 提供 */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
@@ -1156,6 +1166,15 @@ a.pill[aria-pressed="true"],
 
 .stats-summary .summary-value.negative {
   color: var(--expense);
+}
+
+/* 金额很长（如 ¥10000201.99，由 ui.js setAmountText 标记）时缩小字号，让三列汇总的窄格子尽量单行显示 */
+.summary-value.is-long {
+  font-size: 14px;
+}
+
+.summary-value.is-very-long {
+  font-size: 12px;
 }
 
 /* 图表卡片：标题行（标题 + 类型切换） */

@@ -6,7 +6,7 @@
 // 图表：js/charts.js 的 donutChart / barChart / trendChart（纯函数，创建元素时传入 document）；本页负责取数、文案与排版。
 // 空数据：所有 data-testid 容器都保留（环图为灰色底环、柱子高度为 0），并显示“本月还没有支出 / 收入”。
 
-import { h, clear, mountView, formatMoney } from '../ui.js';
+import { h, clear, mountView, setAmountText, formatMoney } from '../ui.js';
 import { breakdownByCategory, dailySeries, monthlyTrend, monthLabel, shiftMonth, summarize } from '../stats.js';
 import { barChart, donutChart, trendChart } from '../charts.js';
 
@@ -86,9 +86,10 @@ export function mount(container, ctx) {
     const ym = { year: state.year, month: state.month };
     const summary = summarize(records, ym);
     labelEl.textContent = monthLabel(ym.year, ym.month);
-    expenseEl.textContent = formatMoney(summary.expense, currency);
-    incomeEl.textContent = formatMoney(summary.income, currency);
-    balanceEl.textContent = signedMoney(summary.balance, currency);
+    // 金额很长（如 ¥10000201.99）时由 setAmountText 缩小字号，避免在窄格子里折行
+    setAmountText(expenseEl, formatMoney(summary.expense, currency));
+    setAmountText(incomeEl, formatMoney(summary.income, currency));
+    setAmountText(balanceEl, signedMoney(summary.balance, currency));
     balanceEl.classList.toggle('negative', summary.balance < 0);
     renderBreakdown(records, ym, currency);
     renderDaily(records, ym, currency);

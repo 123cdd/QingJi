@@ -1,5 +1,5 @@
 // js/ui.js — 界面工具库
-// 导出：h, clear, mountView, toast, openModal, confirmDialog, closeAllModals, todayISO, formatMoney（转发自 money.js）
+// 导出：h, clear, mountView, setAmountText, toast, openModal, confirmDialog, closeAllModals, todayISO, formatMoney（转发自 money.js）
 // 约定：模块顶层不访问 document / window（Node 可直接 import），所有 DOM 操作都在函数调用时进行。
 //
 // 模态框与安卓返回键：每个模态框打开时 pushState 一条 { modal: true } 历史记录，因此返回键只会关闭栈顶的模态框，
@@ -128,6 +128,20 @@ export function mountView(container, ...children) {
   return container;
 }
 
+/**
+ * 把金额文本写入元素，并在文本较长（如 ¥10000201.99）时加上 is-long / is-very-long 类，
+ * 让 CSS 缩小字号，避免在三列汇总这类窄格子里把一串数字折成两行。
+ * @param {HTMLElement} el 目标元素
+ * @param {string} text 金额文本（已格式化）
+ */
+export function setAmountText(el, text) {
+  const value = String(text);
+  el.textContent = value;
+  el.classList.toggle('is-long', value.length > 9);
+  el.classList.toggle('is-very-long', value.length > 11);
+  return el;
+}
+
 // ---------- 提示（Toast） ----------
 
 let toastHost = null;
@@ -182,23 +196,45 @@ function finishModal(entry, result) {
   if (typeof entry.onClose === 'function') entry.onClose(result);
 }
 
-// 返回键（popstate）只关闭栈顶的模态框
+// 返回键（popstate）只关闭栈顶的模态框。
+// 注意：新版 Chrome 在前进式导航（点链接、给 location.hash 赋值）时也会派发 popstate，这不是“返回”，
+// 不能据此关闭对话框。区分方法：① 当前条目仍是本对话框自己的条目（history.state.id 相同，如刚 pushState
+// 或“前进”回到它）；② 页面的 hash 与打开对话框时不同（导航去了别的路由）。两种情况都交给路由层（hashchange）处理。
+// 不能用 history.length 判断“上方是否压入了新条目”：嵌套对话框连续关闭时，下层对话框回退到页面条目的那一刻，
+// 上层对话框的“前进”条目还留在栈里，长度并没有变小。
 function ensurePopListener() {
   if (popListenerReady) return;
   popListenerReady = true;
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', (event) => {
     if (ignoredPops > 0) {
       ignoredPops -= 1;
       return;
     }
     const top = modals[modals.length - 1];
-    if (top) finishModal(top, top.pendingResult);
+    if (!top) return;
+    const state = event.state;
+    if (state && typeof state === 'object' && state.id === top.id) return;
+    if (location.hash !== top.hash) {
+      // 正在回退中的条目可能被这次导航打断（回退被取消），恢复为“未回退”，让 closeAllModals() 重新计数
+      for (const entry of modals) entry.closing = false;
+      return;
+    }
+    finishModal(top, top.pendingResult);
   });
 }
 
-// 立即关闭所有模态框（路由切换时由 app.js 调用），不改动历史记录
+// 立即关闭所有模态框（路由切换时由 app.js 调用）。
+// 返回它们占用、尚未回退的历史条目数：每个打开的模态框都 pushState 过一条 { modal: true }，
+// 直接删掉 DOM 会让这些条目残留在历史栈里（用户得多按几次返回）。调用方应据此 history.go(-n)。
+// 已经在 close() 回退中的条目不计入（其回退由 popstate 监听器配合 ignoredPops 完成）。
 export function closeAllModals() {
-  while (modals.length) finishModal(modals[modals.length - 1], undefined);
+  let staleEntries = 0;
+  while (modals.length) {
+    const entry = modals[modals.length - 1];
+    if (!entry.closing) staleEntries += 1;
+    finishModal(entry, undefined);
+  }
+  return staleEntries;
 }
 
 /**
@@ -214,7 +250,7 @@ export function closeAllModals() {
 export function openModal(content, { onClose, attrs, testId, closeOnBackdrop = true } = {}) {
   ensurePopListener();
   const doc = document;
-  const entry = { closed: false, pendingResult: undefined, onClose, previousFocus: doc.activeElement };
+  const entry = { closed: false, pendingResult: undefined, onClose, previousFocus: doc.activeElement, id: (modalSeq += 1) };
   const panel = h(
     'div',
     {
@@ -258,11 +294,14 @@ export function openModal(content, { onClose, attrs, testId, closeOnBackdrop = t
       history.go(-depth);
     } else {
       // 栈顶：history.back() 触发 popstate，由 popstate 监听器调用 finishModal，避免残留历史条目
+      // 回退尚未完成前该条目仍留在栈中，标记 closing 让 closeAllModals 不要把它再算一遍
+      entry.closing = true;
       history.back();
     }
   };
   modals.push(entry);
-  history.pushState({ modal: true, id: (modalSeq += 1) }, '');
+  history.pushState({ modal: true, id: entry.id }, '');
+  entry.hash = location.hash; // 打开对话框时所在的路由：popstate 时 hash 不同即说明是导航而不是“返回”
   doc.body.appendChild(backdrop);
   doc.documentElement.classList.add('has-modal');
   requestAnimationFrame(() => {
