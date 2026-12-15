@@ -795,3 +795,153 @@ a.pill[aria-pressed="true"],
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- 记一笔页（js/views/add.js） ---------- */
+
+/* 只供屏幕阅读器读取的隐藏标题 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+
+.add-form input {
+  width: 100%;
+}
+
+/* 金额显示：货币符号放在 amount 元素外面，amount 的文本只有数字 */
+.add-amount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.add-currency {
+  flex: none;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.add-amount {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 36px;
+  line-height: 1.2;
+}
+
+/* 分类网格：按容器宽度自适应列数（360px 宽约 5 列），名称过长时省略 */
+.add-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+}
+
+.category-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.category-btn:active {
+  background: var(--primary-soft);
+}
+
+.category-btn[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.category-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.category-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 账户 chip 行（chip 复用 .pill） */
+.add-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 金额键盘：4 列 × 3 行，每个按键 ≥ 44×44；容器中心点落在列间空隙上，点到容器本身不会误触按键 */
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.keypad [data-key] {
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.keypad [data-key]:active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.keypad [data-key="back"] {
+  color: var(--muted);
+}
+
+/* 保存：底部通栏大按钮 */
+.add-save {
+  min-height: 52px;
+  font-size: 17px;
+}
