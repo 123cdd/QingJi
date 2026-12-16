@@ -28,6 +28,7 @@ try {
   await page.reload({ waitUntil: 'load' });
   await tap(page, 'tab-list');
   await waitHash(page, '#/list');
+  await page.locator('[data-testid="record-row"]').first().waitFor();
   const rows = '[data-testid="record-row"]';
 
   await test('1', 'hero 汇总卡（渐变）含本月支出大数字与收入/结余；预算进度显示剩余金额与可用天数', async () => {
@@ -105,7 +106,7 @@ try {
     await tap(page, 'filter-reset');
     await tap(page, 'filter-apply');
     await page.waitForTimeout(200);
-    eq(await page.locator(rows).count(), 4, 'reset restores all rows of the month');
+    eq(await page.locator(rows).count(), 5, 'reset restores all rows of the month (a1..a5)');
     eq(await page.locator('[data-testid="filter-summary"]').count(), 0, 'summary hidden after reset');
     eq(await page.locator('[data-testid="filter-open"]').getAttribute('data-count'), '0', 'badge cleared');
   });
