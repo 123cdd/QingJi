@@ -1,6 +1,6 @@
 // T-216 设置页 2.0：概览头卡、分组列表（图标行）、预算摘要、账户管理弹层（初始余额 → 余额）、分类图标选择器、关于（版本/存储占用）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeCategories } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 300, 'transport', now.date, '地铁', '现金'), rec('a2', 'expense', 1250, 'food', now.date, '午饭', '微信')];
@@ -68,20 +68,23 @@ try {
     eq(await page.locator('[data-testid="accounts-sheet"]').count(), 0, 'sheet closed');
   });
 
-  await test('4', '分类图标选择器：新增分类时从 ≥20 个 SVG 图标中选择，图标名写入 cat-icon，保存后新分类在记一笔页显示为 SVG 图标', async () => {
+  await test('4', '分类图标选择器：新增分类时从 ≥20 个 SVG 图标中点选（选中态 aria-pressed），图标名写入分类数据，保存后新分类在记一笔页显示为 SVG 图标；页面上没有“手填图标名”的输入框', async () => {
     await tap(page, 'cat-add');
-    await page.waitForTimeout(200);
+    await page.locator('[data-testid="icon-picker"]').first().waitFor();
     const opts = page.locator('[data-testid="icon-picker"] [data-testid="icon-option"]');
     assert((await opts.count()) >= 20, 'icon options');
     eq(await page.locator('[data-testid="icon-picker"] svg').count(), await opts.count(), 'options are svg');
-    await page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="receipt"]').first().tap();
-    eq(await page.locator('[data-testid="cat-icon"]').inputValue(), 'receipt');
+    eq(await page.locator('input[data-testid="cat-icon"]').count(), 0, 'no free-text icon-name input');
+    const picked = page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="receipt"]').first();
+    await picked.tap();
+    eq(await picked.getAttribute('aria-pressed'), 'true', 'picked option is pressed');
     await fill(page, 'cat-name', '咖啡');
     await page.locator('[data-testid="cat-kind"]').selectOption('expense');
     await page.locator('[data-testid="cat-add-save"]').first().tap();
     await page.waitForTimeout(300);
     const item = page.locator('[data-testid="cat-item"][data-id^="c-"]');
     assert((await item.count()) === 1 && (await item.innerText()).includes('咖啡'), 'custom category listed');
+    eq((await storeCategories(page)).find((x) => x.name === '咖啡')?.icon, 'receipt', 'icon name stored');
     eq(await item.locator('svg').count(), 1, 'custom category shows svg icon');
     await tap(page, 'tab-add');
     await waitHash(page, '#/add');

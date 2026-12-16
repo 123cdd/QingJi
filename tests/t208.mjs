@@ -29,11 +29,14 @@ try {
     eq(await storeBudget(page, now.monthKey), 100000);
   });
 
-  await test('2', '分类管理：新增自定义分类（名称/图标/类型）后出现在设置列表与记一笔页', async () => {
-    await fill(page, 'cat-name', '咖啡');
-    await fill(page, 'cat-icon', '☕');
-    await page.locator('[data-testid="cat-kind"]').selectOption('expense');
+  await test('2', '分类管理：新增自定义分类（名称/点选图标/类型）后出现在设置列表与记一笔页', async () => {
+    // 2.0 起图标只能从图标选择器点选（不再手填图标名），提交按钮是 cat-add-save
     await tap(page, 'cat-add');
+    await page.locator('[data-testid="icon-picker"]').first().waitFor();
+    await fill(page, 'cat-name', '咖啡');
+    await page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="coffee"]').first().tap();
+    await page.locator('[data-testid="cat-kind"]').selectOption('expense');
+    await tap(page, 'cat-add-save');
     await expectCount(page, '[data-testid="cat-item"][data-id^="c-"]', 1);
     assert((await page.locator('[data-testid="cat-item"][data-id^="c-"]').innerText()).includes('咖啡'));
     const c = (await storeCategories(page)).find((x) => x.name === '咖啡');
