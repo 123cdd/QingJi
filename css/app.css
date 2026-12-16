@@ -767,13 +767,16 @@ a.chip,
   color: var(--primary);
 }
 
-/* SVG 图标基础样式（js/icons.js 的 icon() 输出 class="icon"）：尺寸随文字行高，颜色跟随 currentColor */
+/* SVG 图标基础样式（js/icons.js 的 icon() 输出 class="icon"）：
+ * 图标来自 iconfont.cn 的线性图标，已是“描边转填充”的轮廓，靠 fill 着色而不是 stroke，
+ * 所以这里显式写 fill: currentColor（防止页面里给 svg 设的 fill 波及图标），颜色跟随文字色。 */
 .icon {
   display: inline-block;
   flex: none;
   width: 24px;
   height: 24px;
   vertical-align: middle;
+  fill: currentColor;
   color: inherit;
 }
 

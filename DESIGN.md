@@ -45,20 +45,21 @@
 
 ## 2. 图标（js/icons.js）
 
-- 全部为 24×24 viewBox 的**线性 SVG**（`stroke="currentColor"`、`stroke-width="1.8"`、圆角端点与拐角、`fill="none"`），由代码字符串拼接（`PATHS` 表，每项 1～5 个 `path` / `circle` / `rect` / `ellipse`），不用 emoji、不引外部文件；模块顶层不访问 `document`，Node 可直接 import。
+- 全部为 24×24 viewBox 的**线性图标**，图形抓取自 iconfont.cn（阿里巴巴矢量图标库）的线性（`t=linear`）搜索结果，已等比缩放到 24 网格并居中（最长边 20，四周留 2）。iconfont 的线性图标是“描边转填充”的轮廓，所以**靠 `fill` 着色而不是 stroke**：`icon()` 输出 `<svg viewBox="0 0 24 24" … class="icon" fill="currentColor" aria-hidden="true" focusable="false">`，文件里不出现任何颜色值；个别原作偏细的图标用 `<g stroke="currentColor" stroke-width="0.2～0.8" stroke-linejoin="round">` 包一层，把线宽补到整套的约 1.8。由代码字符串拼接（`PATHS` 表），不用 emoji、不引外部文件；模块顶层不访问 `document`，Node 可直接 import。
+- 生成方式：`PATHS` 表由 `node icons/fetch-iconfont.mjs build` 写入（`// PATHS-BEGIN` / `// PATHS-END` 之间不要手改），选型表在该脚本底部的 `PICKS`；`search <关键词…>` 抓候选、`sheet <关键词…>` 渲染候选对照表、`user <作者id…>` 看同一作者的整套；`pwa [--icon wallet]` 重新渲染应用图标。来源逐个记录在 `icons/SOURCES.md`（图标名｜iconfont id｜作者｜关键词），版权归原作者，商用前需核对授权。开发时用 `icons/preview.html` 总览全部图标（24 / 32 可切换，浅 / 深色，下方有分类圆底、底栏、列表行三种上下文）。
 - 共 **60 个**：4 个底部 Tab + 20 个分类 + 36 个功能图标。
 - API：`icon(name, { size = 24, className = '' } = {})` → `<svg … aria-hidden="true" class="icon …">…</svg>` 字符串；`iconEl(name, options)` → `SVGSVGElement`；`ICON_NAMES`（数组）；`hasIcon(name)`；`categoryIconName(category)`：内置分类返回其 id，自定义分类的 `icon` 若是图标名则返回它，否则支出 → `other`、收入 → `other-income`；未知图标名一律回退 `other`。
-- 分类图标（20）：food 面碗、transport 公交、shopping 购物袋、house 房子、fun 手柄、medical 胶囊、edu 书本、phone 手机、gift 礼物、pet 爪印、travel 飞机、digital 笔记本、clothes T 恤、other 箱子、salary 钱袋、bonus 奖杯、invest 折线上升、redpacket 红包、parttime 扳手、other-income 加号圆。
-- 功能图标（36）：add 记一笔（带 + 的账单）、list 明细（三行列表）、stats 统计（柱状）、settings 设置（齿轮）、backspace、calendar、search、filter、chevron-left/right/down、close、check、trash、pencil、download、upload、moon、sun、wallet、cash、wechat、alipay、card、plus、minus、info、budget、category、palette、database、sparkles、receipt、chart、sort、exclamation、empty-box、repeat、arrow-up、arrow-down。
-- 图标基础样式 `.icon`：24×24、`color: inherit`（颜色跟随文字，可用 `color` / `--tile` 调色）。
+- 分类图标（20）：food 餐锅、transport 公交车（正视）、shopping 手提袋、house 房子、fun 麦克风、medical 医药箱、edu 学士帽、phone 手机、gift 礼盒、pet 狗头、travel 拉杆箱、digital 相机、clothes T 恤、other 四宫格、salary 钱包（¥）、bonus 奖章（¥）、invest 折线上升、redpacket 红包、parttime 公文包、other-income 钱袋（¥）。其中 12 个取自同一作者（iconfont 用户 132904）的圆角记账套图，其余按形状相似度挑选并用描边补到相近线宽（整套归一化线宽约 1.7～2.2）。
+- 功能图标（36）：add 记一笔（带清单的写字板）、list 明细（三行列表）、stats 统计（圆内柱状）、settings 设置（齿轮）、backspace、calendar、search、filter（漏斗）、chevron-left/right/down、close、check、trash、pencil、download、upload、moon、sun、wallet、cash（纸币）、wechat、alipay、card、plus、minus、info、budget（计算器 ¥）、category、palette（调色盘）、database、sparkles、receipt、chart（柱状图）、sort、exclamation（三角警告）、empty-box、repeat、arrow-up、arrow-down。
+- 图标基础样式 `.icon`：24×24、`fill: currentColor`、`color: inherit`（颜色跟随文字，可用 `color` / `--tile` 调色）。
 - 图标圆 `.icon-circle`：40px 圆，默认底 `--primary-soft`，图标 22px；分类图标圆的底色与图标颜色由视图按分类颜色写入行内样式（底色为分类颜色的 14% 透明）。明细行图标圆 `.record-icon` 42px / 图标 22px。
 - 设置页分类图标选择器（`.icon-picker` / `.icon-option`）：5 列网格，每项是 ≥ 44 的正方形按钮，选中项 `--primary-soft` 底 + `--primary` 描边 + 右上角圆点对勾（纯 CSS）。分类图标**只能点选**（没有手填图标名的输入框）：选中的图标名保存在编辑器内部变量里；选中项 `aria-pressed="true"`、其余 `"false"`，再点同一项保持选中；编辑器打开时默认选中第一个图标，提示文字写明“默认选中「…」，点图标可更换”，所以保存时一定有图标。
-- 新增图标：在 `PATHS` 加一行即可（24×24 网格、四周留 2～3 单位、不写 `fill` 颜色），`ICON_NAMES` / `hasIcon()` 自动包含；要出现在选择器里还需加进 `js/views/settings.js` 的 `PICKER_ICONS` 与 `ICON_LABELS`。
+- 新增图标：先在 `icons/fetch-iconfont.mjs` 的 `PICKS` 里加一行 `[图标名, 关键词, iconfont id, { pad, zoom }]`，运行 `build` 重新生成 `PATHS`（24×24 网格、四周留 2 单位、不写 `fill` 颜色），`ICON_NAMES` / `hasIcon()` 自动包含；要出现在选择器里还需加进 `js/views/settings.js` 的 `PICKER_ICONS` 与 `ICON_LABELS`。
 
 ## 3. 应用图标（icons/）
 
-- 192 / 512 / maskable-512，PNG，用 **Python Pillow 4 倍超采样后缩小**生成，抗锯齿；禁止“纯色方块 + 一个字符”。
-- 构图：圆角方形（半径 22%）底色 `--grad-primary`，中央一张白色圆角“账页”卡片，卡片上有两行短横线和一个橙色小圆点；右下角叠一枚金色圆币，币面白色“¥”。maskable 版本底色铺满、图形缩进安全区（中心 66%）。
+- `icon-192.png` / `icon-512.png` / `icon-maskable-512.png`，PNG，由 `node icons/fetch-iconfont.mjs pwa [--icon wallet]` 用 Playwright 驱动系统浏览器渲染矢量图形得到（自带抗锯齿）；禁止“纯色方块 + 一个字符”。
+- 构图：底色 `--grad-primary`，中央一个白色的 `wallet` 图标（与 `js/icons.js` 同一图形，占画布约 56%）；192 / 512 是圆角方形（半径 22%，圆角外透明），maskable 版本底色铺满四角、图形缩进安全区（约 50%）。旧的 `icons/make-icons.py`（Pillow 版）保留但不再是生成入口。
 
 ## 4. 通用组件（css/app.css）
 
