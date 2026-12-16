@@ -377,8 +377,8 @@
       "id": "T-214",
       "title": "明细页 2.0：渐变头卡 + 预算进度、记录行图标、按日分组（今天/星期）、筛选弹层、空状态引导",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/list.js",
         "css/app.css",
@@ -393,7 +393,13 @@
         "按账户（现金）+ 金额升序 → 2 笔且第一笔 3.00；搜索“电影”与筛选可叠加",
         "空月份显示带 SVG 的空状态与 [data-testid=empty-cta]，点击跳转 #/add",
         "筛选弹层/遮罩使用 backdrop-filter 模糊；记录行有过渡动画"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T01:50:34.712Z",
+        "exitCode": 0,
+        "log": "runs/T-214-20261216-091729/verify.log",
+        "seconds": 8.9
+      }
     },
     {
       "id": "T-215",
