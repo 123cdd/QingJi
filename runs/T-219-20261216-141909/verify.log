@@ -1,0 +1,55 @@
+
+===== t211.mjs =====
+
+== T-211 设计系统 + 图标库 ==
+  ok   T-211.1  js/icons.js：icon(name) 返回 24×24 线性 SVG（viewBox、aria-hidden、currentColor），ICON_NAMES 覆盖全部必需图标，每个图标都有实际图形
+  ok   T-211.2  css/app.css 令牌：--primary / --grad-primary / --expense / --income / --radius-card / --shadow-card / --bg 在浅色与深色下都有定义，且深色 --bg 与浅色不同
+  ok   T-211.3  运行时：:root 计算样式含设计令牌，深色主题下 --bg 与浅色不同；Tab 栏 4 个图标为 SVG，无 emoji；所有可点控件 ≥44
+  ok   T-211.4  记一笔页分类网格：每个分类是 SVG 图标圆（无 emoji），5 列，选中项有可见环
+  ok   T-211.5  应用图标：icon-512.png 为 512×512 圆角（角透明）、颜色丰富；icon-maskable-512.png 角不透明；manifest 引用的图标都存在
+  ok   T-211.6  回归：Tab 切换四个页面无横向溢出、无控制台错误
+
+6/6 checks passed
+
+===== t216.mjs =====
+
+== T-216 设置页 2.0 ==
+  ok   T-216.1  概览头卡：含“轻记”、记账笔数（2 笔）与累计支出（15.50）
+  ok   T-216.2  分组列表：≥4 个分组（账本/偏好/数据/关于），每行有 SVG 图标；预算行显示本月预算 200.00；关于组显示版本与存储占用
+  ok   T-216.3  账户管理：四个账户各显示余额（现金 -3.00）；点行设置初始余额 500 → 余额 497.00 并持久化；非法输入提示
+  ok   T-216.4  分类图标选择器：新增分类时从 ≥20 个 SVG 图标中点选（选中态 aria-pressed），图标名写入分类数据，保存后新分类在记一笔页显示为 SVG 图标；页面上没有“手填图标名”的输入框
+  ok   T-216.5  视觉检查：无横向溢出、可点控件 ≥44、深色模式截图
+
+5/5 checks passed
+
+===== t217.mjs =====
+
+== T-217 收尾审计 2.0 ==
+  ok   T-217.1  五种视口 × 四页：无横向溢出，所有可点控件 ≥ 44×44
+  ok   T-217.2  深色模式四页：无溢出、可点尺寸达标、截图留证
+  ok   T-217.3  返回键：编辑弹层 → 列表；设置子页 → 设置；设置 → 明细
+  ok   T-217.4  全站零 emoji：四页正文与 SVG 内都没有 emoji 字符
+  ok   T-217.5  导出 JSON/CSV 可用、导入与清空入口存在；无控制台错误
+  ok   T-217.6  README 记录 2.0 功能与图标体系；DESIGN.md 存在并描述令牌/图标/组件
+
+6/6 checks passed
+
+===== t219.mjs =====
+
+== T-219 图标优化：iconfont 线性图标集 ==
+  ok   T-219.1  图标 API 与名称不变：60 个既有名称全部存在且都能渲染出 <svg>
+  ok   T-219.2  每个图标：currentColor 填充、无硬编码颜色、无 iconfont 残留属性（class="icon" / style= / p-id）、体积 < 6KB
+  ok   T-219.3  来源留证：icons/SOURCES.md 每个图标一行（名称 | iconfont id | 作者 | 关键词），抓取脚本 icons/fetch-iconfont.mjs 存在
+  ok   T-219.4  icons/preview.html 网格：每个图标一格（名称 + svg），无溢出，浅/深色截图留证
+  ok   T-219.5  应用内回归：设置页图标选择器全部 svg、底栏四个 tab svg、记一笔页分类网格 svg，截图留证
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t211.mjs  4.8s
+PASS  t216.mjs  5.7s
+PASS  t217.mjs  16.0s
+PASS  t219.mjs  8.3s
+4/4 files passed
+
+[exit code: 0]

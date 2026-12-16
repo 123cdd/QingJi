@@ -512,8 +512,8 @@
       "id": "T-219",
       "title": "图标优化：从 iconfont.cn（阿里矢量图标库）抓取线性图标替换全部 60 个图标，API 与名称不变，来源留证",
       "priority": 13,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/icons.js",
         "css/app.css",
@@ -532,7 +532,13 @@
         "icons/SOURCES.md 每个图标一行（名称 | iconfont id | 作者 | 关键词）；icons/fetch-iconfont.mjs 可重复抓取",
         "icons/preview.html 网格展示全部图标（浅/深色截图留证）；应用内底栏/分类/图标选择器全部显示新图标",
         "PWA 应用图标（192/512/maskable）用新图标重新生成"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T07:31:21.410Z",
+        "exitCode": 0,
+        "log": "runs/T-219-20261216-141909/verify.log",
+        "seconds": 35
+      }
     },
     {
       "id": "T-220",
