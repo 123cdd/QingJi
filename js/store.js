@@ -11,9 +11,12 @@
 // （记录带 ruleId 指向规则；RECORD_FIELDS 不含 ruleId，updateRecord 改不到它），并把规则的 lastApplied 推到“今天”，所以同一天多次调用不会重复。
 // 回收站（trash）：[{ record, deletedAt }]。deleteRecord 是软删除（记录移到这里，保留 TRASH_KEEP_DAYS 天，期间可 restoreRecord 恢复），
 // 过期条目由 applyDueRules 顺带彻底清掉；purgeRecord / emptyTrash 立即彻底删除。回收站不进导出文件，也不随导入改变。
+// 标签（tags，T-225）：记录上的字符串数组，最多 6 个、每个 1～10 个字（上限在 domain.js）；读入时统一规范化（normalizeRecord），
+// 写入前统一校验（validateRecord）。listTags() 汇总历史标签及使用次数，供“记一笔”页做建议；搜索（listRecords 的 keyword）也会匹配标签。
+// CSV 导出的最后一列是 tags（多个标签用「;」连接，没有标签为空）；CSV 只用于导出，导入走 JSON（JSON 导入导出自然带上 tags）。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
-import { ACCOUNTS, createRecord, isValidDate, validateRecord } from './domain.js';
+import { ACCOUNTS, createRecord, isValidDate, normalizeTags, validateRecord } from './domain.js';
 
 export const STORAGE_KEY = 'qingji.v1';
 
@@ -35,9 +38,9 @@ const TRASH_KEEP_DAYS = 30;
 // 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
 const DEFAULT_ACCOUNTS = Object.freeze(ACCOUNTS.map((id, index) => Object.freeze({ id, name: id, initialCents: 0, order: index + 1 })));
 // 允许通过 updateRecord / updateCategory 的 patch 修改的字段（id、builtin、时间戳等不能被 patch 改动）
-const RECORD_FIELDS = ['kind', 'amountCents', 'categoryId', 'date', 'note', 'account', 'toAccount'];
+const RECORD_FIELDS = ['kind', 'amountCents', 'categoryId', 'date', 'note', 'account', 'toAccount', 'tags'];
 const CATEGORY_FIELDS = ['name', 'icon', 'kind', 'color'];
-const CSV_HEADER = 'id,kind,amount,date,category,account,note,createdAt';
+const CSV_HEADER = 'id,kind,amount,date,category,account,note,createdAt,tags';
 
 // ---------- 通用小工具 ----------
 
@@ -164,6 +167,7 @@ function normalizeRecord(raw, now) {
     note: typeof raw.note === 'string' ? raw.note : '',
     account: typeof raw.account === 'string' ? raw.account : '',
     toAccount: transfer && typeof raw.toAccount === 'string' ? raw.toAccount : '',
+    tags: normalizeTags(raw.tags),
     bookId: typeof raw.bookId === 'string' && raw.bookId ? raw.bookId : DEFAULT_BOOK_ID,
     createdAt: toIso(raw.createdAt, now),
     updatedAt: toIso(raw.updatedAt, now),
@@ -473,7 +477,7 @@ function csvCell(value) {
  * 创建一个数据仓库实例（应用内应全局唯一，例如 createStore(localStorage)）。
  * @param {{getItem: Function, setItem: Function, removeItem?: Function}} [storage] localStorage 兼容对象；省略则为纯内存
  * @returns {{
- *   listRecords: Function, getRecord: Function, addRecord: Function, updateRecord: Function, deleteRecord: Function,
+ *   listRecords: Function, getRecord: Function, listTags: Function, addRecord: Function, updateRecord: Function, deleteRecord: Function,
  *   getCategories: Function, getCategory: Function, addCategory: Function, updateCategory: Function,
  *   setCategoryHidden: Function, deleteCategory: Function, getAccounts: Function, setAccountInitial: Function,
   *   getBudget: Function, setBudget: Function,
@@ -540,7 +544,10 @@ export function createStore(storage) {
         if (f.book !== 'all' && record.bookId !== state.activeBookId) return false;
         if (keyword) {
           const haystack = `${record.note} ${names.get(record.categoryId) ?? ''}`.toLowerCase();
-          if (!haystack.includes(keyword)) return false;
+          // 标签也算搜索目标：关键词是任意一个标签的一部分即命中（如搜“报销”找到只靠标签匹配的记录）
+          const tags = Array.isArray(record.tags) ? record.tags : [];
+          const hitTag = tags.some((tag) => typeof tag === 'string' && tag.toLowerCase().includes(keyword));
+          if (!haystack.includes(keyword) && !hitTag) return false;
         }
         return true;
       });
@@ -549,6 +556,19 @@ export function createStore(storage) {
       || descend(a.record.createdAt, b.record.createdAt)
       || b.index - a.index);
     return hits.map(({ record }) => ({ ...record }));
+  }
+
+  // 用过的标签及使用次数 [{ tag, count }]：按次数倒序，次数相同的按第一次出现的先后。
+  // 统计所有账本的记录（标签是整套数据共用的词汇，不分账本）；只数还在记录表里的，回收站里的不算
+  function listTags() {
+    const counts = new Map();
+    for (const record of state.records) {
+      for (const tag of normalizeTags(record.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts]
+      .map(([tag, count], order) => ({ tag, count, order }))
+      .sort((a, b) => descend(a.count, b.count) || a.order - b.order)
+      .map(({ tag, count }) => ({ tag, count }));
   }
 
   function getRecord(id) {
@@ -572,6 +592,8 @@ export function createStore(storage) {
     if (typeof input.ruleId === 'string' && input.ruleId) record.ruleId = input.ruleId;
     // 所属账本：调用方显式给出（且账本存在）时沿用，否则记到当前账本
     record.bookId = resolveBookId(input.bookId);
+    // 标签：先规范化再校验，存进去的形状与之后读出来的一致（去空格、去空、去重）
+    record.tags = normalizeTags(record.tags);
     const error = validateRecord(record, state.categories);
     if (error) throw new Error(error);
     return record;
@@ -595,6 +617,8 @@ export function createStore(storage) {
     // 转账没有分类，非转账记录没有转入账户：按新的类型整理，避免类型切换后留下旧字段
     if (next.kind === 'transfer') next.categoryId = '';
     else next.toAccount = '';
+    // 标签同理：patch 里的 tags 先规范化再校验；不合法（超过 6 个或单个超过 10 个字）时抛中文 Error，原记录不变
+    next.tags = normalizeTags(next.tags);
     next.updatedAt = new Date().toISOString();
     const error = validateRecord(next, state.categories);
     if (error) throw new Error(error);
@@ -1043,9 +1067,10 @@ export function createStore(storage) {
   function exportCSV() {
     const names = categoryNames();
     const lines = [CSV_HEADER];
-    // 与 JSON 备份一致：导出全部账本的记录（CSV 里没有账本一列，表头保持不变）
+    // 与 JSON 备份一致：导出全部账本的记录（CSV 里没有账本一列）；最后一列是标签，多个用「;」连接，没有标签为空
     for (const record of listRecords({ book: 'all' })) {
-      const cells = [record.id, record.kind, formatAmount(record.amountCents), record.date, names.get(record.categoryId) ?? record.categoryId, record.account, record.note, record.createdAt];
+      const tags = Array.isArray(record.tags) ? record.tags : [];
+      const cells = [record.id, record.kind, formatAmount(record.amountCents), record.date, names.get(record.categoryId) ?? record.categoryId, record.account, record.note, record.createdAt, tags.join(';')];
       lines.push(cells.map(csvCell).join(','));
     }
     return lines.join('\n');
@@ -1287,6 +1312,7 @@ export function createStore(storage) {
   return {
     listRecords,
     getRecord,
+    listTags,
     addRecord,
     updateRecord,
     deleteRecord,

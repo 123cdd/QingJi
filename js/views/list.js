@@ -14,6 +14,9 @@
 //       删除 → ctx.confirm 二次确认（编辑框保持打开）后 store.deleteRecord（软删除：进回收站，30 天内可在设置页恢复）。
 //       保存 / 删除成功后先关闭编辑框（走 history.back()），再在本页内重建列表并提示；不调用 ctx.refresh()，
 //       这样搜索框内容与滚动位置都保留，也不会在历史里遗留模态框的条目。
+// 标签（T-225）：有标签的记录在副标题下方多一行 record-tags（纯文字小标签 record-tag[data-tag]，行内仍然只有一个 svg）；
+//       搜索关键词也会匹配标签（见 store.listRecords）。编辑框里备注下方有标签编辑：输入框 edit-tags 回车或点“添加”加成 chip（点 chip 移除），
+//       保存时输入框里还没确认的文字也会加进去；超过 6 个或单个超过 10 个字时在 edit-error 里提示并保持对话框打开。
 // 编辑模式（批量操作）：标题栏 edit-mode 开关。进入后每行左侧出现复选框 record-check[data-id]（行内仍然只有一个 svg，
 //       勾选态用 CSS 画），点行或点复选框切换选中；选中至少一行时底部浮出 batch-bar（batch-count「已选 N 笔」、batch-category、batch-delete）。
 //       batch-category → batch-category-sheet（batch-category-option[data-id]，现有分类全部可选）→ 批量改分类；
@@ -23,7 +26,7 @@ import { h, clear, mountView, setAmountText, openModal, closeAllModals, todayISO
 import { formatAmount, parseAmount } from '../money.js';
 import { monthLabel, shiftMonth, summarize, budgetProgress } from '../stats.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
-import { ACCOUNTS, isValidDate } from '../domain.js';
+import { ACCOUNTS, isValidDate, parseTagInput, validateTags } from '../domain.js';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 // 与 domain.js 的 NOTE_MAX_LENGTH 一致（未导出，这里单独声明）
@@ -236,8 +239,8 @@ export function mount(container, ctx) {
   const searchEl = h('input', {
     type: 'search',
     'data-testid': 'search',
-    placeholder: '搜索备注或分类',
-    'aria-label': '搜索备注或分类',
+    placeholder: '搜索备注、分类或标签',
+    'aria-label': '搜索备注、分类或标签',
     autocomplete: 'off',
     enterkeyhint: 'search',
     oninput: () => {
@@ -529,13 +532,14 @@ export function mount(container, ctx) {
 
   // 一条记录：分类 SVG 图标圆 | 备注（无备注时为分类名）/ 分类 · 账户 | 金额（支出带减号，收入带加号并用收入色）
   // 转账行：repeat 图标圆（--transfer 色）| 备注（无备注时为“转账”）/ 转出账户 → 转入账户 | 不带符号的金额（--transfer 色）
-  // 行内只有一个 <svg>（契约 tests/t214.mjs：每行的 svg 数等于行数）
+  // 有标签时副标题下方多一行小标签（record-tags）；行内只有一个 <svg>（契约 tests/t214.mjs：每行的 svg 数等于行数），所以标签不带图标
   function recordRow(record, categories, currency, animate, seq, flat) {
     const isTransfer = record.kind === 'transfer';
     const isIncome = record.kind === 'income';
     const category = isTransfer ? null : categories.get(record.categoryId) || { name: record.categoryId || '未分类', kind: record.kind, color: '' };
     const note = typeof record.note === 'string' ? record.note.trim() : '';
     const title = isTransfer ? note || '转账' : note || category.name;
+    const tags = Array.isArray(record.tags) ? record.tags.filter((tag) => typeof tag === 'string') : [];
     const meta = [];
     if (flat) meta.push(dateParts(record.date, today).short);
     if (isTransfer) meta.push(transferPath(record));
@@ -566,7 +570,7 @@ export function mount(container, ctx) {
         role: 'button',
         tabindex: '0',
         'aria-pressed': editing ? String(selected) : null,
-        'aria-label': `${isTransfer ? '转账' : isIncome ? '收入' : '支出'} ${title}${meta.length ? `，${meta.join('，')}` : ''}，${amountText}`,
+        'aria-label': `${isTransfer ? '转账' : isIncome ? '收入' : '支出'} ${title}${meta.length ? `，${meta.join('，')}` : ''}${tags.length ? `，标签：${tags.join('、')}` : ''}，${amountText}`,
         // 备注最多两行（见 .record-title），超长部分用 title 展示完整内容
         title,
         onclick: activate,
@@ -580,7 +584,15 @@ export function mount(container, ctx) {
       },
       editing ? recordCheck(record, selected, title) : null,
       iconWrap,
-      h('div', { class: 'record-main' }, h('div', { class: 'record-title' }, title), meta.length ? h('div', { class: 'record-meta' }, meta.join(' · ')) : null),
+      h(
+        'div',
+        { class: 'record-main' },
+        h('div', { class: 'record-title' }, title),
+        meta.length ? h('div', { class: 'record-meta' }, meta.join(' · ')) : null,
+        tags.length
+          ? h('div', { class: 'record-tags', 'data-testid': 'record-tags' }, tags.map((tag) => h('span', { class: 'record-tag', 'data-testid': 'record-tag', 'data-tag': tag }, tag)))
+          : null,
+      ),
       h('span', { class: `record-amount${isIncome ? ' income' : ''}${isTransfer ? ' transfer' : ''}`, 'data-testid': 'record-amount' }, amountText),
     );
   }
@@ -1066,7 +1078,7 @@ export function mount(container, ctx) {
     const categories = ctx.categories();
     const currency = ctx.settings().currency || '¥';
     const seq = (dialogSeq += 1);
-    const ids = { title: `qingji-edit-title-${seq}`, amount: `qingji-edit-amount-${seq}`, category: `qingji-edit-category-${seq}`, note: `qingji-edit-note-${seq}`, account: `qingji-edit-account-${seq}`, to: `qingji-edit-to-${seq}`, date: `qingji-edit-date-${seq}` };
+    const ids = { title: `qingji-edit-title-${seq}`, amount: `qingji-edit-amount-${seq}`, category: `qingji-edit-category-${seq}`, note: `qingji-edit-note-${seq}`, tags: `qingji-edit-tags-${seq}`, account: `qingji-edit-account-${seq}`, to: `qingji-edit-to-${seq}`, date: `qingji-edit-date-${seq}` };
     // 对话框内的编辑状态；picked 记住每种收支类型下选中的分类，来回切换类型时不丢失；account / toAccount 为转出 / 转入账户
     const edit = {
       kind: record.kind,
@@ -1111,6 +1123,19 @@ export function mount(container, ctx) {
     });
     const dateEl = h('input', { type: 'date', 'data-testid': 'edit-date', id: ids.date, value: record.date });
     for (const control of [amountEl, noteEl, dateEl]) control.addEventListener('input', hideError);
+    // 标签（T-225）：输入框 + “添加”按钮，下面是标签 chip（点一下移除）。回车或点“添加”把输入框里的文字加为标签；
+    // 保存时输入框里还没确认的文字也会加进去，所以“输入 → 直接保存”同样有效
+    const editTags = Array.isArray(record.tags) ? [...record.tags] : [];
+    const tagInputEl = h('input', { type: 'text', 'data-testid': 'edit-tags', id: ids.tags, placeholder: '添加标签，回车确认', maxlength: 40, autocomplete: 'off', enterkeyhint: 'done' });
+    const tagAddButton = h('button', { class: 'tag-add', type: 'button', 'data-testid': 'edit-tag-add', onclick: () => commitTagInput() }, '添加');
+    const tagChipRow = h('div', { class: 'tag-chips', role: 'group', 'aria-label': '已添加的标签', hidden: true });
+    tagInputEl.addEventListener('input', hideError);
+    tagInputEl.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      // 回车不提交表单，而是把输入框里的文字加为标签
+      event.preventDefault();
+      commitTagInput();
+    });
 
     // 校验 / 保存失败的提示：显示在按钮上方的行内提示（edit-error），并同时 toast 一份
     const errorEl = h('p', { class: 'edit-error', 'data-testid': 'edit-error', role: 'alert', hidden: true });
@@ -1123,6 +1148,53 @@ export function mount(container, ctx) {
       if (errorEl.hidden) return;
       errorEl.hidden = true;
       errorEl.textContent = '';
+    }
+
+    // 画出标签 chip；没有标签时整行隐藏
+    function renderEditTags() {
+      clear(tagChipRow);
+      for (const tag of editTags) {
+        tagChipRow.appendChild(
+          h(
+            'button',
+            {
+              class: 'chip tag-chip',
+              type: 'button',
+              'data-testid': 'tag-chip',
+              'data-tag': tag,
+              title: '点击移除',
+              'aria-label': `移除标签 ${tag}`,
+              onclick: () => {
+                editTags.splice(editTags.indexOf(tag), 1);
+                renderEditTags();
+                hideError();
+              },
+            },
+            h('span', { class: 'tag-name' }, tag),
+            h('span', { class: 'tag-x', 'aria-hidden': 'true' }, '×'),
+          ),
+        );
+      }
+      tagChipRow.hidden = editTags.length === 0;
+    }
+
+    // 把输入框里的文字加为标签（按空格 / 逗号拆分，重复的跳过）。不合法（超过 6 个或单个超过 10 个字）时
+    // 在 edit-error 里提示并保留输入的文字，返回 false
+    function commitTagInput() {
+      const names = parseTagInput(tagInputEl.value);
+      for (const name of names) {
+        if (editTags.includes(name)) continue;
+        const error = validateTags([...editTags, name]);
+        if (error) {
+          showError(error);
+          renderEditTags();
+          return false;
+        }
+        editTags.push(name);
+      }
+      tagInputEl.value = '';
+      renderEditTags();
+      return true;
     }
 
     // 某种收支类型下的可选分类：同类型且未隐藏；记录自己的分类若已隐藏也要保留为选项
@@ -1190,7 +1262,7 @@ export function mount(container, ctx) {
       syncKindFields();
     }
 
-    // 保存：金额不合法、转账的两个账户相同或 updateRecord 抛错时，在 edit-error 里提示（并 toast）并保持对话框打开
+    // 保存：金额不合法、转账的两个账户相同、标签不合法或 updateRecord 抛错时，在 edit-error 里提示（并 toast）并保持对话框打开
     function save() {
       const amountCents = parseAmount(amountEl.value.trim());
       hideError();
@@ -1209,6 +1281,8 @@ export function mount(container, ctx) {
           return;
         }
       }
+      // 输入框里还没确认的标签先加进去；不合法时 commitTagInput 已经提示过，保持对话框打开
+      if (!commitTagInput()) return;
       try {
         store.updateRecord(record.id, {
           kind: edit.kind,
@@ -1219,6 +1293,7 @@ export function mount(container, ctx) {
           account: accountEl.value,
           date: dateEl.value,
           toAccount: transfer ? toEl.value : '',
+          tags: [...editTags],
         });
       } catch (error) {
         showError(error && error.message ? error.message : '保存失败，请重试');
@@ -1249,6 +1324,7 @@ export function mount(container, ctx) {
     const accountLabelEl = h('label', { class: 'field-label', for: ids.account }, '账户');
     const accountField = h('div', { class: 'field' }, accountLabelEl, accountEl);
     const toField = field('转入账户', ids.to, toEl);
+    const tagsField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.tags }, '标签'), h('div', { class: 'tag-field' }, tagInputEl, tagAddButton), tagChipRow);
     const form = h(
       'form',
       {
@@ -1267,6 +1343,7 @@ export function mount(container, ctx) {
         field('金额', ids.amount, h('div', { class: 'edit-amount' }, h('span', { class: 'edit-currency', 'aria-hidden': 'true' }, currency), amountEl)),
         categoryField,
         field('备注', ids.note, noteEl),
+        tagsField,
         accountField,
         toField,
         field('日期', ids.date, dateEl),
@@ -1280,6 +1357,7 @@ export function mount(container, ctx) {
         ),
       ),
     );
+    renderEditTags();
     syncKindFields();
     // 点遮罩不关闭：编辑到一半误触遮罩不应丢失输入
     const modal = openModal(form, { attrs: { 'data-testid': 'edit-dialog', 'aria-labelledby': ids.title }, closeOnBackdrop: false });

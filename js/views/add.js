@@ -12,14 +12,20 @@
 //       有模板时页面顶部（“常用”之前）显示“模板”区，点 chip 把模板填入表单（不保存；金额为 0 的模板保留当前输入的金额）；
 //       右上角的“管理”进入管理模式，此时点 chip 弹确认框删除，删空后整块消失并自动退出管理模式。
 //       转账没有分类，不显示模板区，“存为模板”也不可用。
+// 标签（T-225）：备注 / 日期下方有“标签”区：输入框里回车或点“添加”把标签加成 chip（点 chip 移除），再往下是历史标签的建议（点一下添加）。
+//       最多 6 个、每个不超过 10 个字，超出时提示“标签最多 6 个 / 标签不能超过 10 个字”并且不加入；保存时随记录写入 tags。
+//       “保存”同时清空标签，“再记一笔”保留标签（与备注一致）；点“最近”记录回填时也带回它的标签。
 import { h, mountView, clear, todayISO, openModal } from '../ui.js';
 import { formatAmount } from '../money.js';
 import { createAmountInput } from '../keypad.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
 import { frequentCategories, accountBalances } from '../stats.js';
+import { parseTagInput, validateTags, TAG_MAX_COUNT, TAG_MAX_LENGTH } from '../domain.js';
 
 // 键盘布局（4 列 × 3 行）：7 8 9 退格 / 4 5 6 . / 1 2 3 0
 const KEYS = ['7', '8', '9', 'back', '4', '5', '6', '.', '1', '2', '3', '0'];
+// 历史标签建议最多显示几个（已添加的标签不在建议里）
+const TAG_SUGGEST_LIMIT = 8;
 // 与 domain.js 的 NOTE_MAX_LENGTH 一致（未导出，这里单独声明）
 const NOTE_MAX_LENGTH = 200;
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -125,7 +131,8 @@ function dateLabel(iso) {
 export function mount(container, ctx) {
   const keypad = createAmountInput();
   // account：支出 / 收入的账户 chip 选中项（可为空）；from / to：转账的转出 / 转入账户（只在转账类型下有意义）
-  const state = { kind: 'expense', categoryId: '', account: '', from: '', to: '' };
+  // tags：当前表单已添加的标签（字符串数组，顺序即加入顺序）
+  const state = { kind: 'expense', categoryId: '', account: '', from: '', to: '', tags: [] };
   const currency = ctx.settings().currency || '¥';
   let popTimer = 0;
   // 两个保存键都是 submit：点“再记一笔”时先记下模式，提交时读取并复位
@@ -214,6 +221,35 @@ export function mount(container, ctx) {
   const dateEl = h('input', { type: 'date', 'data-testid': 'date', value: todayISO(), 'aria-label': '日期' });
   const dateText = h('span', { class: 'date-text' }, '今天');
   const datePill = h('label', { class: 'add-pill add-date' }, iconEl('calendar'), dateText, dateEl);
+  // 标签（T-225）：一行“输入胶囊 + 添加按钮”，下面是已添加的标签 chip（点一下移除）和历史标签建议（点一下添加）。
+  // chip 本身就是按钮（整颗可点移除），所以 × 只是 chip 里的一个装饰，不另外嵌按钮
+  const tagInputEl = h('input', {
+    type: 'text',
+    'data-testid': 'tag-input',
+    placeholder: '添加标签，回车确认',
+    maxlength: 40,
+    autocomplete: 'off',
+    enterkeyhint: 'done',
+    'aria-label': '添加标签',
+    onkeydown: (event) => {
+      // 表单里按回车默认等于“保存”；在标签输入框里，回车的意思是“确认这个标签”
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      commitTagInput();
+    },
+  });
+  const tagPill = h('label', { class: 'add-pill add-tag' }, h('span', { class: 'add-pill-mark', 'aria-hidden': 'true' }, '#'), tagInputEl);
+  const tagAddButton = h('button', { class: 'tag-add', type: 'button', 'data-testid': 'tag-add', onclick: () => commitTagInput() }, '添加');
+  const tagChipRow = h('div', { class: 'tag-chips', role: 'group', 'aria-label': '已添加的标签', hidden: true });
+  const tagSuggestRow = h('div', { class: 'tag-suggest-row', role: 'group', 'aria-label': '常用标签，点一下添加', hidden: true });
+  const tagBlock = h(
+    'section',
+    { class: 'add-block tag-block', 'data-testid': 'tags', 'aria-label': '标签' },
+    h('div', { class: 'add-block-head' }, h('h2', { class: 'add-block-title' }, '标签'), h('span', { class: 'add-block-hint' }, `最多 ${TAG_MAX_COUNT} 个，每个不超过 ${TAG_MAX_LENGTH} 字`)),
+    h('div', { class: 'add-fields tag-field' }, tagPill, tagAddButton),
+    tagChipRow,
+    tagSuggestRow,
+  );
   const accountRow = h('div', { class: 'add-accounts', role: 'group', 'aria-label': '账户' });
   // 转账：从 → 到 两个账户下拉（选项来自账户表）；只在转账类型下显示，位置紧接在头卡下方
   const transferFromEl = h('select', {
@@ -836,7 +872,81 @@ export function mount(container, ctx) {
     dateText.textContent = dateLabel(dateEl.value);
   }
 
-  // 点最近记录：把金额 / 分类 / 账户 / 备注填入当前表单，日期重置为今天（保存后生成今天的新记录）
+  // ---------- 标签 ----------
+
+  // 画出已添加的标签 chip 和历史标签建议（建议 = 用过的标签里还没添加的，最多 TAG_SUGGEST_LIMIT 个；没有内容时整行隐藏）
+  function renderTags() {
+    clear(tagChipRow);
+    for (const tag of state.tags) {
+      tagChipRow.appendChild(
+        h(
+          'button',
+          {
+            class: 'chip tag-chip',
+            type: 'button',
+            'data-testid': 'tag-chip',
+            'data-tag': tag,
+            title: '点击移除',
+            'aria-label': `移除标签 ${tag}`,
+            onclick: () => removeTag(tag),
+          },
+          h('span', { class: 'tag-name' }, tag),
+          h('span', { class: 'tag-x', 'aria-hidden': 'true' }, '×'),
+        ),
+      );
+    }
+    tagChipRow.hidden = state.tags.length === 0;
+
+    const suggestions = ctx.store.listTags().filter((item) => !state.tags.includes(item.tag)).slice(0, TAG_SUGGEST_LIMIT);
+    clear(tagSuggestRow);
+    for (const { tag } of suggestions) {
+      tagSuggestRow.appendChild(
+        h('button', {
+          class: 'chip tag-suggest',
+          type: 'button',
+          'data-testid': 'tag-suggest',
+          'data-tag': tag,
+          'aria-label': `添加标签 ${tag}`,
+          onclick: () => addTags([tag]),
+        }, tag),
+      );
+    }
+    tagSuggestRow.hidden = suggestions.length === 0;
+  }
+
+  // 依次加入标签（已经添加过的直接跳过）。遇到不合法的（超过个数或字数上限）提示中文错误并停下，
+  // 前面已经加入的保留。返回 false 表示有标签没能加入
+  function addTags(names) {
+    let failed = false;
+    for (const name of names) {
+      if (state.tags.includes(name)) continue;
+      const error = validateTags([...state.tags, name]);
+      if (error) {
+        ctx.toast(error);
+        failed = true;
+        break;
+      }
+      state.tags.push(name);
+    }
+    renderTags();
+    return !failed;
+  }
+
+  function removeTag(tag) {
+    state.tags = state.tags.filter((item) => item !== tag);
+    renderTags();
+  }
+
+  // 回车 / 点“添加” / 保存前：输入框里的文字按空格或逗号拆成标签加入。全部处理完（重复的也算处理过）后清空输入框；
+  // 有标签不合法时保留输入的文字（提示已由 addTags 发出），返回 false，保存流程据此停下等用户修改
+  function commitTagInput() {
+    const names = parseTagInput(tagInputEl.value);
+    if (names.length && !addTags(names)) return false;
+    tagInputEl.value = '';
+    return true;
+  }
+
+  // 点最近记录：把金额 / 分类 / 账户 / 备注 / 标签填入当前表单，日期重置为今天（保存后生成今天的新记录）
   function applyRecord(record) {
     setKind(record.kind);
     keypad.clear();
@@ -852,6 +962,10 @@ export function mount(container, ctx) {
       setAccount(record.account || '');
     }
     noteEl.value = record.note || '';
+    // 最近记录的标签一并带回（拷贝一份，避免改到 store 里的记录）
+    state.tags = Array.isArray(record.tags) ? [...record.tags] : [];
+    tagInputEl.value = '';
+    renderTags();
     dateEl.value = todayISO();
     renderDateLabel();
     popAmount();
@@ -868,6 +982,8 @@ export function mount(container, ctx) {
       ctx.toast('转出账户与转入账户不能相同');
       return;
     }
+    // 输入框里还没确认的标签先加入；不合法时 addTags 已经提示过，这次保存取消
+    if (!commitTagInput()) return;
     try {
       ctx.store.addRecord({
         kind: state.kind,
@@ -878,6 +994,7 @@ export function mount(container, ctx) {
         note: noteEl.value.trim(),
         account: transfer ? state.from : state.account,
         toAccount: transfer ? state.to : '',
+        tags: [...state.tags],
       });
     } catch (error) {
       ctx.toast(error && error.message ? error.message : '保存失败，请重试');
@@ -886,9 +1003,10 @@ export function mount(container, ctx) {
     ctx.toast('已记一笔');
     keypad.clear();
     renderAmount();
-    // “保存”复位备注与账户；“再记一笔”保留分类 / 账户 / 备注
+    // “保存”复位备注 / 标签 / 账户；“再记一笔”保留分类 / 账户 / 备注 / 标签
     if (mode !== 'again') {
       noteEl.value = '';
+      state.tags = [];
       // “保存”复位账户：转账回到默认的 现金 → 微信；“再记一笔”保留转账方向
       if (transfer) {
         state.from = '';
@@ -904,6 +1022,7 @@ export function mount(container, ctx) {
     renderBlocks();
     renderAccounts();
     renderToday();
+    renderTags();
   }
 
   dateEl.addEventListener('input', () => {
@@ -939,6 +1058,7 @@ export function mount(container, ctx) {
         categoryGrid,
         transferRow,
         h('div', { class: 'add-fields' }, notePill, datePill),
+        tagBlock,
         accountRow,
         dock,
       ),
@@ -953,6 +1073,7 @@ export function mount(container, ctx) {
   renderAccounts();
   renderToday();
   renderDateLabel();
+  renderTags();
 
   return {
     unmount() {

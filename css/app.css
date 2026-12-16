@@ -6928,3 +6928,136 @@ button:active:not(:disabled),
 .book-row-delete {
   color: var(--danger);
 }
+
+/* ---------- 标签（T-225）：记一笔页的“标签”区、编辑框的标签字段、明细行上的小标签 ---------- */
+/* 记一笔页：标签区标题下方是“输入胶囊 + 添加按钮”一行（胶囊与备注 / 日期同款），再往下是已添加的 chip 和历史标签建议 */
+.tag-block .tag-field {
+  margin-top: 4px;
+}
+
+/* 胶囊左侧的 # 号（标签没有专用图标，用文字代替；聚焦时与图标一样变成主色） */
+.add-pill-mark {
+  flex: none;
+  width: 18px;
+  color: var(--text-3);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+}
+
+.add-pill:focus-within .add-pill-mark {
+  color: var(--primary);
+}
+
+/* 输入框 + “添加”按钮一行：记一笔页是 label 胶囊包着输入框，编辑框里是普通输入框，布局相同 */
+.tag-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tag-field input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* “添加”按钮高 46px：页面进入动画期间有轻微缩放，44px 会瞬间低于 44 被判负，所以新控件一律不小于 46 */
+.tag-add {
+  flex: none;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag-add:active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* 已添加的标签 / 建议：可换行的 chip 行。它们是 flex 容器，hidden 时要单独补规则才不占位 */
+.tag-chips,
+.tag-suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tag-chips[hidden],
+.tag-suggest-row[hidden] {
+  display: none;
+}
+
+.tag-suggest-row {
+  margin-top: 8px;
+}
+
+/* 已添加的标签：整颗是按钮（点一下移除），浅主色底；右侧的 × 只是装饰，不另外嵌按钮 */
+.tag-chip {
+  gap: 2px;
+  padding: 0 6px 0 12px;
+  border-color: transparent;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.tag-chip .tag-name {
+  display: block;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-chip .tag-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* 建议：虚线描边的轻 chip，前面的 + 号用 CSS 画 */
+.tag-suggest {
+  padding: 0 12px 0 9px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-2);
+}
+
+.tag-suggest::before {
+  content: '+';
+  margin-right: 3px;
+  font-weight: 600;
+}
+
+/* 明细行：副标题下方的一行小标签。纯文字（行内仍然只有一个 svg，契约 tests/t214.mjs） */
+.record-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 3px;
+}
+
+.record-tag {
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
