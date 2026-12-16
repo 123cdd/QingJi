@@ -6351,3 +6351,146 @@ button:active:not(:disabled),
   font-size: 12px;
   letter-spacing: 0.02em;
 }
+
+/* ---------- 周期记账：弹层（与账户管理同一个外壳）+ 规则行 + 新增规则对话框 ---------- */
+.rules-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rules-sheet {
+  overflow: hidden;
+}
+
+/* 滑出 120ms，与 js/views/settings.js 的 SHEET_OUT_MS 一致 */
+.rules-sheet.is-closing {
+  animation: sheet-out 0.12s ease-in both;
+}
+
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 10px;
+}
+
+/* 规则行：类型色块 | 周期 · 名称 / 金额 · 账户 | 删除（≥ 46px 的图标按钮） */
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  animation: list-row-in 0.35s var(--ease) both;
+  animation-delay: calc(var(--n, 0) * 40ms);
+}
+
+.rule-row-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--row-color, var(--primary));
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 14%, transparent);
+}
+
+[data-theme="dark"] .rule-row-icon {
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 24%, transparent);
+}
+
+.rule-row-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.rule-row-main {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rule-row-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rule-row-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.rule-delete {
+  flex: none;
+  color: var(--danger);
+}
+
+.rule-empty {
+  margin: 0;
+  padding: 28px 12px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* 新增规则对话框：纵向表单；分类 / 账户、重复 / 几号 各占一行两列 */
+.rule-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rule-dialog .field {
+  margin-bottom: 0;
+}
+
+/* .field 是 flex 容器，会盖掉 [hidden] 的默认 display: none —— 转账时隐藏分类、非转账时隐藏转入账户、每日时隐藏几号 */
+.rule-dialog [hidden] {
+  display: none;
+}
+
+.rule-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rule-grid .field {
+  grid-column: auto;
+}
+
+/* 每日：没有“几号”，重复下拉占满整行 */
+.rule-grid.is-single > .field:not([hidden]) {
+  grid-column: 1 / -1;
+}
+
+.rule-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rule-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.rule-error:empty {
+  display: none;
+}
+
+.rule-dialog .dialog-actions {
+  margin-top: 0;
+}

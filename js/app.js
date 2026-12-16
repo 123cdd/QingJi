@@ -1,5 +1,6 @@
 // js/app.js — 应用入口
-// 职责：创建全局唯一的 store；hash 路由（#/add #/list #/stats #/settings）；把 ctx 注入每个视图；按设置应用主题。
+// 职责：创建全局唯一的 store；hash 路由（#/add #/list #/stats #/settings）；把 ctx 注入每个视图；按设置应用主题；
+//      启动时与回到前台时补记到期的周期规则（store.applyDueRules，幂等）。
 //
 // 视图契约：每个视图模块导出 mount(container, ctx)，可返回 { unmount() }；切换路由前先调用上一个视图的 unmount()。
 // ctx 字段：{ store, ui, navigate(hash), refresh(), toast(msg), confirm(opts), categories(), settings() }
@@ -236,6 +237,30 @@ function boot() {
     categories: () => store.getCategories(),
     settings: () => store.getSettings(),
   };
+
+  // 周期记账：把到期的规则补记成普通记录（幂等：同一天多次调用只在第一次生成，见 store.applyDueRules）。
+  // 补记失败（理论上只在存储环境异常时发生）不应阻止应用启动，记入控制台即可
+  function applyDueRules() {
+    try {
+      const created = store.applyDueRules();
+      if (created > 0) ui.toast(`周期记账：已补记 ${created} 笔`);
+      return created;
+    } catch (error) {
+      console.error(error);
+      return 0;
+    }
+  }
+
+  // 启动：store 建好之后、渲染视图之前先补记一次
+  applyDueRules();
+  // 回到前台（切换标签页 / 从其他应用返回 / PWA 从后台恢复）时再补记一次：跨天后不用重新打开应用也能把到期的账补上。
+  // visibilitychange 在页面重新可见时触发；pageshow 兜底它不触发的情形（如从往返缓存恢复）。页面不可见时不处理
+  function applyDueRulesWhenVisible() {
+    if (typeof doc.visibilityState === 'string' && doc.visibilityState !== 'visible') return;
+    applyDueRules();
+  }
+  doc.addEventListener('visibilitychange', applyDueRulesWhenVisible);
+  window.addEventListener('pageshow', applyDueRulesWhenVisible);
 
   applyTheme();
   store.subscribe(applyTheme);

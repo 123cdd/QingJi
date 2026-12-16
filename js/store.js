@@ -1,12 +1,14 @@
 // js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
-// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates }，每次变更整体写回。
+// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules }，每次变更整体写回。
 // 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
 // 模板（templates）：把一类常记的账（类型 / 金额 / 分类 / 账户 / 备注）存起来，之后在“记一笔”页一键套用；id 形如 t-1。
 // 只有支出 / 收入能存模板（转账没有分类）；模板引用的分类 / 账户之后被删掉也没关系，套用时按“已不存在”处理。
+// 周期规则（rules）：按 每天 / 每周几 / 每月几号 重复的一笔账；id 形如 r-1。applyDueRules(now) 把到期的日期补记成普通记录
+// （记录带 ruleId 指向规则；RECORD_FIELDS 不含 ruleId，updateRecord 改不到它），并把规则的 lastApplied 推到“今天”，所以同一天多次调用不会重复。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
-import { ACCOUNTS, createRecord, validateRecord } from './domain.js';
+import { ACCOUNTS, createRecord, isValidDate, validateRecord } from './domain.js';
 
 export const STORAGE_KEY = 'qingji.v1';
 
@@ -14,6 +16,10 @@ const DATA_VERSION = 1;
 const THEMES = ['auto', 'light', 'dark'];
 const KINDS = ['expense', 'income'];
 const TEMPLATE_NAME_MAX_LENGTH = 12; // 模板名称最多 12 个字（按字符数计）
+const RULE_KINDS = ['expense', 'income', 'transfer'];
+const FREQS = ['daily', 'weekly', 'monthly'];
+// 规则的 day 上限：每月几号 1～28（避开 29～31 这些不是每个月都有的日期）；周几 0～6（周日 = 0）
+const RULE_DAY_MAX = { monthly: 28, weekly: 6 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
 // 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
@@ -54,6 +60,67 @@ function isCurrencySymbol(value) {
   return typeof value === 'string' && [...value].length === 1 && value.trim() !== '';
 }
 
+// ---------- 日期小工具（周期规则用）----------
+// 全部按 'YYYY-MM-DD' 字符串运算：日期比较即字符串比较，加减天数走 UTC，不受设备时区 / 夏令时影响。
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+// 某一时刻在设备本地时区的日历日期（“今天”与 js/ui.js 的 todayISO 口径一致）
+function localDateISO(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+// 'YYYY-MM-DD' 加 n 天（n 可为负）
+function shiftDate(iso, days) {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+}
+
+// 'YYYY-MM-DD' 是星期几（周日 = 0）
+function weekdayOf(iso) {
+  return new Date(`${iso}T12:00:00Z`).getUTCDay();
+}
+
+// 规则的 day 是否合法：daily 不用 day（视为合法）；monthly 为 1～28 的整数，weekly 为 0～6 的整数
+function isValidRuleDay(freq, day) {
+  if (freq === 'daily') return true;
+  if (!Object.hasOwn(RULE_DAY_MAX, freq)) return false;
+  return Number.isInteger(day) && day >= (freq === 'monthly' ? 1 : 0) && day <= RULE_DAY_MAX[freq];
+}
+
+// 规则所在周期的起点：每月 → 创建当月的 1 日；每周 → 创建当周的周一；每日 → 创建当天。
+// 规则第一次补记从这个日期开始（见 applyDueRules）：新加的“每月 1 日 · 房租”会补记本月 1 日那一笔，但不会一路补到规则出现之前。
+function periodStart(freq, iso) {
+  if (freq === 'monthly') return `${iso.slice(0, 7)}-01`;
+  if (freq === 'weekly') return shiftDate(iso, -((weekdayOf(iso) + 6) % 7));
+  return iso;
+}
+
+// 规则在 [start, end]（闭区间，'YYYY-MM-DD'）内到期的全部日期，按日期升序
+function dueDates(freq, day, start, end) {
+  const out = [];
+  if (start > end) return out;
+  if (freq === 'daily') {
+    for (let d = start; d <= end; d = shiftDate(d, 1)) out.push(d);
+  } else if (freq === 'weekly') {
+    // 从 start 起（含当天）第一个星期 day 开始，每 7 天一次
+    for (let d = shiftDate(start, (day - weekdayOf(start) + 7) % 7); d <= end; d = shiftDate(d, 7)) out.push(d);
+  } else {
+    let year = Number(start.slice(0, 4));
+    let month = Number(start.slice(5, 7));
+    for (let d = `${start.slice(0, 7)}-${pad2(day)}`; d <= end; d = `${year}-${pad2(month)}-${pad2(day)}`) {
+      if (d >= start) out.push(d);
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+    }
+  }
+  return out;
+}
+
 // 从 raw 中挑出合法的设置项叠加到 base 上
 function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
   const out = { ...base };
@@ -74,6 +141,7 @@ function normalizeBudgets(raw) {
 
 // 统一记录的字段形状（不校验业务合法性，那由 validateRecord 负责）；
 // 转账没有分类（categoryId 置空），非转账记录没有转入账户（toAccount 置空），与 createRecord 一致
+// ruleId：由周期规则补记的记录指向它的规则（普通记录没有这个字段）；updateRecord 的 patch 改不到它
 function normalizeRecord(raw, now) {
   const transfer = raw.kind === 'transfer';
   return {
@@ -87,6 +155,7 @@ function normalizeRecord(raw, now) {
     toAccount: transfer && typeof raw.toAccount === 'string' ? raw.toAccount : '',
     createdAt: toIso(raw.createdAt, now),
     updatedAt: toIso(raw.updatedAt, now),
+    ...(typeof raw.ruleId === 'string' && raw.ruleId ? { ruleId: raw.ruleId } : {}),
   };
 }
 
@@ -173,8 +242,69 @@ function normalizeTemplates(raw, now) {
   return templates;
 }
 
+// 统一周期规则的字段形状（只保证每个字段类型正确，业务合法性由 validateRule 负责）。
+// until / lastApplied 只接受真实存在的日历日期，否则按''（不限 / 从未补记）；day 不合法时取该频率的默认值
+function normalizeRule(raw, now) {
+  const transfer = raw.kind === 'transfer';
+  const kind = RULE_KINDS.includes(raw.kind) ? raw.kind : 'expense';
+  const freq = FREQS.includes(raw.freq) ? raw.freq : 'daily';
+  // day 一律落成整数：daily 忽略 day（统一记 0）；monthly / weekly 不合法时取该频率的默认值
+  const day = freq === 'daily' ? (Number.isInteger(raw.day) ? raw.day : 0) : isValidRuleDay(freq, raw.day) ? raw.day : freq === 'monthly' ? 1 : 0;
+  return {
+    id: raw.id,
+    kind,
+    amountCents: Number.isInteger(raw.amountCents) && raw.amountCents >= 0 ? raw.amountCents : 0,
+    categoryId: transfer || typeof raw.categoryId !== 'string' ? '' : raw.categoryId,
+    note: typeof raw.note === 'string' ? raw.note : '',
+    account: typeof raw.account === 'string' ? raw.account : '',
+    toAccount: transfer && typeof raw.toAccount === 'string' ? raw.toAccount : '',
+    freq,
+    day,
+    until: isValidDate(raw.until) ? raw.until : '',
+    lastApplied: isValidDate(raw.lastApplied) ? raw.lastApplied : '',
+    createdAt: toIso(raw.createdAt, now),
+    updatedAt: toIso(raw.updatedAt, now),
+  };
+}
+
+// 校验周期规则的业务合法性；返回 null 表示合法，否则返回中文错误文案（可直接展示给用户）。
+// 类型 / 频率 / day / 截止日期由本函数检查；金额、分类、账户、备注与普通记录完全一致 —— 拼成一条记录交给 validateRecord
+// （转账不需要分类；分类须存在且类型匹配；账户须是合法账户，转账的转出 / 转入账户不能相同）
+function validateRule(input, categories) {
+  if (!isObject(input)) return '规则数据不合法';
+  if (!RULE_KINDS.includes(input.kind)) return '规则类型不合法，只能是支出、收入或转账';
+  if (!FREQS.includes(input.freq)) return '重复频率不合法，只能是每日、每周或每月';
+  if (!isValidRuleDay(input.freq, input.day)) {
+    return input.freq === 'monthly' ? '每月几号应是 1 到 28 的整数' : '星期几应是 0 到 6 的整数（周日为 0）';
+  }
+  if (input.until != null && input.until !== '' && !isValidDate(input.until)) return '截止日期格式不正确，应为 YYYY-MM-DD';
+  const transfer = input.kind === 'transfer';
+  return validateRecord({
+    kind: input.kind,
+    amountCents: input.amountCents,
+    categoryId: transfer ? '' : input.categoryId,
+    date: '2000-01-01', // 规则本身没有日期；这里只是让 validateRecord 的日期检查通过
+    note: input.note ?? '',
+    account: input.account ?? '',
+    toAccount: transfer ? input.toAccount ?? '' : '',
+  }, categories);
+}
+
+// 从本地存储恢复规则表：字段缺失 / 不是数组时为空表（旧版本的数据没有这个字段）；id 重复时先出现的优先
+function normalizeRules(raw, now) {
+  if (!Array.isArray(raw)) return [];
+  const rules = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!isObject(item) || typeof item.id !== 'string' || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    rules.push(normalizeRule(item, now));
+  }
+  return rules;
+}
+
 function defaultState() {
-  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS }, templates: [] };
+  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS }, templates: [], rules: [] };
 }
 
 // ---------- 存储后端 ----------
@@ -237,6 +367,7 @@ function loadState(backend) {
     budgets: normalizeBudgets(parsed.budgets),
     settings: normalizeSettings(parsed.settings),
     templates: normalizeTemplates(parsed.templates, now),
+    rules: normalizeRules(parsed.rules, now),
   };
 }
 
@@ -255,7 +386,8 @@ function csvCell(value) {
  *   getCategories: Function, getCategory: Function, addCategory: Function, updateCategory: Function,
  *   setCategoryHidden: Function, deleteCategory: Function, getAccounts: Function, setAccountInitial: Function,
   *   getBudget: Function, setBudget: Function,
-  *   listTemplates: Function, addTemplate: Function, deleteTemplate: Function,
+ *   listTemplates: Function, addTemplate: Function, deleteTemplate: Function,
+ *   listRules: Function, addRule: Function, deleteRule: Function, applyDueRules: Function,
  *   getSettings: Function, updateSettings: Function, exportJSON: Function, importJSON: Function,
  *   exportCSV: Function, clearAll: Function, subscribe: Function
  * }}
@@ -269,11 +401,12 @@ export function createStore(storage) {
   const findCategoryIndex = (id) => state.categories.findIndex((category) => category.id === id);
   const findAccountIndex = (id) => state.accounts.findIndex((account) => account.id === id);
   const findTemplateIndex = (id) => state.templates.findIndex((template) => template.id === id);
+  const findRuleIndex = (id) => state.rules.findIndex((rule) => rule.id === id);
   const categoryIsUsed = (id) => state.records.some((record) => record.categoryId === id);
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates, rules: state.rules };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -324,7 +457,8 @@ export function createStore(storage) {
     return index === -1 ? null : { ...state.records[index] };
   }
 
-  function addRecord(input) {
+  // 由输入构造并校验一条记录（不写入）：不合法时抛中文 Error。addRecord 与 applyDueRules 共用
+  function buildRecord(input) {
     if (!isObject(input)) throw new Error('记录数据不合法');
     const record = createRecord(input);
     // 调用方显式给出 id / 时间戳（如测试造数、数据恢复）时沿用；id 与现有记录冲突视为错误
@@ -335,8 +469,15 @@ export function createStore(storage) {
     }
     record.createdAt = toIso(input.createdAt, record.createdAt);
     record.updatedAt = toIso(input.updatedAt, record.updatedAt);
+    // 由周期规则补记的记录：记下规则的 id（普通记录不带这个字段）
+    if (typeof input.ruleId === 'string' && input.ruleId) record.ruleId = input.ruleId;
     const error = validateRecord(record, state.categories);
     if (error) throw new Error(error);
+    return record;
+  }
+
+  function addRecord(input) {
+    const record = buildRecord(input);
     state.records.push(record);
     commit('records', 'add');
     return { ...record };
@@ -519,6 +660,96 @@ export function createStore(storage) {
     return true;
   }
 
+  // ---------- 周期规则 ----------
+
+  // 规则列表（浅拷贝）：按创建时间升序，创建时间相同的按存储顺序（先存的排前面）
+  function listRules() {
+    return state.rules
+      .map((rule, index) => ({ rule, index }))
+      .sort((a, b) => ascend(a.rule.createdAt, b.rule.createdAt) || a.index - b.index)
+      .map(({ rule }) => ({ ...rule }));
+  }
+
+  // 新规则的 id：r-1、r-2 …（现有最大序号 + 1，删除后不复用旧序号）
+  function nextRuleId() {
+    let max = 0;
+    for (const rule of state.rules) {
+      const match = /^r-(\d+)$/.exec(rule.id);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    return `r-${max + 1}`;
+  }
+
+  // 新增周期规则：kind 只能是 expense / income / transfer；amountCents 为大于 0 的整数（分）；expense / income 必须带存在且类型匹配的
+  // categoryId（transfer 可空）；account 必须是合法账户（transfer 还需要与之不同的 toAccount）；freq 为 daily / weekly / monthly；
+  // day：monthly 为 1～28、weekly 为 0～6、daily 忽略；until 为 'YYYY-MM-DD' 或 ''。不合法时抛中文 Error。
+  // 调用方显式给出 id / 时间戳 / lastApplied（测试造数、数据恢复）时沿用；id 与现有规则冲突视为错误
+  function addRule(input) {
+    if (!isObject(input)) throw new Error('规则数据不合法');
+    const error = validateRule(input, state.categories);
+    if (error) throw new Error(error);
+    const now = new Date().toISOString();
+    const rule = normalizeRule({ ...input, day: input.freq === 'daily' ? 0 : input.day, until: input.until ?? '' }, now);
+    if (input.id != null) {
+      if (typeof input.id !== 'string' || !input.id) throw new Error('规则 id 不合法');
+      if (findRuleIndex(input.id) !== -1) throw new Error(`已存在 id 为「${input.id}」的规则`);
+    } else {
+      rule.id = nextRuleId();
+    }
+    state.rules.push(rule);
+    commit('rules', 'add');
+    return { ...rule };
+  }
+
+  // 删除周期规则；id 不存在时返回 false（不抛错）。已经由它生成的记录是独立的普通记录（只带着 ruleId），不受影响
+  function deleteRule(id) {
+    const index = findRuleIndex(id);
+    if (index === -1) return false;
+    state.rules.splice(index, 1);
+    commit('rules', 'delete');
+    return true;
+  }
+
+  // 把所有规则的到期日期补记成普通记录，返回本次新建的记录条数。
+  // 幂等：每条规则只处理“还没补记过”的日期段 —— 起点 max(lastApplied + 1 天, 规则创建时所在周期的起点)，
+  // 终点 min(今天, until)；处理完把 lastApplied 记为今天。于是同一天无论调用多少次都只有第一次会生成记录，
+  // 隔了几天再打开时会补齐中间漏掉的日期，until 之后不再生成。
+  // “首次从创建时所在周期的起点开始”的含义：新加的“每月 1 日 · 房租”会补记本月 1 日那一笔，但不会一路补到规则出现之前。
+  // now 可注入（默认当前时间）：“今天”取它在设备本地时区的日历日期，新建记录的 createdAt / updatedAt 取它的时间戳。
+  // 规则引用的分类 / 账户已不存在时这条规则无法生成记录：跳过它（不抛错、lastApplied 不变），其余规则照常处理
+  function applyDueRules(now = new Date()) {
+    const at = now instanceof Date ? now : new Date(now);
+    if (Number.isNaN(at.getTime())) throw new Error('时间不合法');
+    const today = localDateISO(at);
+    const stamp = at.toISOString();
+    let created = 0;
+    let touched = false;
+    for (const rule of state.rules) {
+      const first = periodStart(rule.freq, localDateISO(new Date(rule.createdAt)));
+      const from = rule.lastApplied && shiftDate(rule.lastApplied, 1) > first ? shiftDate(rule.lastApplied, 1) : first;
+      const to = rule.until && rule.until < today ? rule.until : today;
+      const dates = from <= to ? dueDates(rule.freq, rule.day, from, to) : [];
+      if (dates.length) {
+        const fields = { kind: rule.kind, amountCents: rule.amountCents, categoryId: rule.categoryId, note: rule.note, account: rule.account, toAccount: rule.toAccount, ruleId: rule.id, createdAt: stamp, updatedAt: stamp };
+        try {
+          for (const date of dates) {
+            state.records.push(buildRecord({ ...fields, date }));
+            created += 1;
+          }
+        } catch {
+          continue;
+        }
+      }
+      if (rule.lastApplied !== today) {
+        rule.lastApplied = today;
+        touched = true;
+      }
+    }
+    if (created) commit('all', 'apply');
+    else if (touched) commit('rules', 'apply');
+    return created;
+  }
+
   function getSettings() {
     return { ...state.settings };
   }
@@ -547,9 +778,10 @@ export function createStore(storage) {
         budgets: { ...state.budgets },
         settings: getSettings(),
         templates: listTemplates(),
+        rules: listRules(),
       };
-    return JSON.stringify(data);
-  }
+      return JSON.stringify(data);
+    }
 
   function exportCSV() {
     const names = categoryNames();
@@ -621,6 +853,22 @@ export function createStore(storage) {
     });
   }
 
+  // 校验并整理导入文件里的规则（categories 为规则可以引用的全部分类）；文件里没有 rules 字段（旧版备份）时返回 null，
+  // 由调用方决定沿用还是清空；任何问题都抛中文 Error
+  function parseFileRules(raw, categories, now) {
+    if (raw == null) return null;
+    if (!Array.isArray(raw)) throw new Error('导入失败：文件里的规则数据不合法');
+    const seen = new Set();
+    return raw.map((item) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的规则数据不合法');
+      if (seen.has(item.id)) throw new Error(`导入失败：规则 id「${item.id}」重复`);
+      const error = validateRule(item, categories);
+      if (error) throw new Error(`导入失败：周期规则不合法（${error}）`);
+      seen.add(item.id);
+      return normalizeRule({ ...item, day: item.freq === 'daily' ? 0 : item.day }, now);
+    });
+  }
+
   // 先完整校验文件，再一次性套用：文件有任何问题都会抛错且不改动现有数据
   function importJSON(text, mode = 'merge') {
     if (mode !== 'merge' && mode !== 'replace') throw new Error('导入模式不合法，只能是 merge 或 replace');
@@ -646,6 +894,7 @@ export function createStore(storage) {
     const fileRecords = parseFileRecords(data.records, [...lookup.values()], now);
     const fileBudgets = normalizeBudgets(data.budgets);
     const fileTemplates = parseFileTemplates(data.templates, now);
+    const fileRules = parseFileRules(data.rules, [...lookup.values()], now);
 
     let added = 0;
     let updated = 0;
@@ -661,6 +910,7 @@ export function createStore(storage) {
       state.settings = normalizeSettings(data.settings);
       // 替换：以文件为准；旧版备份没有 templates 字段时模板为空
       state.templates = fileTemplates ?? [];
+      state.rules = fileRules ?? [];
     } else {
       for (const record of fileRecords) {
         const index = findRecordIndex(record.id);
@@ -690,6 +940,21 @@ export function createStore(storage) {
         if (index === -1) state.templates.push(template);
         else state.templates[index] = template;
       }
+      // 合并：文件里的规则按 id 覆盖，没有的追加；旧版备份没有 rules 字段时不动现有规则。
+      // 覆盖时取两边较晚的 lastApplied（以及较早的 createdAt）：避免把“已经补记过的日期段”重新变成待补记而重复生成
+      for (const rule of fileRules ?? []) {
+        const index = findRuleIndex(rule.id);
+        if (index === -1) {
+          state.rules.push(rule);
+          continue;
+        }
+        const local = state.rules[index];
+        state.rules[index] = {
+          ...rule,
+          createdAt: rule.createdAt < local.createdAt ? rule.createdAt : local.createdAt,
+          lastApplied: rule.lastApplied > local.lastApplied ? rule.lastApplied : local.lastApplied,
+        };
+      }
     }
     commit('all', 'import');
     return { added, updated };
@@ -705,10 +970,11 @@ export function createStore(storage) {
     state.budgets = fresh.budgets;
     state.settings = fresh.settings;
     state.templates = fresh.templates;
+    state.rules = fresh.rules;
     commit('all', 'clear');
   }
 
-  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|budgets|settings|all）
+  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|rules|budgets|settings|all）
   function subscribe(listener) {
     if (typeof listener !== 'function') throw new Error('订阅者必须是函数');
     listeners.add(listener);
@@ -736,6 +1002,10 @@ export function createStore(storage) {
     listTemplates,
     addTemplate,
     deleteTemplate,
+    listRules,
+    addRule,
+    deleteRule,
+    applyDueRules,
     getSettings,
     updateSettings,
     exportJSON,

@@ -1,9 +1,11 @@
 // js/views/settings.js — 设置页 2.0：品牌头卡（今日 / 本月概览、净资产）、分组卡片（账本 / 偏好 / 数据 / 关于）、
 //      本月预算（摘要行 + 编辑面板：输入 / 保存 / 已花 / 剩余 / 进度条 / 日均可用）、账户管理（底部弹层：各账户余额，
 //      点行弹出“初始余额”对话框）、分类管理（内联编辑器 + SVG 图标选择器 + 列表：按类型筛选 / 隐藏 / 删除）、
-//      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）
+//      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）、
+//      周期记账（底部弹层：规则列表 + 新增规则对话框；规则由 store.applyDueRules 在启动 / 回到前台时补记成普通记录）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }。
-// 测试契约：tests/t208.mjs（预算 / 分类 / 主题 / 货币 / 导入导出 / 清空）与 tests/t216.mjs（头卡 / 分组行 / 账户弹层 / 图标选择器 / 关于）。
+// 测试契约：tests/t208.mjs（预算 / 分类 / 主题 / 货币 / 导入导出 / 清空）、tests/t216.mjs（头卡 / 分组行 / 账户弹层 / 图标选择器 / 关于）、
+//      tests/t222.mjs（周期记账：rules-open 行 / rules-sheet 弹层 / rule-add / rule-dialog 表单 / rule-row / rule-delete）。
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
 //   - cat-name / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用。
 //   - 分类图标只能点选：没有手填图标名的输入框，选中的图标名只保存在编辑器内部变量里（pickedIcon）。
@@ -12,6 +14,8 @@
 //   - 分类编辑器展开时压入一条历史记录（ui.openHistoryLayer）：安卓返回键只收起编辑器、不离开设置页，
 //     与收起按钮走同一个 collapseEditor()。
 //   - 账户弹层 [data-testid="accounts-sheet"] 关闭后约 120ms 内移出 DOM；每个 account-row 内恰好一个 <svg>。
+//   - 周期记账弹层 [data-testid="rules-sheet"] 与账户弹层同一个外壳（presentSheet）；空态文案「还没有周期规则」；
+//     表单 [data-testid="rule-dialog"] 由 openModal 打开（closeOnBackdrop: false），校验失败在表单内显示中文错误（rule-error）。
 import { h, clear, mountView, openModal, openHistoryLayer, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
@@ -46,6 +50,12 @@ const defaultPickHint = (name) => `默认选中「${ICON_LABELS[name] || name}�
 const pickedHint = (name) => `已选「${ICON_LABELS[name] || name}」`;
 // 账户弹层滑出动画时长（css/app.css 的 .accounts-sheet.is-closing），到点后无论如何都完成关闭
 const SHEET_OUT_MS = 120;
+// 周期规则：类型分段（与记录类型一致）、重复频率的选项文案、周几（周日 = 0）
+const RULE_KINDS = [['expense', '支出'], ['income', '收入'], ['transfer', '转账']];
+const FREQ_OPTIONS = [['daily', '每日'], ['weekly', '每周'], ['monthly', '每月']];
+const WEEKDAY_TEXT = ['日', '一', '二', '三', '四', '五', '六'];
+// 规则行左侧色块的配色：按类型（与分类色一致：支出暖色、收入冷色、转账靛蓝）
+const RULE_KIND_COLORS = { expense: '#e8590c', income: '#1971c2', transfer: '#6366f1' };
 
 function tint(color) {
   return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}24`;
@@ -132,9 +142,11 @@ export function mount(container, ctx) {
   const page = { catFilter: 'all', expanded: false };
   // 展开中的分类编辑器占用的历史记录（openHistoryLayer）；null 表示编辑器没有占用记录
   let editorLayer = null;
-  // 打开中的账户弹层（{ el, backdrop, close }），同一时刻最多一个
-  let sheet = null;
-  let sheetTimer = 0;
+  // 打开中的底部弹层（presentSheet 的返回值 { el, backdrop, close, dismiss }）：账户管理 / 周期记账各自同一时刻最多一个；
+  // rulesListEl 是周期记账弹层里的列表容器（弹层关闭后置回 null，此时 renderRules 只更新入口行的“N 条”）
+  let accountsSheet = null;
+  let rulesSheet = null;
+  let rulesListEl = null;
   // 对话框 / 弹层内标题的 id 序号：每次打开递增，避免页面上出现重复 id
   let dialogSeq = 0;
 
@@ -213,6 +225,55 @@ export function mount(container, ctx) {
     );
     vars(el, { '--i': String(index) });
     return el;
+  }
+
+  // 底部弹层的外壳（账户管理 / 周期记账共用）：复用 openModal —— 遮罩、历史条目（返回键只关弹层）、关闭后移除 DOM、
+  // 路由切换时的历史清理都由它负责；面板是底部滑入的 .sheet（与明细页筛选弹层同款：滑入 + 遮罩模糊）。
+  // 这里补上“点遮罩 / Escape 关闭”，并统一走带 120ms 滑出动画的 dismiss()；onClose 在弹层移出 DOM 后调用（任何关闭方式都会调用）
+  function presentSheet(body, { className, testid, titleId, onClose }) {
+    let timer = 0;
+    let closing = false;
+    let finished = false;
+    const modal = openModal(body, {
+      attrs: { class: className, 'data-testid': testid, 'aria-labelledby': titleId },
+      closeOnBackdrop: false,
+      onClose: () => {
+        window.clearTimeout(timer);
+        onClose();
+      },
+    });
+    // 关闭弹层：先播放 120ms 的滑出动画（.is-closing），动画结束或到点后走 modal.close()（history.back() → popstate → 移除 DOM）
+    function dismiss() {
+      if (closing) return;
+      closing = true;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timer);
+        modal.close();
+      };
+      if (reducedMotion()) {
+        finish();
+        return;
+      }
+      modal.el.classList.add('is-closing');
+      modal.backdrop.classList.add('is-closing');
+      modal.el.addEventListener('animationend', (event) => {
+        if (event.target === modal.el && event.animationName === 'sheet-out') finish();
+      });
+      timer = window.setTimeout(finish, SHEET_OUT_MS);
+    }
+    modal.backdrop.classList.add('sheet-backdrop');
+    modal.backdrop.addEventListener('click', (event) => {
+      if (event.target === modal.backdrop) dismiss();
+    });
+    body.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dismiss();
+      }
+    });
+    return { ...modal, dismiss };
   }
 
   // ---------- 本月预算 ----------
@@ -336,14 +397,11 @@ export function mount(container, ctx) {
   const accountsRow = row({ iconName: 'wallet', tone: 'sky', title: '账户管理', subEl: accountsSubEl, testid: 'accounts-open', onClick: () => openAccountsSheet() });
 
   function openAccountsSheet() {
-    if (sheet) return;
+    if (accountsSheet) return;
     const currency = ctx.settings().currency || '¥';
     const titleId = `qingji-accounts-title-${(dialogSeq += 1)}`;
     const listEl = h('div', { class: 'account-list' });
     const footEl = h('p', { class: 'sheet-foot' });
-    let modal = null;
-    let closing = false;
-    let finished = false;
 
     // 账户行：图标 | 名称 / 初始 · 收入 · 支出 | 余额（行内只有一个 <svg>；负数用 ASCII 减号紧跟数字）
     function accountRowEl(item, highlight, index) {
@@ -393,28 +451,6 @@ export function mount(container, ctx) {
       footEl.textContent = `共 ${balances.length} 个账户 · 净资产 ${signedMoney(net, currency)}`;
     }
 
-    // 关闭弹层：先播放 120ms 的滑出动画，再走 modal.close()（history.back() → popstate → 移除 DOM）
-    function closeSheet() {
-      if (closing) return;
-      closing = true;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        window.clearTimeout(sheetTimer);
-        modal.close();
-      };
-      if (reducedMotion()) {
-        finish();
-        return;
-      }
-      modal.el.classList.add('is-closing');
-      modal.backdrop.classList.add('is-closing');
-      modal.el.addEventListener('animationend', (event) => {
-        if (event.target === modal.el && event.animationName === 'sheet-out') finish();
-      });
-      sheetTimer = window.setTimeout(finish, SHEET_OUT_MS);
-    }
-
     const body = h(
       'div',
       { class: 'accounts-body' },
@@ -429,32 +465,19 @@ export function mount(container, ctx) {
           // 副标题分两行：操作说明 + 余额公式，避免在窄屏上被挤成孤字换行
           h('p', { class: 'sheet-sub' }, h('span', null, '点账户设置初始余额'), h('span', { class: 'sheet-sub-formula' }, '余额 = 初始余额 + 收入 − 支出')),
         ),
-        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'accounts-close', 'aria-label': '关闭账户管理', onclick: () => closeSheet() }, iconEl('close', { size: 22 })),
+        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'accounts-close', 'aria-label': '关闭账户管理', onclick: () => accountsSheet && accountsSheet.dismiss() }, iconEl('close', { size: 22 })),
       ),
       h('div', { class: 'sheet-scroll' }, listEl),
       footEl,
     );
 
-    // 复用 openModal：遮罩、历史条目（返回键只关弹层）、关闭后移除 DOM、路由切换时的历史清理都由它负责；
-    // 面板换成底部滑入的 .sheet（与明细页筛选弹层同款：滑入 + 遮罩模糊），点遮罩的关闭改为带滑出动画的 closeSheet()
-    modal = openModal(body, {
-      attrs: { class: 'sheet accounts-sheet', 'data-testid': 'accounts-sheet', 'aria-labelledby': titleId },
-      closeOnBackdrop: false,
+    accountsSheet = presentSheet(body, {
+      className: 'sheet accounts-sheet',
+      testid: 'accounts-sheet',
+      titleId,
       onClose: () => {
-        sheet = null;
-        window.clearTimeout(sheetTimer);
+        accountsSheet = null;
       },
-    });
-    sheet = modal;
-    modal.backdrop.classList.add('sheet-backdrop');
-    modal.backdrop.addEventListener('click', (event) => {
-      if (event.target === modal.backdrop) closeSheet();
-    });
-    body.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeSheet();
-      }
     });
     renderRows();
   }
@@ -540,6 +563,266 @@ export function mount(container, ctx) {
       inputEl.focus();
       inputEl.select();
     });
+  }
+
+  // ---------- 周期记账 ----------
+
+  const rulesSubEl = h('span', { class: 'settings-row-sub' });
+  const rulesRow = row({ iconName: 'repeat', tone: 'teal', title: '周期记账', subEl: rulesSubEl, testid: 'rules-open', onClick: () => openRulesSheet() });
+
+  // 规则主文字里的“周期”部分：每月 1 日 / 每周一 / 每天
+  function scheduleText(rule) {
+    if (rule.freq === 'monthly') return `每月 ${rule.day} 日`;
+    if (rule.freq === 'weekly') return `每周${WEEKDAY_TEXT[rule.day] || ''}`;
+    return '每天';
+  }
+
+  // 规则行：类型色块 | 周期 · 名称 / 金额 · 账户 | 删除。名称取备注，没有备注时用分类名（转账没有分类，写“转账”）
+  function ruleRowEl(rule, index) {
+    const currency = ctx.settings().currency || '¥';
+    const category = rule.categoryId ? ctx.categories().find((item) => item.id === rule.categoryId) : null;
+    const subject = rule.note || (category ? category.name : '') || (rule.kind === 'transfer' ? '转账' : '未命名');
+    const tile = h('span', { class: 'rule-row-icon', 'aria-hidden': 'true' }, iconEl(category ? categoryIconName(category) : 'repeat', { size: 20 }));
+    vars(tile, { '--row-color': RULE_KIND_COLORS[rule.kind] || TONES.primary });
+    const accountText = rule.kind === 'transfer' ? `${rule.account} → ${rule.toAccount}` : rule.account || '未选账户';
+    const untilText = rule.until ? ` · 至 ${rule.until}` : '';
+    const rowEl = h(
+      'div',
+      { class: 'rule-row', 'data-testid': 'rule-row', 'data-id': rule.id, 'data-kind': rule.kind },
+      tile,
+      h(
+        'div',
+        { class: 'rule-row-main' },
+        h('span', { class: 'rule-row-title' }, `${scheduleText(rule)} · ${subject}`),
+        h('span', { class: 'rule-row-sub' }, `${formatMoney(rule.amountCents, currency)} · ${accountText}${untilText}`),
+      ),
+      h(
+        'button',
+        { class: 'icon-btn rule-delete', type: 'button', 'data-testid': 'rule-delete', 'aria-label': `删除规则「${subject}」`, onclick: () => removeRule(rule) },
+        iconEl('trash', { size: 20 }),
+      ),
+    );
+    vars(rowEl, { '--n': String(index) });
+    return rowEl;
+  }
+
+  // 规则列表 + 入口行副标题“N 条”（弹层没打开时只更新副标题）
+  function renderRules() {
+    const rules = store.listRules();
+    rulesSubEl.textContent = `${rules.length} 条`;
+    if (!rulesListEl) return;
+    clear(rulesListEl);
+    if (!rules.length) {
+      rulesListEl.appendChild(h('p', { class: 'rule-empty', 'data-testid': 'rules-empty' }, '还没有周期规则'));
+      return;
+    }
+    rules.forEach((rule, index) => rulesListEl.appendChild(ruleRowEl(rule, index)));
+  }
+
+  // 周期记账弹层：标题 / 关闭 | 规则列表 | 底部「新增规则」。外壳与账户管理共用 presentSheet（点遮罩 / 返回键 / 关闭按钮都带滑出动画）
+  function openRulesSheet() {
+    if (rulesSheet) return;
+    const titleId = `qingji-rules-title-${(dialogSeq += 1)}`;
+    rulesListEl = h('div', { class: 'rule-list' });
+    const body = h(
+      'div',
+      { class: 'rules-body' },
+      h('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h('div', { class: 'sheet-heading' }, h('h2', { class: 'sheet-title', id: titleId }, '周期记账'), h('p', { class: 'sheet-sub' }, '到期的规则会自动记一笔，已生成的记录可在明细中修改或删除')),
+        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'rules-close', 'aria-label': '关闭周期记账', onclick: () => rulesSheet && rulesSheet.dismiss() }, iconEl('close', { size: 22 })),
+      ),
+      h('div', { class: 'sheet-scroll' }, rulesListEl),
+      h('div', { class: 'sheet-actions' }, h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'rule-add', onclick: () => openRuleDialog() }, iconEl('plus', { size: 18 }), '新增规则')),
+    );
+    rulesSheet = presentSheet(body, {
+      className: 'sheet rules-sheet',
+      testid: 'rules-sheet',
+      titleId,
+      onClose: () => {
+        rulesSheet = null;
+        rulesListEl = null;
+      },
+    });
+    renderRules();
+  }
+
+  // 删除规则：先确认；只删规则，已生成的记录保留
+  async function removeRule(rule) {
+    const ok = await ctx.confirm({ title: '删除这条周期规则？', message: '删除后不再自动记账，已经生成的记录会保留。', confirmText: '删除', danger: true });
+    if (!ok) return;
+    store.deleteRule(rule.id);
+    ctx.toast('已删除规则');
+    renderRules();
+  }
+
+  // 新增规则对话框（openModal，点遮罩不关闭）：类型分段 | 金额 | 分类 / 账户（转账时换成 转出 / 转入账户）| 备注 | 重复 + 几号 / 周几 | 截止日期 | 错误 | 取消 / 保存。
+  // 校验失败在表单内显示中文错误并聚焦到出错的控件；保存成功后立即补记一次（本周 / 本月已过的日子当场生成），再刷新弹层与头卡
+  function openRuleDialog() {
+    if (!rulesSheet) return;
+    const seq = (dialogSeq += 1);
+    const ids = { title: `qingji-rule-title-${seq}`, amount: `qingji-rule-amount-${seq}`, category: `qingji-rule-category-${seq}`, account: `qingji-rule-account-${seq}`, to: `qingji-rule-to-${seq}`, note: `qingji-rule-note-${seq}`, freq: `qingji-rule-freq-${seq}`, day: `qingji-rule-day-${seq}`, until: `qingji-rule-until-${seq}`, error: `qingji-rule-error-${seq}` };
+    const currency = ctx.settings().currency || '¥';
+    let kind = 'expense';
+
+    const kindButtons = RULE_KINDS.map(([value, label]) => h('button', { type: 'button', 'data-testid': `rule-kind-${value}`, 'aria-pressed': String(value === kind), onclick: () => setKind(value) }, label));
+    const kindSeg = h('div', { class: 'segmented rule-kind', role: 'group', 'aria-label': '类型' }, ...kindButtons);
+    const amountInput = h('input', { type: 'text', inputmode: 'decimal', id: ids.amount, 'data-testid': 'rule-amount', placeholder: '0.00', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '金额（元）' });
+    const amountField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.amount }, '金额（元）'), h('div', { class: 'account-amount' }, h('span', { class: 'account-currency', 'aria-hidden': 'true' }, currency), amountInput));
+    const categorySelect = h('select', { id: ids.category, 'data-testid': 'rule-category', 'aria-label': '分类' });
+    const categoryField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.category }, '分类'), categorySelect);
+    const accountSelect = h('select', { id: ids.account, 'data-testid': 'rule-account', 'aria-label': '账户' });
+    const accountLabelEl = h('label', { class: 'field-label', for: ids.account }, '账户');
+    const accountField = h('div', { class: 'field' }, accountLabelEl, accountSelect);
+    const toSelect = h('select', { id: ids.to, 'data-testid': 'rule-to', 'aria-label': '转入账户' });
+    const toField = h('div', { class: 'field', hidden: true }, h('label', { class: 'field-label', for: ids.to }, '转入账户'), toSelect);
+    const noteInput = h('input', { type: 'text', id: ids.note, 'data-testid': 'rule-note', maxlength: 200, placeholder: '选填，如 房租', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '备注' });
+    const freqSelect = h('select', { id: ids.freq, 'data-testid': 'rule-freq', 'aria-label': '重复频率', onchange: () => syncDayField() }, ...FREQ_OPTIONS.map(([value, label]) => h('option', { value }, label)));
+    const freqField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.freq }, '重复'), freqSelect);
+    const dayInput = h('input', { type: 'number', id: ids.day, 'data-testid': 'rule-day', min: 1, max: 28, step: 1, inputmode: 'numeric', enterkeyhint: 'done', 'aria-label': '每月几号' });
+    const dayLabelEl = h('label', { class: 'field-label', for: ids.day }, '每月几号');
+    const dayHintEl = h('span', { class: 'rule-hint' });
+    const dayField = h('div', { class: 'field rule-field-day' }, dayLabelEl, dayInput, dayHintEl);
+    const scheduleGrid = h('div', { class: 'rule-grid' }, freqField, dayField);
+    const untilInput = h('input', { type: 'date', id: ids.until, 'data-testid': 'rule-until', 'aria-label': '截止日期（可空）' });
+    const untilField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.until }, '截止日期（可空）'), untilInput);
+    const errorEl = h('p', { class: 'rule-error', id: ids.error, 'data-testid': 'rule-error', role: 'alert' });
+
+    function showError(message, focusEl) {
+      errorEl.textContent = message;
+      if (focusEl) focusEl.focus();
+    }
+
+    function clearError() {
+      errorEl.textContent = '';
+    }
+
+    // 账户下拉：尽量保留原来的选择（账户名即 id）
+    function fillAccounts(select) {
+      const previous = select.value;
+      const accounts = store.getAccounts();
+      clear(select);
+      for (const account of accounts) select.appendChild(h('option', { value: account.id }, account.name));
+      if (accounts.some((account) => account.id === previous)) select.value = previous;
+    }
+
+    // 分类选项随类型过滤（隐藏的分类不出现在选项里；规则引用了被删除 / 隐藏的分类时仍然有效，由 store 校验）
+    function fillCategories() {
+      const previous = categorySelect.value;
+      const list = ctx.categories().filter((category) => category.kind === kind && !category.hidden);
+      clear(categorySelect);
+      for (const category of list) categorySelect.appendChild(h('option', { value: category.id }, category.name));
+      if (list.some((category) => category.id === previous)) categorySelect.value = previous;
+    }
+
+    function setKind(value) {
+      kind = value;
+      for (const button of kindButtons) button.setAttribute('aria-pressed', String(button.getAttribute('data-testid') === `rule-kind-${value}`));
+      const transfer = value === 'transfer';
+      categoryField.hidden = transfer;
+      toField.hidden = !transfer;
+      accountLabelEl.textContent = transfer ? '转出账户' : '账户';
+      accountSelect.setAttribute('aria-label', transfer ? '转出账户' : '账户');
+      if (transfer) {
+        fillAccounts(toSelect);
+        // 转入账户默认选一个与转出不同的账户
+        if (toSelect.value === accountSelect.value) {
+          const other = [...toSelect.options].find((option) => option.value !== accountSelect.value);
+          if (other) toSelect.value = other.value;
+        }
+      } else {
+        fillCategories();
+      }
+      clearError();
+    }
+
+    // “几号 / 周几”随频率变化：每日隐藏；每月 1～28（每月几号）；每周 0～6（星期几，周日为 0）。超出范围的值夹到范围内
+    function syncDayField() {
+      const monthly = freqSelect.value === 'monthly';
+      dayField.hidden = freqSelect.value === 'daily';
+      // 每日没有“几号”：重复下拉占满整行
+      scheduleGrid.classList.toggle('is-single', dayField.hidden);
+      dayInput.min = monthly ? 1 : 0;
+      dayInput.max = monthly ? 28 : 6;
+      const label = monthly ? '每月几号' : '星期几';
+      dayInput.setAttribute('aria-label', label);
+      dayLabelEl.textContent = label;
+      dayHintEl.textContent = monthly ? '1～28 日' : '0～6，周日为 0';
+      const low = Number(dayInput.min);
+      const high = Number(dayInput.max);
+      const current = Number(dayInput.value);
+      dayInput.value = String(Number.isInteger(current) && current !== 0 ? Math.min(Math.max(current, low), high) : low);
+      clearError();
+    }
+
+    function save() {
+      const amount = parseAmount(amountInput.value.trim());
+      if (amount === null || amount <= 0) {
+        showError('金额必须大于 0，且最多两位小数', amountInput);
+        return;
+      }
+      const freq = freqSelect.value;
+      try {
+        store.addRule({
+          kind,
+          amountCents: amount,
+          categoryId: kind === 'transfer' ? '' : categorySelect.value,
+          note: noteInput.value.trim(),
+          account: accountSelect.value,
+          toAccount: kind === 'transfer' ? toSelect.value : '',
+          freq,
+          day: freq === 'daily' ? 0 : Number(dayInput.value),
+          until: untilInput.value || '',
+        });
+      } catch (error) {
+        showError(messageOf(error, '保存失败，请重试'));
+        return;
+      }
+      // 新规则从本周 / 本月起算：已经过去的日子当场补记（与启动时的 applyDueRules 是同一个幂等函数）
+      let created = 0;
+      try {
+        created = store.applyDueRules();
+      } catch (error) {
+        console.error(error);
+      }
+      modal.close();
+      sync();
+      ctx.toast(created > 0 ? `已添加规则，并补记 ${created} 笔` : '已添加规则');
+    }
+
+    const tile = h('span', { class: 'account-dialog-icon', 'aria-hidden': 'true' }, iconEl('repeat', { size: 22 }));
+    vars(tile, { '--row-color': TONES.teal });
+    const form = h(
+      'form',
+      {
+        class: 'rule-dialog',
+        novalidate: true,
+        onsubmit: (event) => {
+          event.preventDefault();
+          save();
+        },
+      },
+      h('div', { class: 'account-dialog-head' }, tile, h('div', { class: 'account-dialog-text' }, h('h2', { class: 'dialog-title', id: ids.title }, '新增规则'), h('p', { class: 'dialog-message' }, '到期的日子会自动记一笔'))),
+      kindSeg,
+      amountField,
+      h('div', { class: 'rule-grid' }, categoryField, accountField, toField),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.note }, '备注'), noteInput),
+      scheduleGrid,
+      untilField,
+      errorEl,
+      h(
+        'div',
+        { class: 'dialog-actions' },
+        h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'rule-cancel', onclick: () => modal.close() }, '取消'),
+        h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'rule-save' }, '保存'),
+      ),
+    );
+    fillAccounts(accountSelect);
+    setKind('expense');
+    syncDayField();
+    const modal = openModal(form, { attrs: { 'data-testid': 'rule-dialog', 'aria-labelledby': ids.title }, closeOnBackdrop: false });
   }
 
   // ---------- 分类管理 ----------
@@ -1031,6 +1314,7 @@ export function mount(container, ctx) {
     setStat(netWorthEl, signedMoney(netWorth, currency), netWorth < 0 ? 'negative' : 'positive');
     accountsSubEl.textContent = `${balances.length} 个账户 · 净资产 ${signedMoney(netWorth, currency)}`;
     renderBudget(currency, animate);
+    renderRules();
     renderCategories();
     renderAbout();
   }
@@ -1044,7 +1328,7 @@ export function mount(container, ctx) {
       { class: 'page settings-page', 'data-testid': 'settings-view' },
       h('h1', { class: 'visually-hidden' }, '设置'),
       heroEl,
-      group('ledger', '账本', 0, budgetRow, accountsRow, catRow, catBlock),
+      group('ledger', '账本', 0, budgetRow, accountsRow, catRow, catBlock, rulesRow),
       group(
         'prefs',
         '偏好',
@@ -1067,7 +1351,6 @@ export function mount(container, ctx) {
     // 路由切换时 app.js 已先关闭所有模态框；这里是同一路由内重新挂载（ctx.refresh()）时的兜底：
     // 展开着的分类编辑器 / 打开着的弹层还占着历史记录，要一并回退，否则会留下“按返回键没反应”的脏记录
     unmount() {
-      window.clearTimeout(sheetTimer);
       editorLayer = null;
       const staleEntries = closeAllModals();
       if (staleEntries > 0) history.go(-staleEntries);
