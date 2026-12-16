@@ -433,8 +433,8 @@
       "id": "T-216",
       "title": "设置页 2.0：概览头卡、分组列表、账户管理弹层、分类图标选择器、关于信息",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/settings.js",
         "css/app.css",
@@ -447,7 +447,13 @@
         "列表分为 ledger/prefs/data/about 四组，每行带 SVG 图标；预算行 [data-testid=budget-summary] 显示本月预算；关于组显示版本号与存储占用（about-version/about-storage）",
         "[data-testid=accounts-sheet] 账户管理：四个账户行（含图标与余额），点行可设置初始余额；非法输入提示“余额”；现金初始 500 元后余额 497.00 并持久化",
         "新增分类时 [data-testid=icon-picker] 提供 ≥20 个 SVG 图标，选择后写入 cat-icon；保存的新分类在记一笔页显示为 SVG 图标"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T03:21:43.679Z",
+        "exitCode": 0,
+        "log": "runs/T-216-20261216-103353/verify.log",
+        "seconds": 8.4
+      }
     },
     {
       "id": "T-217",

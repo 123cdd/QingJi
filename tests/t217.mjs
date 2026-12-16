@@ -95,7 +95,7 @@ try {
     assert(dl.suggestedFilename().endsWith('.json'), 'json download');
     const [dl2] = await Promise.all([page.waitForEvent('download'), tap(page, 'export-csv')]);
     assert(dl2.suggestedFilename().endsWith('.csv'), 'csv download');
-    for (const id of ['import-file', 'mode-merge', 'mode-replace', 'clear-all']) eq(await page.locator(`[data-testid="${id}"]`).count(), 1, id);
+    for (const id of ['import-file', 'import-mode-merge', 'import-mode-replace', 'clear-all']) eq(await page.locator(`[data-testid="${id}"]`).count(), 1, id);
     await page.waitForTimeout(200);
     eq(errors.length, 0, `console errors: ${errors.join(' | ')}`);
   });
