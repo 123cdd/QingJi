@@ -34,19 +34,20 @@ try {
     const list = await storeList(page);
     const t = list.find((r) => r.kind === 'transfer');
     assert(t, 'transfer record saved');
-    eq(t.amountCents, 300, 'amount');
+    eq(t.amountCents, 30000, 'amount');
     eq(t.account, '现金', 'from');
     eq(t.toAccount, '微信', 'to');
     eq(t.categoryId, '', 'no category');
     await tap(page, 'tab-list');
     await waitHash(page, '#/list');
     const row = page.locator('[data-testid="record-row"][data-kind="transfer"]');
+    await row.first().waitFor();
     eq(await row.count(), 1, 'transfer row');
     assert((await row.innerText()).includes('转账'), 'row says 转账');
     assert(!/[+-]\d/.test(await row.locator('[data-testid="record-amount"]').innerText()), 'unsigned amount');
   });
 
-  await test('3', '转账不计收支：统计页本月支出仍为 3.00、收入 5000.00；账户余额 现金 -303.00、微信 5003.00', async () => {
+  await test('3', '转账不计收支：统计页本月支出仍为 3.00、收入 5000.00；账户余额 现金 -303.00、微信 5300.00', async () => {
     await tap(page, 'tab-stats');
     await waitHash(page, '#/stats');
     assert((await text(page, 'stat-expense')).includes('3.00'), `expense ${await text(page, 'stat-expense')}`);
@@ -59,13 +60,13 @@ try {
     });
     const pick = (id) => balances.find((b) => b.id === id)?.balanceCents;
     eq(pick('现金'), -30300, 'cash');
-    eq(pick('微信'), 500300, 'wechat');
+    eq(pick('微信'), 530000, 'wechat');
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
     await tap(page, 'accounts-open');
     await page.locator('[data-testid="account-row"]').first().waitFor();
     const txt = await page.locator('[data-testid="accounts-sheet"]').innerText();
-    assert(txt.includes('-303.00') && txt.includes('5003.00'), `balances: ${txt}`);
+    assert(txt.includes('-303.00') && txt.includes('5300.00'), `balances: ${txt}`);
     await shot(page, 't220-transfer-balances');
   });
 

@@ -1,0 +1,100 @@
+
+===== t201.mjs =====
+
+== T-201 领域模型：js/money.js + js/categories.js + js/domain.js ==
+  ok   T-201.1  js/money.js: parseAmount 把用户输入解析为整数分（最多两位小数、最多 9 位整数）
+  ok   T-201.2  js/money.js: formatAmount / formatMoney / sumCents
+  ok   T-201.3  js/categories.js: 20 个内置分类字段完整、id 唯一、返回深拷贝；makeCategoryId / validateCategory
+  ok   T-201.4  js/domain.js: createRecord 生成完整记录、唯一 id、默认空备注/账户
+  ok   T-201.5  js/domain.js: validateRecord 校验类型/金额/分类归属/真实日历日期/备注长度/账户
+  ok   T-201.6  js/domain.js: isValidDate 闰年/格式；ACCOUNTS 固定四种
+
+6/6 checks passed
+
+===== t202.mjs =====
+
+== T-202 存储层 js/store.js ==
+  ok   T-202.1  createStore(storage?)：无 storage 时纯内存；首次加载带 20 个默认分类、记录为空
+  ok   T-202.2  addRecord/getRecord/listRecords：返回带 id 的记录；非法输入抛中文 Error
+  ok   T-202.3  listRecords 排序：日期降序，同日按创建时间降序
+  ok   T-202.4  listRecords(filter)：year/month、kind、categoryId、keyword（备注或分类名）、from/to
+  ok   T-202.5  updateRecord / deleteRecord
+  ok   T-202.6  持久化：写入 localStorage 兼容对象，键 qingji.v1，JSON 含 version:1/records；新实例读回；损坏数据不抛错
+  ok   T-202.7  分类：addCategory（自定义 id c-N、不可与同类型重名）/updateCategory/setCategoryHidden/deleteCategory（内置或使用中不可删）
+  ok   T-202.8  预算：getBudget 默认 0，setBudget 校验月份与整数分
+  ok   T-202.9  设置：默认 currency ¥ / theme auto；updateSettings 校验取值
+  ok   T-202.10  exportJSON / importJSON(merge|replace)
+  ok   T-202.11  exportCSV：表头 + 金额两位小数 + 分类名 + 逗号/引号转义
+  ok   T-202.12  clearAll 清空记录/预算/设置并恢复默认分类；subscribe 在每次变更后回调、可取消
+
+12/12 checks passed
+
+===== t203.mjs =====
+
+== T-203 统计层 js/stats.js ==
+  ok   T-203.1  monthKey / monthRange / daysInMonth / monthLabel / shiftMonth
+  ok   T-203.2  summarize(records, {year, month}) -> { expense, income, balance, count }（只统计当月）
+  ok   T-203.3  breakdownByCategory(records, categories, {year, month, kind})：按金额降序，带 name/icon/color/total/count/ratio，不含零
+  ok   T-203.4  dailySeries(records, {year, month, kind})：长度=当月天数，每项 {day, date, total}
+  ok   T-203.5  monthlyTrend(records, endDate, months=6)：最近 N 个月（含 endDate 所在月），旧→新
+  ok   T-203.6  budgetProgress(records, {year, month, budgetCents, today})：已花/剩余/比例/剩余天数/日均可用
+
+6/6 checks passed
+
+===== t205.mjs =====
+
+== T-205 记一笔页 + 金额键盘 ==
+  ok   T-205.1  js/keypad.js: createAmountInput() 纯状态机（最多两位小数、9 位整数、前导 0、退格、clear、cents）
+  ok   T-205.2  金额键盘：12 个按键（0-9、.、back）可点，金额显示随输入变化（初始为 0）
+  ok   T-205.3  分类网格：支出 14 个 / 收入 6 个，默认选中第一个分类，选中态 aria-pressed=true，切换收支类型后网格切换
+  ok   T-205.4  备注输入框、四个账户 chip（点选 aria-pressed=true）、日期 input[type=date] 默认今天（Asia/Shanghai）
+  ok   T-205.5  保存：金额>0 时写入 store（金额/分类/日期/备注/账户）并提示“已记”，键盘复位；金额为 0 时提示“金额”且不写入
+  ok   T-205.6  安卓适配：记一笔页无横向溢出、所有可点控件 ≥44px、无控制台错误；截图
+
+6/6 checks passed
+
+===== t211.mjs =====
+
+== T-211 设计系统 + 图标库 ==
+  ok   T-211.1  js/icons.js：icon(name) 返回 24×24 线性 SVG（viewBox、aria-hidden、currentColor），ICON_NAMES 覆盖全部必需图标，每个图标都有实际图形
+  ok   T-211.2  css/app.css 令牌：--primary / --grad-primary / --expense / --income / --radius-card / --shadow-card / --bg 在浅色与深色下都有定义，且深色 --bg 与浅色不同
+  ok   T-211.3  运行时：:root 计算样式含设计令牌，深色主题下 --bg 与浅色不同；Tab 栏 4 个图标为 SVG，无 emoji；所有可点控件 ≥44
+  ok   T-211.4  记一笔页分类网格：每个分类是 SVG 图标圆（无 emoji），5 列，选中项有可见环
+  ok   T-211.5  应用图标：icon-512.png 为 512×512 圆角（角透明）、颜色丰富；icon-maskable-512.png 角不透明；manifest 引用的图标都存在
+  ok   T-211.6  回归：Tab 切换四个页面无横向溢出、无控制台错误
+
+6/6 checks passed
+
+===== t212.mjs =====
+
+== T-212 账户余额 / 常用分类 / 月度报告 ==
+  ok   T-212.1  store.getAccounts()：默认四个账户（现金/微信/支付宝/银行卡，id 同名，initialCents 0，order 1..4），返回深拷贝
+  ok   T-212.2  store.setAccountInitial(id, cents)：校验（未知账户 / 非整数 / 负数 → 中文错误），持久化，通知订阅者，随 exportJSON / importJSON 往返
+  ok   T-212.3  stats.accountBalances(records, accounts)：按 order 排序，balance = initial + income − expense，忽略未知账户
+  ok   T-212.4  stats.frequentCategories(records, categories, { limit, sinceDate })：sinceDate（含）之后按笔数降序，并列按最近日期，再按 order；排除隐藏分类；返回分类对象
+  ok   T-212.5  stats.monthReport(records, prevRecords, { year, month, daysInMonth, today })：只统计该月支出/收入，给出日均、最大单笔、环比、结余率、预计月末支出
+
+5/5 checks passed
+
+===== t220.mjs =====
+
+== T-220 转账 ==
+  ok   T-220.1  记一笔页有「转账」按钮；点选后出现「从」「到」两个账户选择（≥44px），分类区隐藏，类型按钮 aria-pressed 正确
+  ok   T-220.2  保存转账 300.00 现金→微信：记录 kind=transfer、toAccount=微信、无分类；列表行标「转账」且金额不带正负号
+  ok   T-220.3  转账不计收支：统计页本月支出仍为 3.00、收入 5000.00；账户余额 现金 -303.00、微信 5300.00
+  ok   T-220.4  编辑转账记录：编辑框有「转账」类型按钮；改金额为 50 后保存生效；从=到 时保存报中文错误
+  ok   T-220.5  无 JS 错误
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t201.mjs  0.1s
+PASS  t202.mjs  0.1s
+PASS  t203.mjs  0.1s
+PASS  t205.mjs  5.8s
+PASS  t211.mjs  4.5s
+PASS  t212.mjs  0.1s
+PASS  t220.mjs  5.9s
+7/7 files passed
+
+[exit code: 0]

@@ -544,8 +544,8 @@
       "id": "T-220",
       "title": "转账：记一笔页新增「转账」类型（从→到两个账户），不计收支，列表/编辑/余额/统计正确",
       "priority": 14,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/domain.js",
         "js/stats.js",
@@ -562,7 +562,13 @@
         "列表行 data-kind=\"transfer\" 显示「转账」，金额不带正负号；编辑框有 edit-kind-transfer 与 edit-to",
         "summarize / breakdown / dailySeries / monthlyTrend / monthReport 全部排除 transfer；accountBalances 转出减、转入加",
         "导出 CSV/JSON 与导入兼容 transfer 记录；筛选面板「类型」加「转账」"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T08:08:21.033Z",
+        "exitCode": 0,
+        "log": "runs/T-220-20261216-144000/verify.log",
+        "seconds": 16.6
+      }
     },
     {
       "id": "T-221",
