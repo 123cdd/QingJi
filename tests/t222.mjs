@@ -73,7 +73,7 @@ try {
     await page.locator('[data-testid="confirm-dialog"]').waitFor();
     await tap(page, 'confirm-ok');
     eq((await storeEval(page, (s) => s.listRules())).length, 0, 'rule gone');
-    eq((await storeEval(page, (s) => s.listRecords().filter((r) => r.ruleId)).length, 1, 'record kept');
+    eq((await storeEval(page, (s) => s.listRecords().filter((r) => r.ruleId))).length, 1, 'record kept');
   });
 
   await test('5', '每周规则：每周 1（周一）· 金额 20；applyDueRules(now) 生成的最近一次日期是本周或上周的周一', async () => {

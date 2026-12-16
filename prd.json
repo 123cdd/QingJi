@@ -574,8 +574,8 @@
       "id": "T-221",
       "title": "模板记账：把当前一笔存为命名模板，记一笔页模板区一键套用，可管理删除，随备份导出/导入",
       "priority": 15,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 2,
       "allowed_paths": [
         "js/views/add.js",
         "js/store.js",
@@ -588,7 +588,13 @@
         "记一笔页：template-save 打开 template-dialog（template-name），保存后 toast「已存为模板」",
         "templates 模板区（无模板时整块不渲染）：template-chip[data-name] 一键套用类型/金额/分类/账户/备注；template-manage 进入管理模式，点 chip 确认后删除",
         "模板里的分类已删除时套用后分类留空；所有可点控件 ≥44px"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T08:56:47.075Z",
+        "exitCode": 0,
+        "log": "runs/T-221-20261216-144200/verify.log",
+        "seconds": 46.2
+      }
     },
     {
       "id": "T-222",
