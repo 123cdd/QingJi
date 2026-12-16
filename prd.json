@@ -405,8 +405,8 @@
       "id": "T-215",
       "title": "统计页 2.0：月/年模式、环图中心合计、图例占比条、每日柱、趋势折线、本月报告",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/stats.js",
         "css/app.css",
@@ -421,7 +421,13 @@
         "本月报告：日均（本月支出/今天日期，如 15 日时 8.76）、最大单笔 89.00、较上月下降 34%、结余率 98%、预计月末（日均×当月天数）",
         "年模式：[data-testid=year-chart] 12 根月柱、[data-testid=year-total] 年度支出/收入/月均支出；年模式隐藏报告卡",
         "图表动效：环图/趋势线用 stroke-dasharray/dashoffset 动画，每日柱 scaleY 逐根生长"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T02:33:33.933Z",
+        "exitCode": 0,
+        "log": "runs/T-215-20261216-095051/verify.log",
+        "seconds": 5.9
+      }
     },
     {
       "id": "T-216",
