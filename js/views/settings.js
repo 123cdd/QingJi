@@ -1,434 +1,1011 @@
-// js/views/settings.js — 设置页：本月预算、分类管理（新增 / 隐藏 / 删除）、外观（主题 / 货币符号）、数据（导出 JSON / CSV、导入、清空）
+// js/views/settings.js — 设置页 2.0：品牌头卡（今日 / 本月概览、净资产）、分组卡片（账本 / 偏好 / 数据 / 关于）、
+//      本月预算（摘要行 + 编辑面板：输入 / 保存 / 已花 / 剩余 / 进度条 / 日均可用）、账户管理（底部弹层：各账户余额，
+//      点行弹出“初始余额”对话框）、分类管理（内联编辑器 + SVG 图标选择器 + 列表：按类型筛选 / 隐藏 / 删除）、
+//      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }。
-// 数据：预算 store.getBudget / setBudget + stats.budgetProgress（当前月，本地时区）；分类 store.addCategory / setCategoryHidden / deleteCategory；
-//       设置 store.updateSettings（app.js 已订阅 store，主题会自动写入 <html data-theme>）；导入导出 store.exportJSON / exportCSV / importJSON；清空 store.clearAll。
-// 刷新：预算、分类、外观的改动只重渲染本页对应区块（保留滚动位置与输入焦点）；导入与清空会改动整页数据（含主题、货币、分类），
-//       按卡片约定调用 ctx.refresh() 重新挂载本页，所选文件与导入方式随之复位，避免误触重复导入。
-// 安卓返回键：确认框由 ui.openModal 的历史栈负责（只关对话框，不离开 #/settings）；unmount() 里 closeAllModals() 兜底。
-import { h, clear, mountView, closeAllModals, todayISO, formatMoney } from '../ui.js';
+// 测试契约：tests/t208.mjs（预算 / 分类 / 主题 / 货币 / 导入导出 / 清空）与 tests/t216.mjs（头卡 / 分组行 / 账户弹层 / 图标选择器 / 关于）。
+//   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
+//   - cat-name / cat-icon / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用：
+//     cat-icon 在编辑器收起时透明 1×1（仍可填写），展开后显示在“保存”左侧。
+//   - 账户弹层 [data-testid="accounts-sheet"] 关闭后约 120ms 内移出 DOM；每个 account-row 内恰好一个 <svg>。
+import { h, clear, mountView, openModal, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
-import { budgetProgress, monthKey, monthLabel } from '../stats.js';
-import { icon, categoryIconName } from '../icons.js';
+import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
+import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
-// 新增分类未填图标时写入数据的图标值（旧数据字段，页面不再把它渲染出来；记一笔页 / 设置页显示的是 js/icons.js 的 SVG 图标）
-const DEFAULT_ICON = '🏷️';
-// 自定义分类的颜色：按已有自定义分类的数量在这组颜色里轮换
-const CUSTOM_COLORS = ['#5c7cfa', '#20c997', '#fcc419', '#fa5252', '#e599f7', '#339af0', '#94d82d', '#ffa94d', '#f06595', '#38d9a9'];
-const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']];
-const CURRENCIES = [['¥', '人民币'], ['$', '美元'], ['€', '欧元'], ['£', '英镑']];
+// 展示在“关于”里的版本号（与 manifest 一致，由实现者同步维护）
+const APP_VERSION = '1.0.0';
+const STORAGE_KEY = 'qingji.v1';
+// 负数金额前的减号（U+2212，与明细页 / 统计页一致；账户行余额例外，用 ASCII 减号紧跟数字）
+const MINUS = '\u2212';
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
-// 下载触发后延迟释放 Blob 地址，给浏览器留出开始读取文件的时间
-const REVOKE_URL_DELAY = 10000;
+// 自定义分类的颜色：按已有个数轮换
+const CUSTOM_COLORS = ['#5c7cfa', '#20c997', '#fcc419', '#fa5252', '#e599f7', '#339af0', '#94d82d', '#ffa94d', '#f06595', '#38d9a9'];
+// 账户图标 / 配色：按账户名（默认账户的 id 与名称相同）
+const ACCOUNT_ICONS = { 现金: 'cash', 微信: 'wechat', 支付宝: 'alipay', 银行卡: 'card' };
+const ACCOUNT_COLORS = { 现金: '#f59e0b', 微信: '#07c160', 支付宝: '#1677ff', 银行卡: '#6366f1' };
+// 分组行左侧图标方块的配色
+const TONES = { primary: '#4f46e5', sky: '#0ea5e9', amber: '#f59e0b', violet: '#8b5cf6', emerald: '#10b981', teal: '#14b8a6', indigo: '#6366f1', rose: '#f43f5e', slate: '#64748b' };
+// 图标选择器：按常用程度排列（5 列 × 5 行）；收入类图标选中时类型自动切到“收入”
+const PICKER_ICONS = ['food', 'transport', 'shopping', 'house', 'fun', 'medical', 'edu', 'phone', 'gift', 'pet', 'travel', 'digital', 'clothes', 'receipt', 'wallet', 'card', 'cash', 'budget', 'category', 'sparkles', 'chart', 'salary', 'bonus', 'invest', 'redpacket'].filter(hasIcon);
+const INCOME_ICONS = new Set(['salary', 'bonus', 'invest', 'redpacket', 'parttime']);
+const ICON_LABELS = {
+  food: '餐饮', transport: '交通', shopping: '购物', house: '居住', fun: '娱乐', medical: '医疗', edu: '教育', phone: '通讯',
+  gift: '礼物', pet: '宠物', travel: '旅行', digital: '数码', clothes: '穿着', receipt: '票据', wallet: '钱包', card: '银行卡',
+  cash: '现金', budget: '预算', category: '分类', sparkles: '闪光', palette: '调色', chart: '图表', calendar: '日历',
+  salary: '工资', bonus: '奖金', invest: '理财', redpacket: '红包', parttime: '兼职', info: '提示', repeat: '重复',
+};
+const PICKER_DEFAULT_HINT = '点一个图标，不选则用默认图标';
+// 账户弹层滑出动画时长（css/app.css 的 .accounts-sheet.is-closing），到点后无论如何都完成关闭
+const SHEET_OUT_MS = 120;
 
-// 分类图标底色：分类颜色 + 14% 不透明度（与 add.js 一致；list.js 仍是旧值）
 function tint(color) {
   return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}24`;
 }
 
-// 分类图标圆：SVG 线性图标（js/icons.js），颜色为分类颜色本身，不再渲染 emoji
-function categoryIconEl(category) {
-  const color = HEX_COLOR_RE.test(category.color || '') ? category.color : FALLBACK_COLOR;
-  const wrap = h('span', { class: 'category-icon cat-icon', style: { background: tint(category.color), color }, 'aria-hidden': 'true' });
-  wrap.innerHTML = icon(categoryIconName(category));
-  return wrap;
+function categoryColor(category) {
+  return HEX_COLOR_RE.test(category.color || '') ? category.color : FALLBACK_COLOR;
 }
 
-// store 抛出的中文错误文案；没有文案时用 fallback
 function messageOf(error, fallback) {
-  return error && typeof error.message === 'string' && error.message ? error.message : fallback;
+  return error && error.message ? error.message : fallback;
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+// 带货币符号的金额：负数时在符号前加减号（formatMoney 只接受非负整数）
+function signedMoney(cents, symbol) {
+  return cents < 0 ? `${MINUS}${formatMoney(-cents, symbol)}` : formatMoney(cents, symbol);
+}
+
+function storageSizeText(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function reducedMotion() {
+  try {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+// 批量设置 CSS 自定义属性（h() 的 style 对象不一定支持 --xxx）
+function vars(el, map) {
+  for (const key of Object.keys(map)) el.style.setProperty(key, map[key]);
+}
+
+// 应用图标：白色圆角方块 + 渐变小票图形（渐变 id 在页面内唯一：设置页同一时刻只挂载一份）
+function logoSvg() {
+  const glyph = icon('add', { size: 24 })
+    .replace(/^<svg[^>]*>/, '')
+    .replace(/<\/svg>\s*$/, '');
+  return (
+    '<svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true" focusable="false">' +
+    '<defs>' +
+    '<linearGradient id="qingji-logo-glyph" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#9333ea"/></linearGradient>' +
+    '<linearGradient id="qingji-logo-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e0e7ff"/></linearGradient>' +
+    '</defs>' +
+    '<rect x="2" y="2" width="44" height="44" rx="14" fill="url(#qingji-logo-tile)"/>' +
+    '<rect x="2.5" y="2.5" width="43" height="43" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.75"/>' +
+    `<g transform="translate(12 12)" fill="none" stroke="url(#qingji-logo-glyph)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>` +
+    '</svg>'
+  );
+}
+
+// 把文件保存为下载（JSON / CSV 导出）
+function download(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const link = h('a', { href: url, download: filename });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 /**
  * 挂载设置页。
  * @param {HTMLElement} container 视图容器（#view）
- * @param {{ store: object, toast: Function, confirm: Function, refresh: Function, categories: Function, settings: Function }} ctx app.js 注入的上下文
+ * @param {{ store: object, toast: Function, confirm: Function, categories: Function, settings: Function, refresh: Function }} ctx app.js 注入的上下文
  * @returns {{ unmount: Function }}
  */
 export function mount(container, ctx) {
   const store = ctx.store;
-  const doc = container.ownerDocument;
+  const today = todayISO();
   const now = new Date();
   const ym = { year: now.getFullYear(), month: now.getMonth() + 1 };
-  const month = monthKey(ym); // 预算按月保存，本页只针对当前月
-  const today = todayISO(now);
-  const currency = () => ctx.settings().currency || '¥';
-  const field = (label, id, control) => h('div', { class: 'field' }, h('label', { class: 'field-label', for: id }, label), control);
+  const monthKeyText = `${ym.year}-${pad2(ym.month)}`;
+  // 本页状态：分类列表的类型筛选、编辑器是否展开、最近一次新增的分类（用于高亮）
+  const page = { catFilter: 'all', expanded: false };
+  // 打开中的账户弹层（{ el, backdrop, close }），同一时刻最多一个
+  let sheet = null;
+  let sheetTimer = 0;
+  // 对话框 / 弹层内标题的 id 序号：每次打开递增，避免页面上出现重复 id
+  let dialogSeq = 0;
+
+  // ---------- 头卡 ----------
+
+  const heroMark = h('span', { class: 'settings-hero-mark', 'aria-hidden': 'true' });
+  heroMark.innerHTML = icon('sparkles', { size: 160 });
+  const logoEl = h('span', { class: 'settings-logo', 'aria-hidden': 'true' });
+  logoEl.innerHTML = logoSvg();
+  const todayChipEl = h('span', { class: 'settings-hero-chip' });
+  const monthChipEl = h('span', { class: 'settings-hero-chip' });
+  const todayExpenseEl = h('span', { class: 'settings-stat-value amount' });
+  const monthExpenseEl = h('span', { class: 'settings-stat-value amount' });
+  const netWorthEl = h('span', { class: 'settings-stat-value amount' });
+  const heroStat = (label, valueEl) => h('div', { class: 'settings-stat' }, h('span', { class: 'settings-stat-label' }, label), valueEl);
+  const heroDivider = () => h('span', { class: 'settings-divider', 'aria-hidden': 'true' });
+  const heroEl = h(
+    'section',
+    { class: 'settings-hero', 'data-testid': 'profile', 'aria-label': '概览' },
+    heroMark,
+    h(
+      'div',
+      { class: 'settings-brand' },
+      logoEl,
+      h('div', { class: 'settings-brand-text' }, h('span', { class: 'settings-brand-name' }, '轻记'), h('span', { class: 'settings-brand-tag' }, '记好每一笔，看清每一分')),
+    ),
+    h('div', { class: 'settings-hero-chips' }, todayChipEl, monthChipEl),
+    h('div', { class: 'settings-hero-stats' }, heroStat('今日支出', todayExpenseEl), heroDivider(), heroStat('本月支出', monthExpenseEl), heroDivider(), heroStat('净资产', netWorthEl)),
+  );
+
+  // 写入数字并在数值变化时弹一下（.pop）
+  function setStat(el, text, tone) {
+    if (el.textContent !== text) {
+      setAmountText(el, text);
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+    }
+    el.classList.toggle('is-negative', tone === 'negative');
+    el.classList.toggle('is-positive', tone === 'positive');
+  }
+
+  // ---------- 通用：分组卡片与行 ----------
+
+  // 一行：图标方块 | 标题 / 副标题 | 右侧值 / 控件 / 箭头。onClick 存在时整行是一个按钮（testid 放在按钮上），
+  // 否则 testidInner 放在行内容上；block 是行下方的功能面板（不含在行内容的 svg 计数里也不会多出 svg）
+  function row({ iconName, tone, title, subEl, sub, valueEl, value, end, block, testid, testidInner, onClick }) {
+    const color = TONES[tone] || TONES.primary;
+    const tile = h('span', { class: 'settings-row-icon', 'aria-hidden': 'true' }, iconEl(iconName, { size: 20 }));
+    vars(tile, { '--row-color': color });
+    const main = h(
+      'div',
+      { class: 'settings-row-main' },
+      h('span', { class: 'settings-row-title' }, title),
+      subEl || (sub ? h('span', { class: 'settings-row-sub' }, sub) : null),
+    );
+    const endEl = h(
+      'div',
+      { class: 'settings-row-end' },
+      valueEl || (value !== undefined ? h('span', { class: 'settings-row-value' }, value) : null),
+      end || null,
+      onClick ? h('span', { class: 'settings-chevron', 'aria-hidden': 'true' }) : null,
+    );
+    const inner = onClick
+      ? h('button', { class: 'settings-row-inner settings-row-btn', type: 'button', 'data-testid': testid, onclick: onClick }, tile, main, endEl)
+      : h('div', { class: 'settings-row-inner', 'data-testid': testidInner }, tile, main, endEl);
+    return h('div', { class: 'settings-row', 'data-testid': 'row' }, inner, block ? h('div', { class: 'settings-row-block' }, block) : null);
+  }
+
+  function group(name, title, index, ...body) {
+    const el = h(
+      'section',
+      { class: 'card settings-group', 'data-testid': 'group', 'data-name': name },
+      h('h2', { class: 'settings-group-title' }, title),
+      h('div', { class: 'settings-group-body' }, ...body),
+    );
+    vars(el, { '--i': String(index) });
+    return el;
+  }
 
   // ---------- 本月预算 ----------
 
+  const budgetCurrencyEl = h('span', { class: 'budget-currency', 'aria-hidden': 'true' }, '¥');
   const budgetInput = h('input', {
     type: 'text',
     inputmode: 'decimal',
-    placeholder: '如 1000',
+    id: 'settings-budget-input',
     'data-testid': 'budget-input',
+    placeholder: '如 1000',
     'aria-label': '本月预算金额',
     autocomplete: 'off',
     enterkeyhint: 'done',
   });
-  const spentValue = h('span', { class: 'budget-stat-value' });
-  const remainingLabel = h('span', { class: 'budget-stat-label' }, '剩余');
-  const remainingValue = h('span', { class: 'budget-stat-value' });
-  const barFill = h('div', { class: 'budget-bar-fill' });
-  const budgetBar = h('div', { class: 'budget-bar', role: 'progressbar', 'data-testid': 'budget-bar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': '本月预算使用进度' }, barFill);
-  const dailyEl = h('p', { class: 'budget-daily', 'data-testid': 'budget-daily' });
+  const budgetSave = h('button', { class: 'btn btn-primary budget-save', type: 'submit', 'data-testid': 'budget-save' }, '保存');
+  const budgetForm = h(
+    'form',
+    {
+      class: 'budget-form',
+      novalidate: true,
+      onsubmit: (event) => {
+        event.preventDefault();
+        saveBudget();
+      },
+    },
+    h('label', { class: 'budget-input-wrap', for: 'settings-budget-input' }, budgetCurrencyEl, budgetInput),
+    budgetSave,
+  );
+  const spentEl = h('span', { class: 'budget-stat-value', 'data-testid': 'budget-spent' });
+  const remainLabelEl = h('span', { class: 'budget-stat-label' }, '剩余');
+  const remainEl = h('span', { class: 'budget-stat-value', 'data-testid': 'budget-remaining' });
+  const budgetBarFill = h('span', { class: 'budget-bar-fill' });
+  const budgetBar = h(
+    'div',
+    { class: 'budget-bar', 'data-testid': 'budget-bar', role: 'progressbar', 'aria-label': '预算使用进度', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
+    budgetBarFill,
+  );
+  const budgetDailyEl = h('p', { class: 'budget-daily', 'aria-live': 'polite' });
+  const budgetValueEl = h('span', { class: 'settings-row-value is-strong', 'data-testid': 'budget-summary-value' });
+  const budgetSubEl = h('span', { class: 'settings-row-sub' });
+  const budgetRow = row({
+    iconName: 'budget',
+    tone: 'primary',
+    title: '本月预算',
+    subEl: budgetSubEl,
+    valueEl: budgetValueEl,
+    testidInner: 'budget-summary',
+    block: h(
+      'div',
+      { class: 'budget-editor' },
+      budgetForm,
+      h('div', { class: 'budget-summary' }, h('div', { class: 'budget-stat' }, h('span', { class: 'budget-stat-label' }, '已花'), spentEl), h('div', { class: 'budget-stat' }, remainLabelEl, remainEl)),
+      budgetBar,
+      budgetDailyEl,
+    ),
+  });
 
-  // 输入框显示当前预算（未设置时为空）
-  function syncBudgetInput() {
-    const budget = store.getBudget(month);
-    budgetInput.value = budget > 0 ? formatAmount(budget) : '';
-  }
-
-  // 已花 / 剩余（超支）/ 进度条 / 日均可用
-  function renderBudget() {
-    const budget = store.getBudget(month);
-    const progress = budgetProgress(store.listRecords(), { ...ym, budgetCents: budget, today });
-    const symbol = currency();
-    spentValue.textContent = formatMoney(progress.spent, symbol);
-    remainingValue.classList.toggle('over', progress.remaining < 0);
-    if (budget <= 0) {
-      remainingLabel.textContent = '剩余';
-      remainingValue.textContent = '未设置预算';
-    } else if (progress.remaining >= 0) {
-      remainingLabel.textContent = '剩余';
-      remainingValue.textContent = formatMoney(progress.remaining, symbol);
-    } else {
-      remainingLabel.textContent = '超支';
-      remainingValue.textContent = formatMoney(-progress.remaining, symbol);
-    }
-    // 进度条最宽 100%；超过 100% 时改为红色，真实比例写进 aria-valuetext
-    const percent = Math.min(100, progress.ratio * 100);
-    barFill.style.width = `${percent}%`;
-    barFill.classList.toggle('over', progress.ratio > 1);
-    budgetBar.setAttribute('aria-valuenow', String(Math.round(percent)));
-    budgetBar.setAttribute('aria-valuetext', budget > 0 ? `已用 ${(progress.ratio * 100).toFixed(0)}%` : '未设置预算');
-    const hasAllowance = budget > 0 && progress.remaining > 0 && progress.daysLeft > 0;
-    dailyEl.hidden = !hasAllowance;
-    if (hasAllowance) dailyEl.textContent = `本月还剩 ${progress.daysLeft} 天，日均可用 ${formatMoney(progress.dailyAllowance, symbol)}`;
-  }
-
-  // 保存预算：留空或 0 = 取消预算；不合法的输入提示且不保存
   function saveBudget() {
-    const raw = budgetInput.value.trim();
-    const cents = raw === '' ? 0 : parseAmount(raw);
-    if (cents === null || cents < 0) {
-      ctx.toast('请输入正确的预算金额');
-      return;
+    const text = budgetInput.value.trim();
+    if (text === '') {
+      store.setBudget(monthKeyText, 0);
+      ctx.toast('已取消本月预算');
+    } else {
+      const cents = parseAmount(text);
+      if (cents === null || cents < 0) {
+        ctx.toast('请输入正确的预算金额');
+        return;
+      }
+      try {
+        store.setBudget(monthKeyText, cents);
+      } catch (error) {
+        ctx.toast(messageOf(error, '预算保存失败，请重试'));
+        return;
+      }
+      ctx.toast('预算已保存');
+      budgetInput.value = '';
     }
-    try {
-      store.setBudget(month, cents);
-    } catch (error) {
-      ctx.toast(messageOf(error, '预算保存失败，请重试'));
-      return;
+    sync();
+  }
+
+  function renderBudget(currency, animate) {
+    const budgetCents = store.getBudget(monthKeyText) || 0;
+    const progress = budgetProgress(store.listRecords(ym), { ...ym, budgetCents, today });
+    const hasBudget = budgetCents > 0;
+    const ratio = hasBudget ? progress.ratio : 0;
+    const percent = Math.round(ratio * 100);
+    const over = hasBudget && progress.spent > budgetCents;
+    const label = monthLabel(ym.year, ym.month);
+    budgetCurrencyEl.textContent = currency;
+    budgetValueEl.textContent = hasBudget ? formatMoney(budgetCents, currency) : '未设置';
+    budgetValueEl.classList.toggle('is-muted', !hasBudget);
+    budgetSubEl.textContent = hasBudget ? `已用 ${percent}% · ${label}` : `设置${label}的支出预算`;
+    spentEl.textContent = formatMoney(progress.spent, currency);
+    remainLabelEl.textContent = over ? '超支' : '剩余';
+    // 没设预算时 budgetProgress 算出的 remaining 是负数，formatMoney 不接受负数：显示占位符
+    remainEl.textContent = hasBudget ? formatMoney(over ? progress.spent - budgetCents : progress.remaining, currency) : '—';
+    remainEl.classList.toggle('over', over);
+    budgetBar.setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, percent))));
+    budgetBar.setAttribute('aria-valuetext', hasBudget ? `已用 ${percent}%` : '未设置预算');
+    budgetBarFill.classList.toggle('over', over);
+    budgetBarFill.classList.toggle('is-near', !over && ratio >= 0.8);
+    const width = `${Math.min(100, Math.max(0, ratio * 100))}%`;
+    if (!animate) {
+      budgetBarFill.style.width = width;
+    } else {
+      // 进度条先停在 0，下一帧再设为实际比例，由 CSS 过渡画出增长动画
+      budgetBarFill.style.width = '0%';
+      requestAnimationFrame(() => {
+        budgetBarFill.style.width = width;
+      });
     }
-    syncBudgetInput();
-    renderBudget();
-    ctx.toast(cents > 0 ? '预算已保存' : '已取消本月预算');
+    if (!hasBudget) budgetDailyEl.textContent = '设置预算后，这里会显示本月还剩几天、日均可用多少';
+    else if (progress.remaining <= 0) budgetDailyEl.textContent = `本月已超支，接下来 ${progress.daysLeft} 天量入为出`;
+    else budgetDailyEl.textContent = `本月还剩 ${progress.daysLeft} 天，日均可用 ${formatMoney(progress.dailyAllowance, currency)}`;
+  }
+
+  // ---------- 账户管理 ----------
+
+  const accountsSubEl = h('span', { class: 'settings-row-sub' });
+  const accountsRow = row({ iconName: 'wallet', tone: 'sky', title: '账户管理', subEl: accountsSubEl, testid: 'accounts-open', onClick: () => openAccountsSheet() });
+
+  function openAccountsSheet() {
+    if (sheet) return;
+    const currency = ctx.settings().currency || '¥';
+    const titleId = `qingji-accounts-title-${(dialogSeq += 1)}`;
+    const listEl = h('div', { class: 'account-list' });
+    const footEl = h('p', { class: 'sheet-foot' });
+    let modal = null;
+    let closing = false;
+    let finished = false;
+
+    // 账户行：图标 | 名称 / 初始 · 收入 · 支出 | 余额（行内只有一个 <svg>；负数用 ASCII 减号紧跟数字）
+    function accountRowEl(item, highlight, index) {
+      const tile = h('span', { class: 'account-row-icon', 'aria-hidden': 'true' }, iconEl(ACCOUNT_ICONS[item.name] || 'wallet', { size: 20 }));
+      vars(tile, { '--row-color': ACCOUNT_COLORS[item.name] || TONES.primary });
+      const negative = item.balanceCents < 0;
+      const number = `${negative ? '-' : ''}${formatAmount(Math.abs(item.balanceCents))}`;
+      const balanceEl = h('span', { class: `account-row-balance${negative ? ' is-negative' : ' is-positive'}`, 'data-testid': 'account-row-balance' }, h('span', { class: 'account-row-currency', 'aria-hidden': 'true' }, currency), number);
+      if (highlight) balanceEl.classList.add('pop');
+      const rowEl = h(
+        'button',
+        {
+          class: 'account-row',
+          type: 'button',
+          'data-testid': 'account-row',
+          'data-id': item.id,
+          'aria-label': `${item.name}，余额 ${currency}${number}，设置初始余额`,
+          onclick: () => openInitialDialog(item, renderRows),
+        },
+        tile,
+        h(
+          'span',
+          { class: 'account-row-main' },
+          h('span', { class: 'account-row-name' }, item.name),
+          h(
+            'span',
+            { class: 'account-row-sub' },
+            // 三段各自不换行，段与段之间留一个空格作为换行点（分隔点跟着后一段走）：金额较长时不会被省略号截掉
+            h('span', { class: 'account-sub-part' }, `初始 ${formatMoney(item.initialCents, currency)}`),
+            ' ',
+            h('span', { class: 'account-sub-part' }, `· 收入 ${formatMoney(item.incomeCents, currency)}`),
+            ' ',
+            h('span', { class: 'account-sub-part' }, `· 支出 ${formatMoney(item.expenseCents, currency)}`),
+          ),
+        ),
+        balanceEl,
+      );
+      vars(rowEl, { '--n': String(index) });
+      return rowEl;
+    }
+
+    function renderRows(highlightId = '') {
+      const balances = accountBalances(store.listRecords(), store.getAccounts());
+      clear(listEl);
+      balances.forEach((item, index) => listEl.appendChild(accountRowEl(item, item.id === highlightId, index)));
+      const net = balances.reduce((sum, item) => sum + item.balanceCents, 0);
+      footEl.textContent = `共 ${balances.length} 个账户 · 净资产 ${signedMoney(net, currency)}`;
+    }
+
+    // 关闭弹层：先播放 120ms 的滑出动画，再走 modal.close()（history.back() → popstate → 移除 DOM）
+    function closeSheet() {
+      if (closing) return;
+      closing = true;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(sheetTimer);
+        modal.close();
+      };
+      if (reducedMotion()) {
+        finish();
+        return;
+      }
+      modal.el.classList.add('is-closing');
+      modal.backdrop.classList.add('is-closing');
+      modal.el.addEventListener('animationend', (event) => {
+        if (event.target === modal.el && event.animationName === 'sheet-out') finish();
+      });
+      sheetTimer = window.setTimeout(finish, SHEET_OUT_MS);
+    }
+
+    const body = h(
+      'div',
+      { class: 'accounts-body' },
+      h('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h(
+          'div',
+          { class: 'sheet-heading' },
+          h('h2', { class: 'sheet-title', id: titleId }, '账户管理'),
+          // 副标题分两行：操作说明 + 余额公式，避免在窄屏上被挤成孤字换行
+          h('p', { class: 'sheet-sub' }, h('span', null, '点账户设置初始余额'), h('span', { class: 'sheet-sub-formula' }, '余额 = 初始余额 + 收入 − 支出')),
+        ),
+        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'accounts-close', 'aria-label': '关闭账户管理', onclick: () => closeSheet() }, iconEl('close', { size: 22 })),
+      ),
+      h('div', { class: 'sheet-scroll' }, listEl),
+      footEl,
+    );
+
+    // 复用 openModal：遮罩、历史条目（返回键只关弹层）、关闭后移除 DOM、路由切换时的历史清理都由它负责；
+    // 面板换成底部滑入的 .sheet（与明细页筛选弹层同款：滑入 + 遮罩模糊），点遮罩的关闭改为带滑出动画的 closeSheet()
+    modal = openModal(body, {
+      attrs: { class: 'sheet accounts-sheet', 'data-testid': 'accounts-sheet', 'aria-labelledby': titleId },
+      closeOnBackdrop: false,
+      onClose: () => {
+        sheet = null;
+        window.clearTimeout(sheetTimer);
+      },
+    });
+    sheet = modal;
+    modal.backdrop.classList.add('sheet-backdrop');
+    modal.backdrop.addEventListener('click', (event) => {
+      if (event.target === modal.backdrop) closeSheet();
+    });
+    body.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeSheet();
+      }
+    });
+    renderRows();
+  }
+
+  // 初始余额对话框：输入 → 实时预览“保存后余额”；保存后关闭对话框、刷新弹层里的行（余额弹一下）与头卡
+  function openInitialDialog(item, rerender) {
+    const currency = ctx.settings().currency || '¥';
+    const seq = (dialogSeq += 1);
+    const ids = { title: `qingji-account-title-${seq}`, input: `qingji-initial-${seq}`, preview: `qingji-initial-preview-${seq}` };
+    const inputEl = h('input', {
+      type: 'text',
+      inputmode: 'decimal',
+      id: ids.input,
+      'data-testid': 'account-initial',
+      value: formatAmount(item.initialCents),
+      autocomplete: 'off',
+      enterkeyhint: 'done',
+      'aria-describedby': ids.preview,
+    });
+    const previewEl = h('p', { class: 'account-preview', id: ids.preview, 'aria-live': 'polite' });
+    const flow = item.incomeCents - item.expenseCents;
+    const preview = () => {
+      const cents = parseAmount(inputEl.value.trim());
+      if (cents === null) {
+        previewEl.textContent = '请输入 0 或正数，最多两位小数';
+        previewEl.classList.add('is-error');
+        return;
+      }
+      previewEl.classList.remove('is-error');
+      previewEl.textContent = `保存后余额 ${signedMoney(cents + flow, currency)}`;
+    };
+    inputEl.addEventListener('input', preview);
+
+    function save() {
+      const cents = parseAmount(inputEl.value.trim());
+      if (cents === null) {
+        ctx.toast('请输入正确的初始余额');
+        return;
+      }
+      try {
+        store.setAccountInitial(item.id, cents);
+      } catch (error) {
+        ctx.toast(messageOf(error, '初始余额保存失败，请重试'));
+        return;
+      }
+      modal.close();
+      rerender(item.id);
+      sync();
+      ctx.toast('初始余额已保存');
+    }
+
+    const tile = h('span', { class: 'account-dialog-icon', 'aria-hidden': 'true' }, iconEl(ACCOUNT_ICONS[item.name] || 'wallet', { size: 22 }));
+    vars(tile, { '--row-color': ACCOUNT_COLORS[item.name] || TONES.primary });
+    const form = h(
+      'form',
+      {
+        class: 'account-dialog',
+        novalidate: true,
+        onsubmit: (event) => {
+          event.preventDefault();
+          save();
+        },
+      },
+      h(
+        'div',
+        { class: 'account-dialog-head' },
+        tile,
+        h('div', { class: 'account-dialog-text' }, h('h2', { class: 'dialog-title', id: ids.title }, '初始余额'), h('p', { class: 'dialog-message' }, `${item.name} · 当前余额 ${signedMoney(item.balanceCents, currency)}`)),
+      ),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.input }, '初始余额（元）'), h('div', { class: 'account-amount' }, h('span', { class: 'account-currency', 'aria-hidden': 'true' }, currency), inputEl)),
+      previewEl,
+      h(
+        'div',
+        { class: 'dialog-actions' },
+        h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'account-cancel', onclick: () => modal.close() }, '取消'),
+        h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'account-save' }, '保存'),
+      ),
+    );
+    preview();
+    const modal = openModal(form, { attrs: { 'data-testid': 'account-dialog', 'aria-labelledby': ids.title }, closeOnBackdrop: false });
+    // 打开即聚焦并全选，方便直接输入新数值
+    requestAnimationFrame(() => {
+      inputEl.focus();
+      inputEl.select();
+    });
   }
 
   // ---------- 分类管理 ----------
 
-  const catName = h('input', { type: 'text', 'data-testid': 'cat-name', placeholder: '分类名称', maxlength: '8', autocomplete: 'off', 'aria-label': '分类名称', enterkeyhint: 'done' });
-  // 图标多为 emoji，有的由多个码点组成，上限放宽
-  const catIcon = h('input', { type: 'text', 'data-testid': 'cat-icon', placeholder: '图标名，如 food', maxlength: '32', autocomplete: 'off', 'aria-label': '分类图标', enterkeyhint: 'done' });
-  const catKind = h('select', { 'data-testid': 'cat-kind' }, h('option', { value: 'expense' }, '支出'), h('option', { value: 'income' }, '收入'));
-  const catAdd = h('button', { class: 'btn btn-primary cat-add', type: 'submit', 'data-testid': 'cat-add' }, '添加');
-  const catList = h('ul', { class: 'card cat-list', 'data-testid': 'cat-list' });
+  const catName = h('input', { type: 'text', id: 'settings-cat-name', 'data-testid': 'cat-name', maxlength: 8, placeholder: '分类名称', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '分类名称' });
+  const catKind = h('select', { id: 'settings-cat-kind', 'data-testid': 'cat-kind', 'aria-label': '分类类型' }, h('option', { value: 'expense' }, '支出'), h('option', { value: 'income' }, '收入'));
+  // 图标名输入框：编辑器收起时透明 1×1（仍可填写，由“添加”直接使用），展开后显示在“保存”左侧
+  const catIcon = h('input', { type: 'text', id: 'settings-cat-icon', class: 'cat-icon-input is-stealth', 'data-testid': 'cat-icon', maxlength: 32, placeholder: '图标名，如 food', autocomplete: 'off', 'aria-label': '分类图标名' });
+  const iconOptions = PICKER_ICONS.map((name, index) => {
+    const option = h(
+      'button',
+      { type: 'button', class: 'icon-option', 'data-testid': 'icon-option', 'data-name': name, 'aria-pressed': 'false', 'aria-label': `图标：${ICON_LABELS[name] || name}`, onclick: () => pickIcon(name) },
+      iconEl(name, { size: 24 }),
+    );
+    vars(option, { '--n': String(index) });
+    return option;
+  });
+  const iconPicker = h('div', { class: 'icon-picker', 'data-testid': 'icon-picker', role: 'group', 'aria-label': '选择分类图标' }, ...iconOptions);
+  const pickerHintEl = h('p', { class: 'cat-picker-hint', 'aria-live': 'polite' }, PICKER_DEFAULT_HINT);
+  const catAddSave = h('button', { class: 'btn btn-primary cat-add-save', type: 'submit', 'data-testid': 'cat-add-save' }, '保存');
+  const catAdd = h('button', { class: 'btn btn-primary cat-add', type: 'submit', 'data-testid': 'cat-add' }, iconEl('plus', { size: 18 }), '添加');
+  // 编辑器是一个表单：名称 | 类型 | 添加（收起）；展开后多出图标选择器，图标名 + 保存 占第三行
+  const catForm = h(
+    'form',
+    {
+      class: 'cat-editor',
+      novalidate: true,
+      onsubmit: (event) => {
+        event.preventDefault();
+        addCategory();
+      },
+    },
+    catName,
+    catKind,
+    h('div', { class: 'cat-editor-more' }, h('div', { class: 'cat-editor-more-inner' }, h('div', { class: 'cat-picker-head' }, h('span', { class: 'cat-picker-title' }, '图标'), pickerHintEl), iconPicker)),
+    // 展开后图标名输入框与“保存”之间的小标题：说明这一行是手动填写图标名的备用方式
+    h('div', { class: 'cat-editor-caption' }, '上面没选图标时，也可以手动填图标名'),
+    catIcon,
+    catAddSave,
+    catAdd,
+  );
 
-  // 下一个自定义分类的颜色：按已有自定义分类的数量轮换
-  function nextColor() {
-    const customCount = store.getCategories().filter((category) => !category.builtin).length;
-    return CUSTOM_COLORS[customCount % CUSTOM_COLORS.length];
+  function setExpanded(expanded) {
+    page.expanded = expanded;
+    catForm.classList.toggle('is-expanded', expanded);
+    catIcon.classList.toggle('is-stealth', !expanded);
   }
 
+  function pickIcon(name) {
+    catIcon.value = name;
+    for (const option of iconOptions) option.setAttribute('aria-pressed', String(option.getAttribute('data-name') === name));
+    if (INCOME_ICONS.has(name)) catKind.value = 'income';
+    pickerHintEl.textContent = `已选「${ICON_LABELS[name] || name}」`;
+  }
+
+  function nextColor() {
+    const custom = store.getCategories().filter((category) => !category.builtin).length;
+    return CUSTOM_COLORS[custom % CUSTOM_COLORS.length];
+  }
+
+  // 添加分类：名称为空 → 展开编辑器（图标选择器）并提示；名称可用 → 直接新增，收起编辑器并高亮新行
   function addCategory() {
+    const name = catName.value.trim();
+    if (!name) {
+      if (!page.expanded) setExpanded(true);
+      ctx.toast('请输入分类名称');
+      catName.focus();
+      return;
+    }
+    const kind = catKind.value;
+    const iconName = catIcon.value.trim();
+    let added = null;
     try {
-      store.addCategory({ name: catName.value.trim(), icon: catIcon.value.trim() || DEFAULT_ICON, kind: catKind.value, color: nextColor() });
+      added = store.addCategory({ name, icon: iconName || (kind === 'income' ? 'other-income' : 'other'), kind, color: nextColor() });
     } catch (error) {
       ctx.toast(messageOf(error, '添加失败，请重试'));
       return;
     }
+    ctx.toast(`已添加「${name}」`);
     catName.value = '';
     catIcon.value = '';
-    renderCategories();
-    ctx.toast('已添加');
+    for (const option of iconOptions) option.setAttribute('aria-pressed', 'false');
+    pickerHintEl.textContent = PICKER_DEFAULT_HINT;
+    setExpanded(false);
+    // 切到新增分类所在的类型，保证它在列表里可见
+    page.catFilter = kind;
+    renderCategories({ highlightId: added ? added.id : '' });
+  }
+
+  function categoryRow(category, highlight) {
+    const color = categoryColor(category);
+    const iconWrap = h('span', { class: 'category-icon cat-icon', style: { background: tint(color), color } });
+    iconWrap.innerHTML = icon(categoryIconName(category), { size: 20 });
+    return h(
+      'li',
+      { class: `cat-row${category.hidden ? ' is-hidden' : ''}${highlight ? ' is-new' : ''}`, 'data-testid': 'cat-item', 'data-id': category.id },
+      iconWrap,
+      h('div', { class: 'cat-main' }, h('span', { class: 'cat-name' }, category.name), h('span', { class: 'cat-meta' }, `${KIND_TEXT[category.kind] || '支出'} · ${category.builtin ? '内置' : '自定义'}`)),
+      h(
+        'button',
+        {
+          class: 'cat-toggle',
+          type: 'button',
+          role: 'switch',
+          'data-testid': 'cat-toggle',
+          'aria-checked': String(!!category.hidden),
+          'aria-label': category.hidden ? `显示分类「${category.name}」` : `隐藏分类「${category.name}」`,
+          onclick: () => toggleCategory(category),
+        },
+        h('span', { class: 'cat-switch', 'aria-hidden': 'true' }, h('span', { class: 'cat-switch-thumb' })),
+        h('span', { class: 'cat-toggle-text' }, category.hidden ? '显示' : '隐藏'),
+      ),
+      category.builtin
+        ? null
+        : h('button', { class: 'btn btn-outline-danger cat-delete', type: 'button', 'data-testid': 'cat-delete', 'aria-label': `删除分类「${category.name}」`, onclick: () => removeCategory(category) }, '删除'),
+    );
   }
 
   function toggleCategory(category) {
-    const hide = category.hidden !== true;
     try {
-      store.setCategoryHidden(category.id, hide);
+      store.setCategoryHidden(category.id, !category.hidden);
     } catch (error) {
       ctx.toast(messageOf(error, '操作失败，请重试'));
       return;
     }
+    ctx.toast(category.hidden ? `已显示「${category.name}」` : `已隐藏「${category.name}」，记一笔页不再显示`);
     renderCategories();
-    ctx.toast(hide ? `已隐藏「${category.name}」，记一笔页不再显示` : `已显示「${category.name}」`);
   }
 
-  // 删除自定义分类：已被记录使用时直接提示；否则二次确认后删除
-  async function deleteCategory(category) {
-    if (store.listRecords().some((record) => record.categoryId === category.id)) {
-      ctx.toast('该分类已被记录使用，无法删除');
-      return;
-    }
+  async function removeCategory(category) {
     const ok = await ctx.confirm({ title: `删除分类「${category.name}」？`, message: '删除后无法恢复', confirmText: '删除', danger: true });
     if (!ok) return;
-    let deleted = false;
+    let removed = false;
     try {
-      deleted = store.deleteCategory(category.id);
-    } catch (error) {
-      ctx.toast(messageOf(error, '删除失败，请重试'));
-      return;
+      removed = store.deleteCategory(category.id);
+    } catch {
+      removed = false;
     }
-    if (!deleted) {
+    if (!removed) {
       ctx.toast('该分类已被记录使用，无法删除');
       return;
     }
-    renderCategories();
     ctx.toast('已删除');
+    renderCategories();
   }
 
-  // 一行：图标 | 名称 / 类型 · 内置或自定义 | 隐藏开关 |（自定义分类）删除
-  function categoryRow(category) {
-    const hidden = category.hidden === true;
-    const toggle = h(
+  const filterChips = ['all', 'expense', 'income'].map((value) =>
+    h(
       'button',
-      {
-        type: 'button',
-        class: 'cat-toggle',
-        role: 'switch',
-        'data-testid': 'cat-toggle',
-        'aria-checked': String(hidden),
-        'aria-label': `隐藏分类「${category.name}」`,
-        onclick: () => toggleCategory(category),
-      },
-      h('span', { class: 'cat-switch', 'aria-hidden': 'true' }, h('span', { class: 'cat-switch-thumb' })),
-      h('span', { class: 'cat-toggle-text', 'aria-hidden': 'true' }, '隐藏'),
-    );
-    return h(
-      'li',
-      { class: hidden ? 'cat-row is-hidden' : 'cat-row', 'data-testid': 'cat-item', 'data-id': category.id },
-      categoryIconEl(category),
-      h(
-        'div',
-        { class: 'cat-main' },
-        h('span', { class: 'cat-name' }, category.name),
-        h('span', { class: 'cat-meta' }, `${KIND_TEXT[category.kind] || category.kind} · ${category.builtin ? '内置' : '自定义'}`),
-      ),
-      toggle,
-      category.builtin ? null : h('button', { class: 'btn btn-outline-danger cat-delete', type: 'button', 'data-testid': 'cat-delete', onclick: () => deleteCategory(category) }, '删除'),
-    );
+      { class: 'chip cat-filter', type: 'button', 'data-testid': 'cat-filter', 'data-value': value, 'aria-pressed': String(value === 'all'), onclick: () => setFilter(value) },
+      h('span', null, value === 'all' ? '全部' : KIND_TEXT[value]),
+      h('span', { class: 'cat-filter-count' }, '0'),
+    ),
+  );
+  const catCountEl = h('span', { class: 'cat-list-note' });
+  const catListEl = h('ul', { class: 'cat-list' });
+  const catSubEl = h('span', { class: 'settings-row-sub' });
+
+  function setFilter(value) {
+    page.catFilter = value;
+    renderCategories();
   }
 
-  // 与记一笔页的顺序一致：先支出后收入，同一类型内按分类的 order 排序
-  function renderCategories() {
+  function renderCategories({ highlightId = '' } = {}) {
     const categories = ctx.categories();
-    clear(catList);
-    for (const kind of ['expense', 'income']) {
-      for (const category of categories) {
-        if (category.kind === kind) catList.appendChild(categoryRow(category));
-      }
+    const counts = { all: categories.length, expense: 0, income: 0 };
+    let custom = 0;
+    let hidden = 0;
+    for (const category of categories) {
+      counts[category.kind] = (counts[category.kind] || 0) + 1;
+      if (category.builtin === false) custom += 1;
+      if (category.hidden) hidden += 1;
     }
-  }
-
-  // ---------- 外观 ----------
-
-  const settings = ctx.settings();
-  const themeSelect = h('select', { 'data-testid': 'theme-select', id: 'settings-theme', onchange: () => updateSetting({ theme: themeSelect.value }, themeSelect) },
-    ...THEMES.map(([value, label]) => h('option', { value }, label)));
-  const currencySelect = h('select', { 'data-testid': 'currency-select', id: 'settings-currency', onchange: () => updateSetting({ currency: currencySelect.value }, currencySelect) },
-    ...currencyOptions(settings.currency));
-  // select 的 value 必须在 option 追加后设置（h 的约定）
-  themeSelect.value = settings.theme;
-  currencySelect.value = settings.currency;
-
-  // 导入的文件里可能是其他单字符货币符号：补一个选项，保证下拉框能显示当前值
-  function currencyOptions(current) {
-    const options = CURRENCIES.map(([symbol, label]) => h('option', { value: symbol }, `${symbol} ${label}`));
-    if (!CURRENCIES.some(([symbol]) => symbol === current)) options.push(h('option', { value: current }, current));
-    return options;
-  }
-
-  // 改变即保存；保存失败时把下拉框改回存储里的值
-  function updateSetting(patch, select) {
-    try {
-      store.updateSettings(patch);
-    } catch (error) {
-      ctx.toast(messageOf(error, '设置失败，请重试'));
-      select.value = patch.theme !== undefined ? ctx.settings().theme : ctx.settings().currency;
+    for (const chip of filterChips) {
+      const value = chip.getAttribute('data-value');
+      chip.setAttribute('aria-pressed', String(value === page.catFilter));
+      chip.querySelector('.cat-filter-count').textContent = String(counts[value] || 0);
+    }
+    catSubEl.textContent = `支出 ${counts.expense} · 收入 ${counts.income}${custom ? ` · 自定义 ${custom}` : ''}`;
+    catCountEl.textContent = hidden ? `共 ${categories.length} 个，已隐藏 ${hidden} 个` : `共 ${categories.length} 个`;
+    const visible = categories.filter((category) => page.catFilter === 'all' || category.kind === page.catFilter);
+    clear(catListEl);
+    if (!visible.length) {
+      catListEl.appendChild(h('li', { class: 'cat-list-empty' }, '这一类还没有分类，在上方添加一个吧'));
       return;
     }
-    // 货币符号变了，本页的金额显示随之更新
-    renderBudget();
+    for (const category of visible) catListEl.appendChild(categoryRow(category, category.id === highlightId));
   }
 
-  // ---------- 数据：导出 / 导入 / 清空 ----------
+  const catRow = row({
+    iconName: 'category',
+    tone: 'amber',
+    title: '分类管理',
+    subEl: catSubEl,
+    testid: 'cat-open',
+    onClick: () => {
+      setExpanded(true);
+      catName.focus();
+    },
+  });
+  const catBlock = h('div', { class: 'cat-panel' }, catForm, h('div', { class: 'cat-toolbar' }, ...filterChips, catCountEl), h('div', { class: 'cat-list-panel' }, catListEl));
 
-  // 用 Blob + <a download> 触发浏览器下载
-  function download(filename, content, type) {
-    const url = URL.createObjectURL(new Blob([content], { type }));
-    const link = h('a', { href: url, download: filename });
-    doc.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_URL_DELAY);
-  }
+  // ---------- 外观 / 货币 ----------
 
-  function exportJSON() {
-    download(`轻记-备份-${today}.json`, store.exportJSON(), 'application/json');
-  }
+  const themeSelect = h(
+    'select',
+    {
+      id: 'settings-theme',
+      class: 'settings-row-select',
+      'data-testid': 'theme-select',
+      'aria-label': '外观',
+      onchange: () => {
+        try {
+          store.updateSettings({ theme: themeSelect.value });
+        } catch (error) {
+          themeSelect.value = store.getSettings().theme || 'auto';
+          ctx.toast(messageOf(error, '设置失败，请重试'));
+        }
+      },
+    },
+    h('option', { value: 'auto' }, '跟随系统'),
+    h('option', { value: 'light' }, '浅色模式'),
+    h('option', { value: 'dark' }, '深色模式'),
+  );
+  const currencySymbols = ['¥', '$', '€', '£'];
+  const currencyNames = { '¥': '人民币', $: '美元', '€': '欧元', '£': '英镑' };
+  const currentCurrency = ctx.settings().currency || '¥';
+  if (!currencySymbols.includes(currentCurrency)) currencySymbols.push(currentCurrency);
+  const currencySelect = h(
+    'select',
+    {
+      id: 'settings-currency',
+      class: 'settings-row-select',
+      'data-testid': 'currency-select',
+      'aria-label': '货币单位',
+      onchange: () => {
+        try {
+          store.updateSettings({ currency: currencySelect.value });
+        } catch (error) {
+          currencySelect.value = store.getSettings().currency || '¥';
+          ctx.toast(messageOf(error, '设置失败，请重试'));
+          return;
+        }
+        sync();
+      },
+    },
+    ...currencySymbols.map((symbol) => h('option', { value: symbol }, `${symbol} ${currencyNames[symbol] || ''}`.trim())),
+  );
 
-  function exportCSV() {
-    // 开头加 BOM，Excel 才能按 UTF-8 识别中文
-    download(`轻记-备份-${today}.csv`, `\uFEFF${store.exportCSV()}`, 'text/csv;charset=utf-8');
-  }
+  // ---------- 数据 ----------
+
+  const todayText = today;
+  const exportJsonRow = row({
+    iconName: 'download',
+    tone: 'teal',
+    title: '导出备份',
+    sub: 'JSON · 含全部记录、预算与设置',
+    testid: 'export-json',
+    // store.exportJSON() 已经是 JSON 字符串，不要再 stringify 一次（会把整个对象包成一个字符串）
+    onClick: () => download(`轻记-备份-${todayText}.json`, store.exportJSON(), 'application/json'),
+  });
+  const exportCsvRow = row({
+    iconName: 'chart',
+    tone: 'indigo',
+    title: '导出表格',
+    sub: 'CSV · 可用 Excel 打开',
+    testid: 'export-csv',
+    onClick: () => download(`轻记-备份-${todayText}.csv`, `\uFEFF${store.exportCSV()}`, 'text/csv;charset=utf-8'),
+  });
 
   const fileNameEl = h('span', { class: 'import-file-name', 'data-testid': 'import-file-name' }, '未选择文件');
-  // 文件选择框视觉上隐藏但保留在 DOM 中（仍可聚焦）；点“选择文件”标签即可打开
   const importFile = h('input', {
     type: 'file',
     class: 'visually-hidden',
     'data-testid': 'import-file',
     accept: '.json,application/json',
-    'aria-label': '选择要导入的 JSON 文件',
     onchange: () => {
       const file = importFile.files && importFile.files[0];
       fileNameEl.textContent = file ? `已选择：${file.name}` : '未选择文件';
+      fileNameEl.classList.toggle('is-picked', !!file);
     },
   });
-  // 单选框铺满整个选项，点击文字即可切换；默认合并导入
-  const importMerge = h('input', { type: 'radio', name: 'qingji-import-mode', value: 'merge', 'data-testid': 'import-mode-merge', checked: true });
-  const importReplace = h('input', { type: 'radio', name: 'qingji-import-mode', value: 'replace', 'data-testid': 'import-mode-replace' });
-  const radioChip = (input, label) => h('label', { class: 'radio-chip' }, input, h('span', { class: 'radio-chip-face' }, label));
+  const importPick = h('label', { class: 'btn btn-ghost import-pick' }, importFile, '选择文件');
+  const importRow = row({ iconName: 'upload', tone: 'violet', title: '导入备份', subEl: fileNameEl, end: importPick });
+  const mergeRadio = h('input', { type: 'radio', id: 'settings-import-merge', name: 'qingji-import-mode', value: 'merge', 'data-testid': 'import-mode-merge' });
+  const replaceRadio = h('input', { type: 'radio', id: 'settings-import-replace', name: 'qingji-import-mode', value: 'replace', 'data-testid': 'import-mode-replace' });
+  mergeRadio.checked = true;
+  const importRun = h('button', { class: 'btn btn-primary import-run', type: 'button', 'data-testid': 'import-run', onclick: () => runImport() }, iconEl('repeat', { size: 18 }), '开始导入');
+  const importBlock = h(
+    'div',
+    { class: 'import-panel' },
+    h('p', { class: 'settings-panel-title' }, '导入方式'),
+    h(
+      'div',
+      { class: 'segmented import-mode', role: 'radiogroup', 'aria-label': '导入方式' },
+      h('label', { class: 'radio-chip' }, mergeRadio, h('span', { class: 'radio-chip-face' }, '合并导入')),
+      h('label', { class: 'radio-chip' }, replaceRadio, h('span', { class: 'radio-chip-face' }, '整体覆盖')),
+    ),
+    importRun,
+  );
 
-  async function runImport() {
+  function runImport() {
     const file = importFile.files && importFile.files[0];
     if (!file) {
       ctx.toast('请先选择文件');
       return;
     }
-    const mode = importReplace.checked ? 'replace' : 'merge';
-    let text;
-    try {
-      text = await file.text();
-    } catch {
-      ctx.toast('读取文件失败，请重试');
-      return;
-    }
-    let result;
-    try {
-      // 记事本等工具保存的文件可能带 BOM，先去掉再交给 store
-      result = store.importJSON(text.replace(/^\uFEFF/, ''), mode);
-    } catch (error) {
-      ctx.toast(messageOf(error, '导入失败，请重试'));
-      return;
-    }
-    ctx.refresh();
-    ctx.toast(`导入完成：新增 ${result.added} 条，更新 ${result.updated} 条`);
+    file
+      .text()
+      .then((text) => {
+        let result = null;
+        try {
+          result = store.importJSON(text.replace(/^\uFEFF/, ''), replaceRadio.checked ? 'replace' : 'merge');
+        } catch (error) {
+          ctx.toast(messageOf(error, '导入失败，请检查文件'));
+          return;
+        }
+        ctx.refresh();
+        ctx.toast(`导入完成：新增 ${result.added} 条，更新 ${result.updated} 条`);
+      })
+      .catch(() => ctx.toast('读取文件失败，请重试'));
   }
 
-  async function clearAll() {
-    const ok = await ctx.confirm({
-      title: '清空所有数据？',
-      message: '记录、预算、设置都会被删除，且无法恢复。建议先导出备份。',
-      confirmText: '清空',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
+  const clearRow = row({
+    iconName: 'trash',
+    tone: 'rose',
+    title: '清空所有数据',
+    sub: '记录、预算、设置一并删除',
+    valueEl: h('span', { class: 'settings-row-value is-danger' }, '不可恢复'),
+    testid: 'clear-all',
+    onClick: async () => {
+      const ok = await ctx.confirm({ title: '清空所有数据？', message: '记录、预算、设置都会被删除，且无法恢复。建议先导出备份。', confirmText: '清空', danger: true });
+      if (!ok) return;
       store.clearAll();
-    } catch (error) {
-      ctx.toast(messageOf(error, '清空失败，请重试'));
-      return;
+      ctx.refresh();
+      ctx.toast('已清空');
+    },
+  });
+
+  // ---------- 关于 ----------
+
+  const versionValueEl = h('span', { class: 'settings-row-value', 'data-testid': 'about-version' });
+  const storageValueEl = h('span', { class: 'settings-row-value', 'data-testid': 'about-storage' });
+  const versionRow = row({ iconName: 'info', tone: 'slate', title: '版本', sub: '轻记 · 安卓记账 PWA', valueEl: versionValueEl });
+  const storageRow = row({ iconName: 'database', tone: 'primary', title: '存储占用', sub: '数据只保存在本机浏览器', valueEl: storageValueEl });
+
+  const aboutMark = h('span', { class: 'about-brand-mark', 'aria-hidden': 'true' });
+  aboutMark.innerHTML = icon('sparkles', { size: 140 });
+  const dataBarEl = h('div', { class: 'about-data-bar', 'aria-hidden': 'true' });
+  const legendEl = h('div', { class: 'about-data-legend' });
+  const aboutBlock = h(
+    'div',
+    { class: 'about-brand' },
+    aboutMark,
+    h('div', { class: 'about-brand-text' }, h('span', { class: 'about-brand-name' }, '轻记'), h('span', { class: 'about-brand-tag' }, '轻轻松松，记好每一笔')),
+    h(
+      'div',
+      { class: 'about-badges' },
+      ['可离线使用', '无需登录', '数据仅存本机'].map((text) => h('span', { class: 'about-badge' }, iconEl('check', { size: 14 }), text)),
+    ),
+    h('div', { class: 'about-data' }, h('div', { class: 'about-data-head' }, h('span', null, '本机数据构成'), h('span', { class: 'about-data-size', 'data-testid': 'about-data-size' })), dataBarEl, legendEl),
+  );
+
+  function readStorage() {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const encoder = new TextEncoder();
+      const bytes = raw ? encoder.encode(raw).length : 0;
+      let parts = null;
+      if (raw) {
+        const data = JSON.parse(raw);
+        const sizeOf = (value) => encoder.encode(JSON.stringify(value) || '').length;
+        const records = sizeOf(data.records);
+        const categories = sizeOf(data.categories);
+        parts = { records, categories, other: Math.max(0, bytes - records - categories) };
+      }
+      return { bytes, parts };
+    } catch {
+      return { bytes: 0, parts: null };
     }
-    ctx.refresh();
-    ctx.toast('已清空');
+  }
+
+  function renderAbout() {
+    const { bytes, parts } = readStorage();
+    versionValueEl.textContent = `v${APP_VERSION}`;
+    storageValueEl.textContent = storageSizeText(bytes);
+    clear(dataBarEl);
+    clear(legendEl);
+    const sizeEl = aboutBlock.querySelector('.about-data-size');
+    sizeEl.textContent = storageSizeText(bytes);
+    if (!parts) return;
+    const total = Math.max(1, parts.records + parts.categories + parts.other);
+    const segments = [
+      ['records', '记录', '#ffffff'],
+      ['categories', '分类', '#c4b5fd'],
+      ['other', '其他', '#fde68a'],
+    ];
+    for (const [key, label, color] of segments) {
+      const share = Math.max(1, Math.round((parts[key] / total) * 100));
+      const segment = h('span', { class: 'about-data-seg' });
+      segment.style.flexGrow = String(share);
+      segment.style.background = color;
+      dataBarEl.appendChild(segment);
+      const dot = h('i', { class: 'about-legend-dot' });
+      dot.style.background = color;
+      legendEl.appendChild(h('span', { class: 'about-legend-item' }, dot, `${label} ${share}%`));
+    }
+  }
+
+  // ---------- 汇总刷新 ----------
+
+  function sync({ animate = true } = {}) {
+    const currency = ctx.settings().currency || '¥';
+    const records = store.listRecords();
+    let todayExpense = 0;
+    let todayCount = 0;
+    let monthExpense = 0;
+    let monthCount = 0;
+    for (const record of records) {
+      const isExpense = record.kind === 'expense';
+      if (record.date === today) {
+        todayCount += 1;
+        if (isExpense) todayExpense += record.amountCents;
+      }
+      if (record.date.slice(0, 7) === monthKeyText) {
+        monthCount += 1;
+        if (isExpense) monthExpense += record.amountCents;
+      }
+    }
+    const balances = accountBalances(records, store.getAccounts());
+    const netWorth = balances.reduce((sum, item) => sum + item.balanceCents, 0);
+    todayChipEl.textContent = `今日 ${todayCount} 笔`;
+    monthChipEl.textContent = `本月 ${monthCount} 笔`;
+    setStat(todayExpenseEl, formatMoney(todayExpense, currency));
+    setStat(monthExpenseEl, formatMoney(monthExpense, currency));
+    setStat(netWorthEl, signedMoney(netWorth, currency), netWorth < 0 ? 'negative' : 'positive');
+    accountsSubEl.textContent = `${balances.length} 个账户 · 净资产 ${signedMoney(netWorth, currency)}`;
+    renderBudget(currency, animate);
+    renderCategories();
+    renderAbout();
   }
 
   // ---------- 挂载 ----------
-
-  const submit = (handler) => (event) => {
-    event.preventDefault();
-    handler();
-  };
 
   mountView(
     container,
     h(
       'section',
       { class: 'page settings-page', 'data-testid': 'settings-view' },
-      h('header', { class: 'header' }, h('h1', { class: 'header-title' }, '设置')),
-      h(
-        'div',
-        { class: 'card', 'data-testid': 'budget-card' },
-        h('h2', { class: 'card-title' }, '本月预算'),
-        h('p', { class: 'settings-hint' }, `${monthLabel(ym.year, ym.month)}的支出预算，留空保存即取消`),
-        h('form', { class: 'budget-form', novalidate: true, onsubmit: submit(saveBudget) }, budgetInput, h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'budget-save' }, '保存')),
-        h(
-          'div',
-          { class: 'budget-summary' },
-          h('div', { class: 'budget-stat', 'data-testid': 'budget-spent' }, h('span', { class: 'budget-stat-label' }, '已花'), spentValue),
-          h('div', { class: 'budget-stat', 'data-testid': 'budget-remaining' }, remainingLabel, remainingValue),
-        ),
-        budgetBar,
-        dailyEl,
+      h('h1', { class: 'visually-hidden' }, '设置'),
+      heroEl,
+      group('ledger', '账本', 0, budgetRow, accountsRow, catRow, catBlock),
+      group(
+        'prefs',
+        '偏好',
+        1,
+        row({ iconName: 'moon', tone: 'violet', title: '外观', sub: '浅色 / 深色 / 跟随系统', end: themeSelect }),
+        row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
       ),
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', { class: 'card-title' }, '分类管理'),
-        h(
-          'form',
-          { class: 'cat-form', novalidate: true, onsubmit: submit(addCategory) },
-          field('名称', 'settings-cat-name', catName),
-          field('图标', 'settings-cat-icon', catIcon),
-          field('类型', 'settings-cat-kind', catKind),
-          h('div', { class: 'cat-form-actions' }, catAdd),
-        ),
-      ),
-      catList,
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', { class: 'card-title' }, '外观'),
-        field('主题', 'settings-theme', themeSelect),
-        field('货币符号', 'settings-currency', currencySelect),
-      ),
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', { class: 'card-title' }, '数据'),
-        h(
-          'div',
-          { class: 'settings-actions' },
-          h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'export-json', onclick: exportJSON }, '导出 JSON 备份'),
-          h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'export-csv', onclick: exportCSV }, '导出 CSV 表格'),
-        ),
-        h('h3', { class: 'settings-subtitle' }, '导入备份'),
-        h(
-          'div',
-          { class: 'segmented import-mode', role: 'radiogroup', 'aria-label': '导入方式' },
-          radioChip(importMerge, '合并导入'),
-          radioChip(importReplace, '整体覆盖'),
-        ),
-        h('div', { class: 'import-file-row' }, h('label', { class: 'btn btn-ghost import-pick' }, '选择文件', importFile), fileNameEl),
-        h('p', { class: 'settings-hint' }, '合并：保留现有数据，文件中的记录按编号新增或覆盖；整体覆盖：用文件替换本机的全部记录、分类、预算和设置。'),
-        h('button', { class: 'btn btn-primary btn-block', type: 'button', 'data-testid': 'import-run', onclick: runImport }, '导入'),
-        h('h3', { class: 'settings-subtitle' }, '危险操作'),
-        h('p', { class: 'settings-hint' }, '清空后记录、预算、分类和设置都会恢复为初始状态，建议先导出备份。'),
-        h('button', { class: 'btn btn-outline-danger btn-block', type: 'button', 'data-testid': 'clear-all', onclick: clearAll }, '清空所有数据'),
-      ),
+      group('data', '数据', 2, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), clearRow),
+      group('about', '关于轻记', 3, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
     ),
   );
-  syncBudgetInput();
-  renderBudget();
-  renderCategories();
+  themeSelect.value = store.getSettings().theme || 'auto';
+  if (![...currencySelect.options].some((option) => option.value === currentCurrency)) currencySelect.value = currentCurrency;
+  else currencySelect.value = currentCurrency;
+  sync({ animate: false });
+  // 进场后让进度条从 0 长到实际比例
+  requestAnimationFrame(() => renderBudget(ctx.settings().currency || '¥', true));
 
   return {
     // 路由切换时 app.js 已先关闭所有模态框；这里是兜底（例如 ctx.refresh() 重新挂载本页时）
     unmount() {
+      window.clearTimeout(sheetTimer);
       closeAllModals();
     },
   };

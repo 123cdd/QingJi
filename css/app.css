@@ -4902,3 +4902,1187 @@ button:active:not(:disabled),
 .list-row:active {
   background: var(--surface-2);
 }
+
+/* =====================================================================
+   设置页 2.0（T-216 · js/views/settings.js）
+   结构：品牌头卡 .settings-hero → 分组卡片 .settings-group（账本 / 偏好 / 数据 / 关于）
+        → 每行 .settings-row（可点行为按钮 .settings-row-btn）：图标方块 .settings-row-icon
+          | 标题 / 副标题 | 右侧值 / 控件 / 箭头（箭头与对勾全部用 CSS 画，行内只有一个 <svg>）
+        → 行下方功能面板 .settings-row-block（预算 .budget-editor / 分类 .cat-panel / 导入 .import-panel / 关于 .about-brand）
+        → 账户弹层 .accounts-sheet（底部滑入，与明细页筛选弹层同款）+ 初始余额对话框 .account-dialog
+   动效：头卡高光扫过 + 水印漂浮、卡片错峰上浮（--i）、数字 .pop、图标选项错峰弹入、预算进度条增长、数据条生长
+   ===================================================================== */
+
+/* ---------- 品牌头卡（与统计页头卡同一套渐变 / 高光 / 水印） ---------- */
+.settings-hero {
+  --shadow-hero: 0 12px 32px rgba(79, 70, 229, 0.32);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 12px 16px 0;
+  padding: 18px 16px 16px;
+  border-radius: 24px;
+  color: #ffffff;
+  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
+    var(--grad-primary);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
+  animation: stats-rise-in 0.5s var(--ease) both;
+}
+
+[data-theme="dark"] .settings-hero,
+[data-theme="dark"] .about-brand {
+  --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-hero,
+  :root:not([data-theme="light"]) .about-brand {
+    --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+  }
+}
+
+/* 进场后扫过一道高光 */
+.settings-hero::after,
+.about-brand::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80%;
+  right: -80%;
+  z-index: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 58%);
+  transform: translateX(-60%);
+  pointer-events: none;
+  animation: stats-sheen 1.6s var(--ease) 0.4s 1 both;
+}
+
+.about-brand::after {
+  animation-delay: 0.7s;
+}
+
+/* 右下角的大水印（星形），缓慢漂浮 */
+.settings-hero-mark,
+.about-brand-mark {
+  position: absolute;
+  right: -22px;
+  bottom: -28px;
+  z-index: 0;
+  color: #ffffff;
+  opacity: 0.11;
+  line-height: 0;
+  pointer-events: none;
+  transform-origin: 80% 80%;
+  -webkit-mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  animation: stats-mark-in 0.6s var(--ease) both, stats-mark-float 7s ease-in-out 0.6s infinite alternate;
+}
+
+.settings-hero-mark .icon {
+  width: 156px;
+  height: 156px;
+}
+
+.about-brand-mark .icon {
+  width: 140px;
+  height: 140px;
+}
+
+.settings-brand {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.settings-logo {
+  flex: none;
+  display: inline-flex;
+  line-height: 0;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.22));
+  animation: list-pop-in 0.5s var(--ease) both;
+}
+
+.settings-logo svg {
+  display: block;
+}
+
+.settings-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-brand-name {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.settings-brand-tag {
+  font-size: 13px;
+  opacity: 0.84;
+}
+
+.settings-hero-chips {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: list-pop-in 0.4s var(--ease) both;
+}
+
+.settings-hero-chip + .settings-hero-chip {
+  animation-delay: 60ms;
+}
+
+/* 三栏毛玻璃数字条 */
+.settings-hero-stats {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: list-rise-in 0.5s var(--ease) 0.15s both;
+}
+
+.settings-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+.settings-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.settings-stat-value.is-negative {
+  color: #ffd0d2;
+}
+
+.settings-stat-value.is-positive {
+  color: #c7f9db;
+}
+
+.settings-divider {
+  width: 1px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* 数字变化时弹一下 */
+.settings-hero .pop,
+.account-row-balance.pop {
+  animation: list-pop 0.46s var(--ease);
+}
+
+/* ---------- 分组卡片：错峰上浮 ---------- */
+.settings-group {
+  padding: 14px 0 6px;
+  overflow: hidden;
+  animation: stats-rise-in 0.5s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+
+.settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 6px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.settings-group-title::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+/* ---------- 行：图标方块 | 标题 / 副标题 | 值 / 控件 / 箭头 ---------- */
+.settings-row + .settings-row,
+.settings-row-block + .settings-row,
+.settings-row + .settings-row-block {
+  border-top: 1px solid var(--border);
+}
+
+.settings-row-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+}
+
+.settings-row-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.settings-row-btn:active {
+  background: var(--surface-2);
+}
+
+.settings-row-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.settings-row-icon,
+.account-row-icon,
+.account-dialog-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--row-color, var(--primary));
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 14%, transparent);
+}
+
+[data-theme="dark"] .settings-row-icon,
+[data-theme="dark"] .account-row-icon,
+[data-theme="dark"] .account-dialog-icon {
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 24%, transparent);
+}
+
+.settings-row-icon .icon,
+.account-row-icon .icon,
+.account-dialog-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-row-main {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-row-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-row-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.settings-row-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 46%;
+}
+
+.settings-row-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-row-value.is-strong {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.settings-row-value.is-muted {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.settings-row-value.is-danger {
+  color: var(--danger);
+}
+
+/* 箭头：CSS 画的折角 */
+.settings-chevron {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-left: 2px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+  opacity: 0.8;
+}
+
+.settings-row-select {
+  flex: none;
+  width: auto;
+  max-width: 160px;
+  min-height: 46px;
+  font-weight: 600;
+}
+
+/* 行下方的功能面板 */
+.settings-row-block {
+  padding: 0 16px 14px;
+}
+
+.settings-row + .settings-row-block {
+  padding-top: 2px;
+}
+
+.settings-panel-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+/* ---------- 本月预算面板 ---------- */
+.budget-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.budget-form {
+  align-items: stretch;
+}
+
+.budget-input-wrap {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: text;
+}
+
+.budget-input-wrap:focus-within {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.budget-currency {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.budget-form .budget-input-wrap input {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.budget-form .budget-input-wrap input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.budget-save {
+  flex: none;
+}
+
+.budget-editor .budget-summary {
+  margin-top: 0;
+}
+
+.budget-editor .budget-stat {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.budget-editor .budget-stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-editor .budget-bar {
+  height: 10px;
+  margin-top: 0;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.budget-editor .budget-bar-fill {
+  background-image: linear-gradient(90deg, var(--primary), #8b5cf6);
+  transition: width 0.6s var(--ease);
+}
+
+.budget-editor .budget-bar-fill.is-near {
+  background-image: linear-gradient(90deg, #f59e0b, #f97316);
+}
+
+.budget-editor .budget-bar-fill.over {
+  background-image: none;
+  background-color: var(--danger);
+}
+
+.budget-editor .budget-daily {
+  margin-top: 0;
+}
+
+/* ---------- 分类管理面板 ---------- */
+.cat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+/* 编辑器：名称 | 类型 / 图标选择器（展开）/ 图标名 + 保存（展开）| 添加 */
+.cat-editor {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.cat-editor input,
+.cat-editor select {
+  min-height: 46px;
+}
+
+/* 图标名输入框：编辑器收起时透明 1×1（仍可填写），展开后占据第三行左侧 */
+.cat-editor .cat-icon-input.is-stealth {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cat-editor .cat-icon-input:not(.is-stealth) {
+  grid-column: 1 / 2;
+}
+
+.cat-add-save {
+  grid-column: 2 / 3;
+}
+
+.cat-add {
+  grid-column: 1 / -1;
+}
+
+.cat-add .icon {
+  margin-right: 6px;
+}
+
+/* 展开区：grid-template-rows 0fr → 1fr 的折叠动画 */
+.cat-editor-more {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s var(--ease);
+}
+
+.cat-editor.is-expanded .cat-editor-more {
+  grid-template-rows: 1fr;
+}
+
+.cat-editor-more-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cat-picker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.cat-picker-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.cat-picker-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+/* 图标选择器：5 列网格，选中态描边 + 角标对勾 */
+.icon-picker {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.icon-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon-option .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.icon-option[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.18);
+}
+
+/* 角标圆点 + 对勾（纯 CSS） */
+.icon-option[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.icon-option[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg);
+}
+
+.icon-option:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 展开时图标选项按序号错峰弹入 */
+.cat-editor.is-expanded .icon-option {
+  animation: list-pop-in 0.35s var(--ease) both;
+  animation-delay: calc(var(--n, 0) * 18ms);
+}
+
+/* 类型筛选 + 计数 */
+.cat-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.cat-filter {
+  gap: 6px;
+}
+
+.cat-filter-count {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.cat-list-note {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cat-list-panel {
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.cat-panel .cat-list {
+  padding: 2px 0;
+}
+
+.cat-panel .cat-row {
+  padding: 8px 12px;
+}
+
+.cat-panel .cat-row + .cat-row {
+  border-top: 1px solid var(--border);
+}
+
+.cat-panel .category-icon.cat-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+
+.cat-panel .category-icon.cat-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* 刚添加的分类：弹入 + 图标高亮环 */
+.cat-row.is-new {
+  animation: list-pop-in 0.4s var(--ease);
+}
+
+.cat-row.is-new .cat-icon {
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.cat-list-empty {
+  padding: 16px 12px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- 导入面板 ---------- */
+.import-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.import-panel .import-mode {
+  margin-bottom: 0;
+}
+
+.import-pick {
+  position: relative;
+  flex: none;
+}
+
+.import-file-name.is-picked {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.import-run {
+  align-self: stretch;
+}
+
+.import-run .icon {
+  margin-right: 6px;
+}
+
+/* ---------- 关于：品牌横幅 + 数据构成条 ---------- */
+.about-block {
+  padding-top: 0;
+}
+
+.about-brand {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  color: #ffffff;
+  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
+    var(--grad-primary);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(79, 70, 229, 0.28);
+  animation: list-rise-in 0.5s var(--ease) 0.35s both;
+}
+
+.about-brand-text {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.about-brand-name {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.about-brand-tag {
+  font-size: 13px;
+  opacity: 0.84;
+}
+
+.about-badges {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.about-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.about-badge .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.about-data {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.about-data-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  opacity: 0.86;
+}
+
+.about-data-size {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.about-data-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.about-data-seg {
+  flex: 1 1 0;
+  min-width: 4px;
+  border-radius: 2px;
+  transform-origin: left center;
+  animation: about-seg-in 0.6s var(--ease) both;
+}
+
+.about-data-seg:nth-child(2) {
+  animation-delay: 0.1s;
+}
+
+.about-data-seg:nth-child(3) {
+  animation-delay: 0.2s;
+}
+
+.about-data-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.about-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.9;
+}
+
+.about-legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+@keyframes about-seg-in {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* ---------- 账户管理弹层（底部滑入，与明细页筛选弹层同款） ---------- */
+.accounts-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.accounts-sheet {
+  overflow: hidden;
+}
+
+/* 滑出：120ms 内完成（随后由 js/views/settings.js 调 modal.close() 移出 DOM） */
+.accounts-sheet.is-closing {
+  animation: sheet-out 0.12s ease-in both;
+}
+
+.account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 10px;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  animation: list-row-in 0.35s var(--ease) both;
+  animation-delay: calc(var(--n, 0) * 40ms);
+}
+
+.account-row:active {
+  background: var(--primary-soft);
+}
+
+.account-row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.account-row-main {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-row-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.account-row-sub {
+  font-size: 12px;
+  color: var(--muted);
+  /* 金额较长时在「·」处换行，而不是把最后一个金额截成省略号 */
+  white-space: normal;
+  line-height: 1.5;
+}
+
+.account-sub-part {
+  white-space: nowrap;
+}
+
+.account-row-balance {
+  flex: none;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.account-row-balance.is-negative {
+  color: var(--danger);
+}
+
+.account-row-balance.is-positive {
+  color: var(--success);
+}
+
+.account-row-currency {
+  margin-right: 1px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.sheet-foot {
+  flex: none;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- 初始余额对话框 ---------- */
+.account-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-dialog-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-dialog-text .dialog-title,
+.account-dialog-text .dialog-message {
+  margin: 0;
+}
+
+.account-amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: text;
+}
+
+.account-amount:focus-within {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.account-currency {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.account-amount input {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-amount input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.account-preview {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.account-preview.is-error {
+  color: var(--danger);
+}
+
+/* 预算进度条：旧样式底槽与编辑区同为 surface-2，进度只有几个百分点时看不出填充。
+   改成主色淡底槽 + 渐变填充 + 发光，8% 也能一眼看到 */
+.settings-page .budget-bar {
+  height: 10px;
+  margin-top: 14px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.settings-page .budget-bar-fill {
+  display: block; /* 填充是 span：行内元素上 height: 100% / width 百分比都不生效，一直是 0×0 */
+  min-width: 6px;
+  background: linear-gradient(90deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 55%, #ffffff) 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 45%, transparent);
+  transition: width 0.7s var(--ease);
+}
+
+.settings-page .budget-bar-fill.is-near {
+  background: linear-gradient(90deg, #f59e0b 0%, #f97316 100%);
+  box-shadow: 0 0 10px rgb(245 158 11 / 50%);
+}
+
+.settings-page .budget-bar-fill.over {
+  background: linear-gradient(90deg, var(--danger) 0%, #f97316 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+[data-theme="dark"] .settings-page .budget-bar-fill:not(.is-near):not(.over) {
+  background: linear-gradient(90deg, #6366f1 0%, #a78bfa 100%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-page .budget-bar-fill:not(.is-near):not(.over) {
+    background: linear-gradient(90deg, #6366f1 0%, #a78bfa 100%);
+  }
+}
+
+/* ---------- 小屏微调 ---------- */
+@media (max-width: 360px) {
+  .settings-hero-stats {
+    gap: 8px;
+    padding: 10px 10px;
+  }
+
+  .settings-row-end {
+    max-width: 52%;
+  }
+}
+
+/* ---------- 细节修正 ---------- */
+/* 收起时“保存”左侧没有图标名输入框，会剩一个孤零零的按钮：只在展开后显示 */
+.cat-editor:not(.is-expanded) .cat-add-save {
+  display: none;
+}
+
+.cat-editor:not(.is-expanded) .cat-editor-caption {
+  display: none;
+}
+
+.cat-editor-caption {
+  grid-column: 1 / -1;
+  margin: 2px 2px -2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 展开后的“保存”是手动填图标名的备用入口：用浅色次要样式，与主按钮“添加”区分 */
+.cat-editor.is-expanded .cat-add-save {
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: none;
+}
+
+/* 弹层副标题：操作说明与余额公式各占一行，并给关闭按钮让出位置 */
+.accounts-sheet .sheet-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 44px;
+}
+
+.accounts-sheet .sheet-sub-formula {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
