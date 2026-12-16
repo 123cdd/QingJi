@@ -3138,72 +3138,439 @@ body.has-keydock .toast-host {
   color: var(--danger);
 }
 
-/* ---------- 统计页（js/views/stats.js + js/charts.js） ---------- */
+/* ---------- 统计页 2.0（js/views/stats.js）----------
+ * 结构：吸顶头部（标题 + 月 / 年滑块）→ 渐变头卡（月份导航 + 支出大数字 + 收入 / 结余面板）→ 卡片
+ *      （分类环图 + 图例占比条 / 每日支出柱 / 近 6 个月趋势折线 / 本月报告）；年模式换成年度图表卡。
+ * 命名：统计页的类名一律带自己的前缀（.stats- / .seg / .donut- / .legend- / .daily- / .bar- / .trend- / .report- / .year-），
+ *      不与明细页的 .list-hero .hero-* 互相覆盖。
+ * 动效：卡片错峰上浮、环图旋转入场 + 扇区 dasharray 过渡、柱子逐根生长、趋势线描边、图例条宽度过渡、数字弹跳；
+ *      prefers-reduced-motion 由文件前方的全局规则降级（各元素的基态就是终态，停掉动画不影响可读性）。 */
 
-/* 月份栏：与明细页一致（吸顶 .header + 两侧 .icon-btn） */
-.stats-header .month-label {
+.stats-page {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  padding-bottom: 4px;
+}
+
+.stats-page [hidden] {
+  display: none !important;
+}
+
+/* 头部：标题 + 月 / 年模式切换 */
+.stats-header {
+  gap: 12px;
+}
+
+.stats-header .header-title {
+  font-size: 20px;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 胶囊分段切换（.seg）：底色凹槽 + 滑动滑块，选中项 aria-pressed="true" ---------- */
+.seg {
+  --i: 0;
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.seg[data-active="1"] {
+  --i: 1;
+}
+
+.seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 2);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(20, 24, 40, 0.14);
+  transform: translateX(calc(var(--i) * 100%));
+  transition: transform var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.seg button {
+  position: relative;
+  z-index: 1;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  transition: color var(--dur) var(--ease), transform 0.12s var(--ease);
+}
+
+.seg button[aria-pressed="true"] {
+  color: var(--primary);
+}
+
+.stats-mode {
+  width: 112px;
+}
+
+/* 类型切换：选中态跟随支出 / 收入的颜色 */
+.stats-kind {
+  width: 148px;
+}
+
+.stats-kind[data-active="0"] .seg-thumb {
+  background: rgba(240, 85, 90, 0.14);
+}
+
+.stats-kind[data-active="0"] button[aria-pressed="true"] {
+  color: var(--expense);
+}
+
+.stats-kind[data-active="1"] .seg-thumb {
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.stats-kind[data-active="1"] button[aria-pressed="true"] {
+  color: var(--income);
+}
+
+/* ---------- 渐变头卡（与明细页同一套配方：主色渐变 + 两层径向高光 + 底部压暗）---------- */
+.stats-hero {
+  --shadow-hero: 0 12px 32px rgba(79, 70, 229, 0.32);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 8px 16px 18px;
+  border-radius: 24px;
+  color: #ffffff;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
+    var(--grad-primary);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
+  /* 头卡上左右滑动切换月份（js/views/stats.js）；纵向滚动与双指缩放照常 */
+  touch-action: pan-y pinch-zoom;
+}
+
+[data-theme="dark"] .stats-hero {
+  --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .stats-hero {
+    --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+  }
+}
+
+/* 进入页面时从左上向右扫过一道高光（只播一次） */
+.stats-hero::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80%;
+  right: -80%;
+  z-index: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 58%);
+  transform: translateX(-60%);
+  pointer-events: none;
+  animation: stats-sheen 1.6s var(--ease) 0.4s 1 both;
+}
+
+/* 右下角水印：环形图表图标（白色 11%），进入后缓慢漂浮 */
+.stats-hero-mark {
+  position: absolute;
+  right: -22px;
+  bottom: -28px;
+  z-index: 0;
+  color: #ffffff;
+  opacity: 0.11;
+  line-height: 0;
+  pointer-events: none;
+  transform-origin: 80% 80%;
+  -webkit-mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  animation:
+    stats-mark-in 0.6s var(--ease) both,
+    stats-mark-float 7s ease-in-out 0.6s infinite alternate;
+}
+
+.stats-hero-mark .icon {
+  width: 156px;
+  height: 156px;
+}
+
+.stats-hero-nav,
+.stats-hero-sub,
+.stats-hero-body {
+  position: relative;
+  z-index: 1;
+}
+
+.stats-hero-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -8px;
+}
+
+.stats-hero-nav .icon-btn {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.stats-hero-nav .icon-btn:active {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.stats-hero .month-label {
   flex: 1 1 auto;
   min-width: 0;
   text-align: center;
   font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stats-hero .month-label.is-shift {
+  animation: stats-label-in 0.32s var(--ease);
+}
+
+.stats-hero-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.stats-hero-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  opacity: 0.84;
+}
+
+.stats-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-/* 月汇总：复用 .month-summary 三列网格；金额过长时允许折行，不撑破卡片 */
-.stats-summary .summary-value {
+/* 切换月份 / 模式时头卡正文按方向滑入 */
+.stats-hero-body.is-next {
+  animation: stats-slide-next 0.36s var(--ease);
+}
+
+.stats-hero-body.is-prev {
+  animation: stats-slide-prev 0.36s var(--ease);
+}
+
+.stats-amount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
+}
+
+.stats-currency {
+  flex: none;
+  font-size: 22px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.stats-amount {
+  min-width: 0;
+  color: #ffffff;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  transform-origin: left center;
+}
+
+.stats-amount.is-long {
+  font-size: 32px;
+}
+
+.stats-amount.is-very-long {
+  font-size: 26px;
+}
+
+.stats-hero .pop {
+  animation: stats-pop 0.46s var(--ease);
+}
+
+/* 收入 / 结余 / 月均支出：半透明玻璃面板里的几栏 */
+.stats-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.stats-panel.cols-3 {
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.stats-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stats-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.76;
+  white-space: nowrap;
+}
+
+.stats-stat-value {
+  font-size: 16px;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.stats-summary .summary-value.negative {
-  color: var(--expense);
-}
-
-/* 金额很长（如 ¥10000201.99，由 ui.js setAmountText 标记）时缩小字号，让三列汇总的窄格子尽量单行显示 */
-.summary-value.is-long {
+.stats-stat-value.is-long {
   font-size: 14px;
 }
 
-.summary-value.is-very-long {
+.stats-stat-value.is-very-long {
   font-size: 12px;
 }
 
-/* 图表卡片：标题行（标题 + 类型切换） */
-.stats-chart .chart-head {
+/* 头卡的紫色底上 --income 绿对比不够，收入改用更亮的薄荷绿；结余为负用浅珊瑚色 */
+.stats-stat-value.income {
+  color: #c7f9db;
+}
+
+.stats-stat-value.negative {
+  color: #ffd0d2;
+}
+
+.stats-divider {
+  width: 1px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* ---------- 卡片通用：错峰上浮入场；标题行（标题 + 控件 + 提示）---------- */
+.stats-card {
+  animation: stats-rise-in 0.5s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+
+.stats-card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
-.chart-head .card-title {
+.stats-card-head .card-title {
   margin-bottom: 0;
 }
 
-.stats-kind {
-  flex: none;
-  width: 152px;
+.stats-hint {
+  font-size: 12px;
+  color: var(--text-3);
 }
 
-/* 图表通用：SVG 块级显示、宽度自适应容器 */
-.chart {
-  display: block;
-  width: 100%;
-  height: auto;
+.stats-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-/* 环图：固定最大宽度并居中；中心叠加合计金额 */
+/* ---------- 环图：SVG 圆环，扇区 = 圆周上的一段 stroke（dasharray / dashoffset），中心叠加合计 ---------- */
 .donut-wrap {
   position: relative;
-  width: min(160px, 100%);
-  margin: 4px auto 8px;
+  width: min(200px, 100%);
+  margin: 0 auto 10px;
+}
+
+.donut-svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  height: auto;
+  overflow: visible;
+  animation: stats-spin-in 0.8s var(--ease) both;
 }
 
 .donut-track {
-  fill: var(--surface-2);
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 22;
+}
+
+.donut-seg {
+  fill: none;
+  stroke-width: 22;
+  cursor: pointer;
+  transition:
+    stroke-dasharray 0.7s var(--ease),
+    stroke-dashoffset 0.7s var(--ease),
+    stroke-width var(--dur) var(--ease),
+    stroke var(--dur) var(--ease),
+    opacity var(--dur) var(--ease);
+}
+
+/* 新出现的扇区：从 0 长到目标长度（终值写在 stroke-dasharray 特性上，动画只定义起点） */
+.donut-seg.is-new {
+  animation: stats-donut-grow 0.6s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+/* 点按图例 / 扇区时：其余扇区变淡，选中的加粗 */
+.donut-svg.has-focus .donut-seg {
+  opacity: 0.22;
+}
+
+.donut-svg.has-focus .donut-seg.is-active {
+  opacity: 1;
+  stroke-width: 26;
+  filter: drop-shadow(0 0 6px rgba(20, 24, 40, 0.18));
 }
 
 .donut-center {
@@ -3214,175 +3581,966 @@ body.has-keydock .toast-host {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 0 16%;
-  pointer-events: none;
+  padding: 0 22%;
   text-align: center;
+  pointer-events: none;
 }
 
-.donut-center-amount {
+.donut-amount {
   max-width: 100%;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  transform-origin: center;
 }
 
-.donut-center-amount.is-long {
+.donut-amount.is-long {
+  font-size: 18px;
+}
+
+.donut-amount.is-very-long {
   font-size: 15px;
 }
 
-.donut-center-label {
+.donut-count {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--text-2);
 }
 
-/* 图例：图标 | 名称 | 金额 | 百分比 */
+.donut-center .pop {
+  animation: stats-pop 0.46s var(--ease);
+}
+
+/* 没有数据：轨道变成缓慢旋转的虚线环，中心多一个轻轻浮动的图标 */
+.donut-mark {
+  display: none;
+}
+
+.donut-wrap.is-empty .donut-mark {
+  display: inline-flex;
+  color: var(--text-3);
+  animation: stats-mark-bob 2.4s ease-in-out infinite;
+}
+
+.donut-wrap.is-empty .donut-track {
+  stroke: var(--text-3);
+  stroke-width: 5;
+  stroke-dasharray: 0.01 12.556;
+  stroke-linecap: round;
+  opacity: 0.6;
+  transform-origin: 100px 100px;
+  animation: stats-spin-slow 28s linear infinite;
+  transition: stroke-width 0.3s var(--ease), stroke 0.3s var(--ease), opacity 0.3s var(--ease);
+}
+
+/* ---------- 图例：图标 | 名称 + 占比条 | 金额 / 百分比，按金额降序 ---------- */
 .legend {
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
 }
 
-.legend-item {
-  display: flex;
+.legend-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-  font-size: 14px;
+  row-gap: 6px;
+  column-gap: 12px;
+  min-height: 60px;
+  padding: 8px 12px 10px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform 0.12s var(--ease);
 }
 
-.legend-item:first-child {
-  border-top: 0;
+.legend-row[aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--cat), var(--shadow-card);
 }
 
 .legend-icon {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  font-size: 16px;
+  grid-area: 1 / 1 / span 2 / span 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--cat-tint);
+  color: var(--cat);
 }
 
 .legend-icon .icon {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
 .legend-name {
-  flex: 1 1 auto;
+  grid-area: 1 / 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.legend-count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.legend-track {
+  grid-area: 2 / 2;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+/* 占比条：宽度 = 百分比（js 直接写入 style.width）；入场时从左侧横向长出，之后宽度变化走过渡 */
+.legend-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cat);
+  box-shadow: 0 0 8px var(--cat-tint);
+  transform-origin: 0 50%;
+  animation: stats-legend-grow 0.7s var(--ease-out) both;
+  animation-delay: calc(160ms + var(--i, 0) * 50ms);
+  transition: width 0.7s var(--ease);
+}
+
+.legend-right {
+  grid-area: 1 / 3 / span 2 / span 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
 
 .legend-amount {
-  flex: none;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .legend-ratio {
-  flex: none;
-  width: 52px;
-  color: var(--muted);
-  text-align: right;
+  font-size: 12px;
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
-.legend-empty,
-.chart-empty {
-  padding: 8px 0 4px;
+.legend-empty {
+  padding: 12px 0 4px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--text-2);
   text-align: center;
 }
 
-/* 每日柱状图：viewBox 固定、横向拉伸铺满卡片，高度固定 */
-.chart-bars {
-  height: 120px;
+/* ---------- 每日支出柱：整月每天一根，星期 / 日号两行标签；点按后气泡显示金额 ---------- */
+.daily {
+  position: relative;
+  padding-top: 34px;
 }
 
-.chart-bar {
+.bar-value {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  transition: left 0.3s var(--ease);
+  pointer-events: none;
+}
+
+/* 气泡下方的小箭头 */
+.bar-value::after {
+  content: "";
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.bar-value.is-in {
+  animation: stats-tip-in 0.3s var(--ease);
+}
+
+.daily-svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 341 / 120;
+  height: auto;
+  overflow: visible;
+}
+
+.bar {
+  cursor: pointer;
+  transition: opacity var(--dur) var(--ease);
+}
+
+/* 选中某根柱子时其余柱子变淡 */
+.daily-svg.has-selected .bar:not(.is-selected) {
+  opacity: 0.4;
+}
+
+/* 柱子从底部逐根生长：transform-origin 在底边，scaleY 0 → 1，延迟按 --i 递增 */
+.bar-col {
   fill: var(--expense);
-  fill-opacity: 0.85;
+  fill-opacity: 0.5;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: stats-bar-grow 0.6s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 16ms);
+  transition: fill-opacity var(--dur) var(--ease), fill var(--dur) var(--ease);
 }
 
-.chart-axis-line {
+.bar:hover .bar-col,
+.bar.is-selected .bar-col {
+  fill-opacity: 0.95;
+}
+
+.bar.is-max .bar-col {
+  fill: url(#daily-grad-max);
+  fill-opacity: 1;
+}
+
+.bar.is-today .bar-col {
+  fill: url(#daily-grad-today);
+  fill-opacity: 1;
+  filter: drop-shadow(0 0 5px rgba(240, 85, 90, 0.55));
+}
+
+/* 未来日期：最低的浅色短柱 */
+.bar[data-future="true"] .bar-col {
+  fill: var(--border);
+  fill-opacity: 1;
+  filter: none;
+}
+
+.grad-today stop {
+  stop-color: var(--expense);
+}
+
+.grad-today stop:first-child,
+.grad-max stop:first-child {
+  stop-color: #ffa08f;
+}
+
+.grad-max stop {
+  stop-color: var(--expense);
+}
+
+.grad-expense stop {
+  stop-color: var(--expense);
+}
+
+.grad-income stop {
+  stop-color: var(--income);
+}
+
+.grad-expense stop:first-child,
+.grad-income stop:first-child {
+  stop-opacity: 0.42;
+}
+
+.grad-expense stop:last-child,
+.grad-income stop:last-child {
+  stop-opacity: 0;
+}
+
+.daily-labels {
+  display: grid;
+  margin-top: 6px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-wday.is-weekend {
+  color: var(--expense);
+  opacity: 0.75;
+}
+
+.daily-days {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.daily-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.daily-day.is-today {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+  min-width: 24px;
+  padding: 0 5px;
+  background: var(--expense);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 0 3px var(--cat-tint, rgba(240, 85, 90, 0.18));
+}
+
+.daily-day.is-future {
+  opacity: 0.5;
+}
+
+/* ---------- 近 6 个月趋势：双系列平滑折线 + 渐变面积 + 节点；每列是可点的热区 ---------- */
+.trend-svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 330 / 150;
+  height: auto;
+  overflow: visible;
+}
+
+.trend-col {
+  cursor: pointer;
+}
+
+.trend-band {
+  fill: transparent;
+  transition: fill var(--dur) var(--ease);
+}
+
+.trend-col.is-active .trend-band {
+  fill: var(--primary-soft);
+}
+
+.trend-col:focus-visible {
+  outline: none;
+}
+
+.trend-col:focus-visible .trend-band {
+  fill: var(--primary-soft);
+  stroke: var(--primary);
+  stroke-width: 1.5;
+}
+
+.trend-grid line {
   stroke: var(--border);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
 
-/* 横轴刻度：按天数百分比定位 */
-.chart-axis {
-  position: relative;
-  height: 18px;
-  margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.2;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.trend-grid .is-mid {
+  stroke-dasharray: 3 5;
 }
 
-.chart-axis span {
-  position: absolute;
-  top: 0;
-  white-space: nowrap;
-  transform: translateX(-50%);
+.trend-area {
+  stroke: none;
+  animation: stats-fade-in 0.9s var(--ease) 0.4s both;
 }
 
-.chart-axis .is-first {
-  transform: none;
+.trend-area[data-series="expense-area"] {
+  fill: url(#stats-grad-expense);
 }
 
-.chart-axis .is-last {
-  transform: translateX(-100%);
+.trend-area[data-series="income-area"] {
+  fill: url(#stats-grad-income);
 }
 
-/* 趋势图：支出 / 收入并排双柱 + 月份标签 */
-.chart-trend .expense {
+/* 描边动画：pathLength="1" + dasharray 1，dashoffset 从 1 过渡到 0 */
+.trend-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: stats-draw 1.1s var(--ease) 0.1s both;
+}
+
+.trend-line[data-series="expense"] {
+  stroke: var(--expense);
+}
+
+.trend-line[data-series="income"] {
+  stroke: var(--income);
+  animation-delay: 0.3s;
+}
+
+.trend-node {
+  stroke: var(--surface);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: stats-node-in 0.4s var(--ease) both;
+  animation-delay: calc(1s + var(--i, 0) * 40ms);
+  transition: r 0.35s var(--ease);
+}
+
+.trend-node[data-series="expense"] {
   fill: var(--expense);
 }
 
-.chart-trend .income {
+.trend-node[data-series="income"] {
   fill: var(--income);
 }
 
-.chart-label {
-  fill: var(--muted);
-  font-size: 11px;
+.trend-node.is-active {
+  filter: drop-shadow(0 0 4px rgba(20, 24, 40, 0.25));
+  r: 5.5;
 }
 
-.chart-legend {
+/* 选中月份的数值标在节点旁（先用底色描边再填充，叠在线上也清晰）；
+   位置由 JS 写入 transform，切换月份时沿图平滑滑动 */
+.trend-value {
+  font-size: 11px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  animation: stats-fade-in 0.4s var(--ease) both;
+  animation-delay: 0.9s;
+  transition: transform 0.45s var(--ease-out);
+}
+
+.trend-value.expense {
+  fill: var(--expense);
+}
+
+.trend-value.income {
+  fill: var(--income);
+}
+
+.trend-labels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-top: 2px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.trend-labels span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 999px;
+}
+
+.trend-labels .is-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.trend-key {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 4px;
+  gap: 6px 14px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text-2);
 }
 
-.chart-legend span {
+.trend-key-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
-.chart-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+.trend-key-item i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 
-.chart-legend i.expense {
+.trend-key-item.expense i {
   background: var(--expense);
 }
 
-.chart-legend i.income {
+.trend-key-item.income i {
   background: var(--income);
+}
+
+.trend-key-item strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* ---------- 本月报告：四块瓦片（日均 / 最大单笔 / 较上月 / 结余率）+ 预计月末 ---------- */
+.report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.report-tile {
+  --tile: var(--primary);
+  --tile-tint: var(--primary-soft);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 104px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--radius-tile);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  animation: stats-rise-in 0.5s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 0.3s);
+}
+
+button.report-tile {
+  cursor: pointer;
+}
+
+/* 右上角的同色光斑 */
+.report-tile::before {
+  content: "";
+  position: absolute;
+  top: -22px;
+  right: -22px;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--tile-tint);
+}
+
+.report-tile.max {
+  --tile: var(--expense);
+  --tile-tint: rgba(240, 85, 90, 0.14);
+}
+
+.report-tile.mom,
+.report-tile.rate {
+  --tile: var(--income);
+  --tile-tint: rgba(22, 163, 74, 0.14);
+}
+
+.report-icon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--tile);
+  box-shadow: 0 2px 6px rgba(20, 24, 40, 0.08);
+}
+
+.report-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.report-value {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  transform-origin: left center;
+}
+
+.report-value.is-long {
+  font-size: 18px;
+}
+
+.report-value.is-very-long {
+  font-size: 15px;
+}
+
+.report-value.down {
+  color: var(--income);
+}
+
+.report-value.up {
+  color: var(--expense);
+}
+
+.report-value.pop {
+  animation: stats-pop 0.46s var(--ease);
+}
+
+.report-note {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-projected {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-tile);
+  background: linear-gradient(135deg, var(--primary-soft), rgba(124, 58, 237, 0.08));
+}
+
+.report-proj-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.report-proj-head .report-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.report-proj-value {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-proj-value.is-long {
+  font-size: 16px;
+}
+
+.report-proj-track {
+  height: 8px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(79, 70, 229, 0.14);
+  overflow: hidden;
+}
+
+/* 进度 = 已过天数 / 当月天数 */
+.report-proj-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--grad-primary);
+  transition: width 0.8s var(--ease);
+}
+
+.report-proj-foot {
+  display: block;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* ---------- 年度图表：12 个月分组柱（收入浅绿 / 支出珊瑚），当前月高亮，虚线为月均支出 ---------- */
+.year-svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 341 / 150;
+  height: auto;
+  overflow: visible;
+}
+
+.year-bar {
+  cursor: pointer;
+}
+
+.year-band {
+  fill: var(--primary-soft);
+}
+
+.year-bar .income,
+.year-bar .expense {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: stats-bar-grow 0.6s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+  transition: fill-opacity var(--dur) var(--ease);
+}
+
+.year-bar .income {
+  fill: var(--income);
+  fill-opacity: 0.35;
+}
+
+.year-bar .expense {
+  fill: var(--expense);
+  fill-opacity: 0.7;
+}
+
+.year-bar:hover .income,
+.year-bar:hover .expense {
+  fill-opacity: 1;
+}
+
+.year-bar.is-current .income {
+  fill-opacity: 0.95;
+}
+
+.year-bar.is-current .expense {
+  fill: url(#year-grad-expense);
+  fill-opacity: 1;
+}
+
+.year-hit {
+  cursor: pointer;
+}
+
+.year-avg {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.year-labels {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  margin-top: 4px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.year-labels span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 999px;
+}
+
+.year-labels .is-current {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+/* ---------- 统计页动效（prefers-reduced-motion 由文件前方的全局规则降级） ---------- */
+@keyframes stats-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 柱子逐根生长 */
+@keyframes stats-bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* 趋势线描边 */
+@keyframes stats-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes stats-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.08);
+  }
+  70% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes stats-tip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes stats-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes stats-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes stats-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes stats-sheen {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(60%);
+  }
+}
+
+@keyframes stats-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-12deg);
+  }
+  to {
+    opacity: 0.11;
+    transform: none;
+  }
+}
+
+@keyframes stats-mark-float {
+  from {
+    transform: translateY(0) rotate(0deg);
+  }
+  to {
+    transform: translateY(-8px) rotate(5deg);
+  }
+}
+
+/* 新扇区从 0 长到目标长度（502.65 = 环图周长 2π×80） */
+@keyframes stats-donut-grow {
+  from {
+    stroke-dasharray: 0 502.65;
+  }
+}
+
+/* 图例占比条从左向右长出 */
+@keyframes stats-legend-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* 空数据时虚线轨道缓慢旋转；中心图标上下浮动 */
+@keyframes stats-spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes stats-mark-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* 环图入场：轻微旋转 + 放大 */
+@keyframes stats-spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-70deg) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes stats-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes stats-node-in {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ---------- 设置页（js/views/settings.js） ---------- */
