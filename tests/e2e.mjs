@@ -56,6 +56,14 @@ export async function launchApp({ viewport, colorScheme = 'light', initScript, u
   });
   if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.setDefaultNavigationTimeout(20000);
+  // watchdog: a hung test must never block the serial loop (run-all kills at 240s; this closes the browser first)
+  const watchdog = setTimeout(() => {
+    console.error('\n!! e2e 用例超过 200s 未结束，强制结束');
+    browser.close().finally(() => process.exit(124));
+  }, 200000);
+  watchdog.unref();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + (e.stack || e.message)));
   page.on('console', (m) => {
@@ -70,6 +78,7 @@ export async function launchApp({ viewport, colorScheme = 'light', initScript, u
     errors,
     noErrors: (label = '') => assert(errors.length === 0, `${label}page errors:\n${errors.join('\n')}`),
     close: async () => {
+      clearTimeout(watchdog);
       await browser.close();
       await srv.close();
     },

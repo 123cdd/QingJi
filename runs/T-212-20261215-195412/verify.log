@@ -1,0 +1,17 @@
+
+===== t212.mjs =====
+
+== T-212 账户余额 / 常用分类 / 月度报告 ==
+  ok   T-212.1  store.getAccounts()：默认四个账户（现金/微信/支付宝/银行卡，id 同名，initialCents 0，order 1..4），返回深拷贝
+  ok   T-212.2  store.setAccountInitial(id, cents)：校验（未知账户 / 非整数 / 负数 → 中文错误），持久化，通知订阅者，随 exportJSON / importJSON 往返
+  ok   T-212.3  stats.accountBalances(records, accounts)：按 order 排序，balance = initial + income − expense，忽略未知账户
+  ok   T-212.4  stats.frequentCategories(records, categories, { limit, sinceDate })：sinceDate（含）之后按笔数降序，并列按最近日期，再按 order；排除隐藏分类；返回分类对象
+  ok   T-212.5  stats.monthReport(records, prevRecords, { year, month, daysInMonth, today })：只统计该月支出/收入，给出日均、最大单笔、环比、结余率、预计月末支出
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t212.mjs  0.1s
+1/1 files passed
+
+[exit code: 0]

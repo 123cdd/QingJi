@@ -325,8 +325,8 @@
       "id": "T-212",
       "title": "数据层扩展：账户初始余额、账户余额、常用分类、本月报告",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/store.js",
         "js/stats.js"
@@ -337,7 +337,13 @@
         "stats.accountBalances(records, accounts) 返回按账户 order 排序的 {id,name,initialCents,incomeCents,expenseCents,balanceCents}，忽略未知账户",
         "stats.frequentCategories(records, categories, {limit, sinceDate}) 按笔数降序（同票数取最近一笔更近者），排除隐藏分类，返回分类对象",
         "stats.monthReport(records, prevRecords, {year, month, daysInMonth, today}) 返回 {expenseCents, incomeCents, expenseCount, avgDailyCents, maxExpenseCents, maxExpenseRecordId, momRatio, savingsRate, projectedExpenseCents}，上月无支出时 momRatio 为 null，无收入时 savingsRate 为 null"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T00:45:07.031Z",
+        "exitCode": 0,
+        "log": "runs/T-212-20261215-195412/verify.log",
+        "seconds": 0.1
+      }
     },
     {
       "id": "T-213",
