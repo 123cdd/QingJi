@@ -977,42 +977,285 @@ a.chip,
 .add-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 16px;
+  /* 不是一整张白卡：头卡 / 常用 / 最近 / 分类网格等直接铺在页面背景上，间距由各区块的 margin-top 控制 */
+  padding: 8px 16px 0;
 }
 
 .add-form input {
   width: 100%;
 }
 
-/* 金额显示：货币符号放在 amount 元素外面，amount 的文本只有数字 */
-.add-amount-row {
+.add-blocks {
+  display: contents;
+}
+
+/* ---------- 头卡（DESIGN.md §4 渐变头卡 / §5 记一笔）----------
+ * 渐变随收支类型切换：--hero-grad 取 --grad-expense / --grad-income，上面叠两层径向高光和一层底部压暗（保证白色小字可读）。
+ * 光晕沿用 --shadow-hero 令牌，在头卡上按类型换成同色光晕；切换类型时 js/views/add.js 会加一层 .hero-fade 让旧渐变淡出。
+ */
+.add-hero {
+  --hero-grad: var(--grad-expense);
+  --shadow-hero: 0 14px 34px rgba(240, 85, 90, 0.38);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 18px 12px;
+  border-radius: 24px;
+  color: #ffffff;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
+    var(--hero-grad);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
+}
+
+.add-hero[data-kind="income"] {
+  --hero-grad: var(--grad-income);
+  --shadow-hero: 0 14px 34px rgba(22, 163, 74, 0.36);
+}
+
+/* 深色模式：页面底色更深，光晕提亮一些 */
+[data-theme="dark"] .add-hero {
+  --shadow-hero: 0 14px 36px rgba(255, 107, 112, 0.4);
+}
+
+[data-theme="dark"] .add-hero[data-kind="income"] {
+  --shadow-hero: 0 14px 36px rgba(52, 211, 153, 0.36);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .add-hero {
+    --shadow-hero: 0 14px 36px rgba(255, 107, 112, 0.4);
+  }
+
+  :root:not([data-theme="light"]) .add-hero[data-kind="income"] {
+    --shadow-hero: 0 14px 36px rgba(52, 211, 153, 0.36);
+  }
+}
+
+/* 进入页面时从左上向右扫过一道高光（只播一次；关闭动效时停在卡片外，不可见） */
+.add-hero::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80%;
+  right: -80%;
+  z-index: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 58%);
+  transform: translateX(-60%);
+  pointer-events: none;
+  animation: add-sheen 1.6s var(--ease) 0.4s 1 both;
+}
+
+/* 右下角水印：当前分类的大图标（白色 16% 不透明度），换分类时淡入 */
+.hero-mark {
+  position: absolute;
+  right: 12px;
+  bottom: 2px;
+  z-index: 0;
+  color: #ffffff;
+  opacity: 0.16;
+  line-height: 0;
+  pointer-events: none;
+}
+
+.hero-mark .icon {
+  width: 96px;
+  height: 96px;
+}
+
+.hero-mark.is-in {
+  /* 进入后缓慢上下漂浮（接在淡入之后；prefers-reduced-motion 时由全局规则停掉） */
+  animation: add-mark-in var(--dur) var(--ease), add-mark-float 7s ease-in-out 0.6s infinite alternate;
+}
+
+/* 类型切换时盖在旧渐变上的过渡层：js/views/add.js 写入切换前的背景图，淡出后移除；
+ * 基础 opacity 为 0，关闭动效（animationend 不会触发）时也不会遮住新渐变 */
+.hero-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  animation: add-hero-fade 0.5s var(--ease) both;
+}
+
+.hero-top,
+.hero-body {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+/* 收支切换：磨砂玻璃轨道 + 白色滑块（.add-kind::before）随 data-kind 滑动，选中项文字用类型色 */
+.add-hero .segmented {
+  flex: none;
+  width: 168px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.add-kind {
+  position: relative;
+}
+
+.add-kind::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 6px);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(20, 24, 40, 0.18);
+  transition: transform var(--dur) var(--ease);
+  pointer-events: none;
+}
+
+.add-hero[data-kind="income"] .add-kind::before {
+  transform: translateX(calc(100% + 4px));
+}
+
+.add-kind button {
+  position: relative;
+  z-index: 1;
+}
+
+.add-hero .segmented button {
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 600;
+}
+
+.add-hero .segmented button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--expense);
+}
+
+.add-hero[data-kind="income"] .segmented button[aria-pressed="true"] {
+  color: var(--income);
+}
+
+/* 今日小结（只读）：今日笔数 + 合计 */
+.hero-today {
+  display: inline-flex;
+  margin-left: auto;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.hero-today-label {
+  font-size: 12px;
+  opacity: 0.82;
+}
+
+.hero-today-value {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hero-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  opacity: 0.82;
+}
+
+.hero-amount-row {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  padding: 0 4px;
 }
 
-.add-currency {
+.hero-currency {
   flex: none;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--muted);
+  font-size: 22px;
+  font-weight: 700;
+  opacity: 0.9;
 }
 
+/* 金额显示：货币符号放在旁边的 .hero-currency 里，amount 的文本只有数字（整数部分千分位）；小数部分字号略小 */
 .add-amount {
-  flex: 1 1 auto;
+  display: block;
   min-width: 0;
-  font-size: 36px;
-  line-height: 1.2;
+  color: #ffffff;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  transform-origin: left center;
+}
+
+.add-amount .amt-frac {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* 金额很长时缩小字号，避免折行（阈值与 ui.js setAmountText 一致） */
+.add-amount.is-long {
+  font-size: 32px;
+}
+
+.add-amount.is-very-long {
+  font-size: 28px;
+}
+
+/* 保存成功：金额弹跳一次（js/views/add.js 加 .pop） */
+.add-amount.pop {
+  animation: add-pop 0.5s var(--ease);
+}
+
+/* 摘要：分类 · 账户 · 日期 */
+.hero-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-size: 13px;
+  font-weight: 500;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.hero-summary .sep {
+  opacity: 0.55;
 }
 
 /* 分类网格（DESIGN.md §5）：固定 5 列，名称过长时省略 */
 .add-categories {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px 2px;
+  gap: 6px 2px;
+  margin-top: 10px;
 }
 
 /* 分类按钮：图标圆 + 名称；选中态有 2px --primary 描边环（画在图标圆上） */
@@ -1021,10 +1264,10 @@ a.chip,
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  min-height: 60px;
-  padding: 7px 3px 5px;
+  min-height: 62px;
+  padding: 6px 2px 4px;
   border: 1px solid transparent;
   border-radius: 16px;
   background: transparent;
@@ -1046,6 +1289,7 @@ a.chip,
   background: var(--primary-soft);
   color: var(--primary);
   font-weight: 600;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.12);
 }
 
 /* 选中环：2px --primary-soft 间隙 + 2px --primary 外环（tests/t211 检查图标圆的 box-shadow） */
@@ -1054,6 +1298,7 @@ a.chip,
 }
 
 .category-icon {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -1070,6 +1315,19 @@ a.chip,
   height: 22px;
 }
 
+/* 选中角标：图标圆右上角的主色对勾（与描边环一起让选中态一眼可见） */
+.category-btn[aria-pressed="true"] .category-icon::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px 10px no-repeat;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
 .category-name {
   display: block;
   max-width: 100%;
@@ -1078,11 +1336,356 @@ a.chip,
   white-space: nowrap;
 }
 
-/* 账户 chip 行（chip 复用 .pill） */
-.add-accounts {
+/* 选中 chip / 分类 / 账户时弹一下（js/views/add.js 加 .is-bounce，animationend 后移除） */
+.is-bounce {
+  animation: add-bounce 0.34s var(--ease);
+}
+
+/* ---------- 常用分类 / 最近记录（没有记录时整个区块不渲染）---------- */
+.add-block {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.add-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
+  padding: 0 2px;
+}
+
+.add-block-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.add-block-title::before {
+  content: "";
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--grad-primary);
+}
+
+.add-block-hint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+/* 常用分类 chips：一行横向滑动（不换行、不出滚动条），选中态复用 .chip[aria-pressed] */
+.freq-row {
+  display: flex;
+  gap: 6px;
+  margin: -2px;
+  padding: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.freq-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* 行首的“常用”标签：与 chips 同高，不占单独一行 */
+.freq-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.freq-chip {
+  flex: none;
+  gap: 6px;
+  padding: 0 12px 0 5px;
+}
+
+.freq-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.freq-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* 最近记录：三张并排的紧凑卡片（图标 + 备注或分类名 / 账户 + 金额），点一下回填 */
+.recent-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.recent-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.recent-item:active {
+  background: var(--surface-2);
+}
+
+.recent-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.recent-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
+.recent-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.recent-title {
+  flex: 1 1 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.recent-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  max-width: 100%;
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.recent-account {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-amount {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-amount.expense {
+  color: var(--expense);
+}
+
+.recent-amount.income {
+  color: var(--income);
+}
+
+/* ---------- 备注 / 日期：两个胶囊 ---------- */
+.add-fields {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.add-pill {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.add-pill > .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+/* 胶囊里的输入框：透明、无边框，撑满胶囊（高度 ≥ 44） */
+.add-pill input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+}
+
+.add-pill:focus-within {
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 0 0 4px var(--primary);
+}
+
+.add-pill:focus-within > .icon {
+  color: var(--primary);
+}
+
+.add-date {
+  flex: none;
+}
+
+.date-text {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* 原生日期输入框透明地铺满整个胶囊：点胶囊任意位置都能打开系统日期选择器，显示交给 .date-text */
+.add-date input[type="date"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ---------- 账户：四张并排的小卡（图标 / 名称 / 余额），选中态为紫色渐变 ---------- */
+.add-accounts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.add-account {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.add-account > .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-bottom: 2px;
+}
+
+.account-name,
+.account-balance {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-balance {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-balance.negative {
+  color: var(--expense);
+}
+
+.account-balance.positive {
+  color: var(--income);
+}
+
+.add-account[aria-pressed="true"] {
+  background: var(--grad-primary);
+  color: var(--on-primary);
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.3);
+}
+
+.add-account[aria-pressed="true"] > .icon,
+.add-account[aria-pressed="true"] .account-balance {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* ---------- 吸底键盘区：金额键盘（左）+ “再记一笔 / 保存”（右）----------
+ * sticky 贴在 Tab 栏上方：内容再多，键盘和“保存 / 再记”一行首屏就能点到；
+ * 半透明毛玻璃背景 + 顶部阴影，盖住下方内容时看得出还能往上滚。 */
+.keydock {
+  position: sticky;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin: 12px -16px 0;
+  padding: 8px 16px;
+  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 -10px 24px rgba(20, 24, 40, 0.05);
+}
+
+.keydock .keypad {
+  flex: 4 1 0;
+  min-width: 0;
 }
 
 /* 金额键盘：4 列 × 3 行，每个按键 ≥ 44×44；容器中心点落在列间空隙上，点到容器本身不会误触按键 */
@@ -1112,13 +1715,207 @@ a.chip,
 }
 
 .keypad [data-key="back"] {
-  color: var(--muted);
+  color: var(--text-2);
 }
 
-/* 保存：底部通栏大按钮 */
-.add-save {
-  min-height: 52px;
+.keydock .keypad [data-key] {
+  height: 50px;
+  min-height: 50px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--surface), var(--surface-2));
+  font-size: 22px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 24, 40, 0.08), inset 0 -2px 0 rgba(20, 24, 40, 0.05);
+}
+
+.keydock .keypad [data-key]:active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: none;
+}
+
+.keydock .keypad [data-key="back"] .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.dock-actions {
+  display: flex;
+  flex: 1.2 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 再记一笔：保存后保留分类 / 账户 / 备注，只清零金额 */
+.add-save-again {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.add-save-again:active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* 保存：键盘右侧的渐变主按钮，与“再记一笔”上下叠放 */
+.keydock .add-save {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 14px;
   font-size: 17px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.32);
+}
+
+.keydock .add-save .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* 记一笔页挂载时 body 带 has-keydock：#view 不再额外留底部空白（键盘区自己贴着 Tab 栏），提示条抬到键盘上方 */
+body.has-keydock #view {
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+}
+
+/* --keydock-h = 吸底键盘区的高度（3 行按键 + 间距 + 上下内边距），矮屏模式在文件后面改写 */
+body.has-keydock {
+  --keydock-h: 178px;
+}
+
+body.has-keydock .toast-host {
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--keydock-h) + 8px);
+}
+
+/* ---------- 记一笔页动效（DESIGN.md §4.1；prefers-reduced-motion 由文件前方的全局规则降级）---------- */
+
+/* 头卡高光扫过 */
+@keyframes add-sheen {
+  from { transform: translateX(-60%); }
+  to { transform: translateX(60%); }
+}
+
+/* 分类水印淡入 */
+@keyframes add-mark-in {
+  from { opacity: 0; transform: scale(0.6) rotate(-12deg); }
+  to { opacity: 0.16; transform: none; }
+}
+
+/* 分类水印漂浮：从淡入的结束状态（transform: none）出发，幅度很小 */
+@keyframes add-mark-float {
+  from { transform: translateY(0) rotate(0deg); }
+  to { transform: translateY(-6px) rotate(4deg); }
+}
+
+/* 收支切换：旧渐变淡出 */
+@keyframes add-hero-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 保存成功：金额弹跳一次 */
+@keyframes add-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14); }
+  70% { transform: scale(0.97); }
+  100% { transform: scale(1); }
+}
+
+/* 选中 chip / 分类 / 账户时的弹性 */
+@keyframes add-bounce {
+  0% { transform: scale(0.94); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+/* ---------- 矮屏（可视高度 ≤ 760px，如浏览器标签页里的 Pixel 5）：整体收紧，让头卡 + 常用 + 最近 + 三行分类
+ * 都落在键盘区上方，首屏不用滚动就能选完分类；按键仍 ≥ 44×44 ---------- */
+@media (max-height: 760px) {
+  body.has-keydock {
+    --keydock-h: 172px;
+  }
+
+  .add-hero {
+    padding: 6px 16px 8px;
+  }
+
+  .add-amount {
+    font-size: 36px;
+  }
+
+  .add-amount.is-long {
+    font-size: 30px;
+  }
+
+  .hero-label {
+    line-height: 16px;
+  }
+
+  .hero-summary {
+    line-height: 17px;
+  }
+
+  .add-categories,
+  .add-block,
+  .add-fields,
+  .add-accounts {
+    margin-top: 8px;
+  }
+
+  .category-btn {
+    gap: 2px;
+    min-height: 56px;
+    padding: 3px 2px 1px;
+    line-height: 16px;
+  }
+
+  .category-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .add-pill {
+    min-height: 46px;
+  }
+
+  .add-account {
+    gap: 0;
+    padding: 6px 4px;
+  }
+
+  .add-account > .icon {
+    width: 16px;
+    height: 16px;
+    margin-bottom: 0;
+  }
+
+  .recent-item {
+    padding: 6px 8px;
+  }
+
+  .recent-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .keydock .keypad [data-key],
+  .add-save-again {
+    height: 48px;
+    min-height: 48px;
+  }
 }
 
 /* ---------- 明细页（js/views/list.js） ---------- */
