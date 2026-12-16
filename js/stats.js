@@ -1,4 +1,4 @@
-// js/stats.js — 统计层：月汇总、分类占比、每日序列、月度趋势、预算进度
+// js/stats.js — 统计层：月汇总、分类占比、每日序列、月度趋势、预算进度、账户余额、常用分类、本月报告
 // 全部是纯函数：不碰 DOM 和存储、不取全局状态、不修改入参（唯一例外：budgetProgress 省略 today 时读系统时钟）。
 // 金额一律为整数分（见 money.js）。参数约定：年月、收支类型等查询参数不合法时抛中文 Error（调用方的 bug 应尽早暴露）；
 // 记录、分类里的坏条目（金额不是正整数、日期不存在、找不到分类等）则跳过或用占位值，不让一条脏数据拖垮整个统计页。
@@ -29,6 +29,11 @@ function monthId(year, month) {
 // 参数省略（undefined / null）时返回 true
 function isAbsent(value) {
   return value === undefined || value === null;
+}
+
+// 日期降序比较（同为 'YYYY-MM-DD' 格式，直接按字符串比较）
+function descend(a, b) {
+  return a < b ? 1 : a > b ? -1 : 0;
 }
 
 // 把年月参数统一成 { year, month }：接受 { year, month }、'YYYY-MM'、'YYYY-MM-DD' 或 Date（取本地年月）；不合法时抛中文 Error
@@ -316,5 +321,143 @@ export function budgetProgress(records, options) {
     daysTotal,
     daysLeft,
     dailyAllowance: remaining > 0 && daysLeft > 0 ? Math.floor(remaining / daysLeft) : 0,
+  };
+}
+
+// ---------- 账户余额 / 常用分类 / 本月报告 ----------
+
+/**
+ * 各账户的余额汇总。
+ * @param {Array<object>} records 记录数组；金额不是正整数、日期不合法等坏记录会被跳过
+ * @param {Array<{id: string, name?: string, initialCents?: number, order?: number}>} accounts 账户表
+ * @returns {Array<{id: string, name: string, initialCents: number, incomeCents: number, expenseCents: number, balanceCents: number}>}
+ *   按账户的 order 升序（没有 order 的排在最后，再按传入顺序）；id 重复的账户只保留第一个；
+ *   记录的 account 字段与账户的 id 或 name 相同即计入该账户，匹配不到任何账户的记录忽略；
+ *   单位均为分；balanceCents = initialCents + incomeCents - expenseCents；initialCents 不是非负整数时按 0
+ */
+export function accountBalances(records, accounts) {
+  checkRecords(records);
+  if (!Array.isArray(accounts)) throw new Error('账户表不合法，应为账户数组');
+  const entries = [];
+  const seen = new Set();
+  accounts.forEach((account, index) => {
+    if (!account || typeof account !== 'object' || typeof account.id !== 'string' || !account.id || seen.has(account.id)) return;
+    seen.add(account.id);
+    entries.push({ account, index });
+  });
+  // 记录的 account 字段存的是账户名；默认账户的 id 与 name 相同，两种写法都能匹配
+  const lookup = new Map();
+  const rows = entries.map(({ account }) => {
+    const initialCents = Number.isInteger(account.initialCents) && account.initialCents >= 0 ? account.initialCents : 0;
+    const row = {
+      id: account.id,
+      name: typeof account.name === 'string' && account.name ? account.name : account.id,
+      initialCents,
+      incomeCents: 0,
+      expenseCents: 0,
+      balanceCents: initialCents,
+    };
+    for (const key of [account.id, account.name]) {
+      if (typeof key === 'string' && key && !lookup.has(key)) lookup.set(key, row);
+    }
+    return row;
+  });
+  for (const record of records) {
+    if (!isCountable(record)) continue;
+    const row = lookup.get(record.account);
+    if (!row) continue;
+    if (record.kind === 'expense') row.expenseCents += record.amountCents;
+    else row.incomeCents += record.amountCents;
+  }
+  for (const row of rows) row.balanceCents = row.initialCents + row.incomeCents - row.expenseCents;
+  // 分类式的稳定排序：order 升序（没有则排最后），再按传入顺序
+  const orderOf = (account) => (Number.isInteger(account.order) ? account.order : Infinity);
+  return entries
+    .map((entry, position) => ({ ...entry, row: rows[position] }))
+    .sort((a, b) => orderOf(a.account) - orderOf(b.account) || a.index - b.index)
+    .map(({ row }) => row);
+}
+
+/**
+ * 常用分类：某日期之后各分类的记录笔数排名（收入、支出都算）。
+ * @param {Array<object>} records 记录数组；坏记录会被跳过
+ * @param {Array<{id: string, order?: number, hidden?: boolean}>} categories 分类表
+ * @param {{limit?: number, sinceDate?: string}} [options] limit 为最多返回的个数（默认 8）；sinceDate 为起始日期 'YYYY-MM-DD'（含当天），省略表示不限
+ * @returns {Array<object>} 分类对象的浅拷贝数组，按笔数降序；笔数相同时最近一笔更近者在前，再按分类表的 order 升序、id 升序；
+ *   hidden 分类以及分类表里没有的分类不返回；没有符合条件的记录时为 []
+ */
+export function frequentCategories(records, categories, options) {
+  checkRecords(records);
+  const { limit, sinceDate } = options && typeof options === 'object' ? options : {};
+  const max = isAbsent(limit) ? 8 : limit;
+  if (!Number.isInteger(max) || max < 0) throw new Error('数量上限必须是不小于 0 的整数');
+  if (!isAbsent(sinceDate) && (typeof sinceDate !== 'string' || !isValidDate(sinceDate))) throw new Error('起始日期不合法，应为 YYYY-MM-DD');
+  const index = categoryIndex(categories);
+  // categoryId → { count, last }：笔数与最近一笔的日期
+  const groups = new Map();
+  for (const record of records) {
+    if (!isCountable(record)) continue;
+    if (typeof sinceDate === 'string' && record.date < sinceDate) continue;
+    const group = groups.get(record.categoryId) || { count: 0, last: '' };
+    group.count += 1;
+    if (record.date > group.last) group.last = record.date;
+    groups.set(record.categoryId, group);
+  }
+  const items = [];
+  for (const [categoryId, group] of groups) {
+    const category = index.get(categoryId);
+    if (!category || category.hidden === true) continue;
+    items.push({ categoryId, category, ...group });
+  }
+  // 分类表里的 order（没有则排在最后），用于笔数、最近日期都相同时的稳定排序
+  const orderOf = (item) => (Number.isInteger(item.category.order) ? item.category.order : Infinity);
+  const compareId = (a, b) => (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0);
+  items.sort((a, b) => b.count - a.count || descend(a.last, b.last) || orderOf(a) - orderOf(b) || compareId(a, b));
+  return items.slice(0, max).map((item) => ({ ...item.category }));
+}
+
+/**
+ * 本月报告：只统计 year-month 这个月的记录，并用上个月的记录计算环比。
+ * @param {Array<object>} records 记录数组；坏记录会被跳过
+ * @param {Array<object>} prevRecords 记录数组（只会取其中属于上个月的记录；直接传全部记录也可以）
+ * @param {{year: number, month: number, daysInMonth?: number, today: number}} options
+ *   today 为本月已过的天数（1 起的整数）；daysInMonth 为当月天数，省略时按 year / month 计算
+ * @returns {{expenseCents: number, incomeCents: number, expenseCount: number, avgDailyCents: number,
+ *   maxExpenseCents: number, maxExpenseRecordId: string|null, momRatio: number|null, savingsRate: number|null, projectedExpenseCents: number}}
+ *   金额单位均为分；avgDailyCents = round(expenseCents / today)；projectedExpenseCents = avgDailyCents × daysInMonth；
+ *   momRatio = (本月支出 − 上月支出) / 上月支出，上月支出为 0 时为 null；
+ *   savingsRate = (incomeCents − expenseCents) / incomeCents，收入为 0 时为 null；
+ *   maxExpenseRecordId 为本月最大支出记录的 id（金额并列取先遇到的那条），没有支出时为 null、maxExpenseCents 为 0
+ */
+export function monthReport(records, prevRecords, options) {
+  checkRecords(records);
+  checkRecords(prevRecords);
+  const opts = options && typeof options === 'object' ? options : {};
+  const ym = toYearMonth(opts);
+  if (!Number.isInteger(opts.today) || opts.today < 1) throw new Error('今天日期不合法，应为不小于 1 的整数（本月第几天）');
+  const total = isAbsent(opts.daysInMonth) ? daysInMonth(ym.year, ym.month) : opts.daysInMonth;
+  if (!Number.isInteger(total) || total < 1) throw new Error('当月天数不合法，应为正整数');
+  const sum = { expense: 0, income: 0 };
+  let expenseCount = 0;
+  let max = null;
+  for (const record of recordsOfMonth(records, ym.year, ym.month)) {
+    addByKind(sum, record);
+    if (record.kind === 'expense') {
+      expenseCount += 1;
+      if (!max || record.amountCents > max.amountCents) max = record;
+    }
+  }
+  const prevExpense = summarize(prevRecords, shiftMonth(ym, -1)).expense;
+  const avgDailyCents = Math.round(sum.expense / opts.today);
+  return {
+    expenseCents: sum.expense,
+    incomeCents: sum.income,
+    expenseCount,
+    avgDailyCents,
+    maxExpenseCents: max ? max.amountCents : 0,
+    maxExpenseRecordId: max ? max.id : null,
+    momRatio: prevExpense > 0 ? (sum.expense - prevExpense) / prevExpense : null,
+    savingsRate: sum.income > 0 ? (sum.income - sum.expense) / sum.income : null,
+    projectedExpenseCents: avgDailyCents * total,
   };
 }

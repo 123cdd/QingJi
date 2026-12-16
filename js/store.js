@@ -1,9 +1,9 @@
-// js/store.js — 存储层：localStorage 持久化 + 记录/分类/预算/设置的 CRUD + 导入导出 + 订阅通知
+// js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
-// 持久化：键 qingji.v1，内容 { version: 1, records, categories, budgets: { 'YYYY-MM': 分 }, settings }，每次变更整体写回。
+// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings }，每次变更整体写回。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
-import { createRecord, validateRecord } from './domain.js';
+import { ACCOUNTS, createRecord, validateRecord } from './domain.js';
 
 export const STORAGE_KEY = 'qingji.v1';
 
@@ -12,6 +12,8 @@ const THEMES = ['auto', 'light', 'dark'];
 const KINDS = ['expense', 'income'];
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
+// 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
+const DEFAULT_ACCOUNTS = Object.freeze(ACCOUNTS.map((id, index) => Object.freeze({ id, name: id, initialCents: 0, order: index + 1 })));
 // 允许通过 updateRecord / updateCategory 的 patch 修改的字段（id、builtin、时间戳等不能被 patch 改动）
 const RECORD_FIELDS = ['kind', 'amountCents', 'categoryId', 'date', 'note', 'account'];
 const CATEGORY_FIELDS = ['name', 'icon', 'kind', 'color'];
@@ -89,8 +91,36 @@ function normalizeCategory(raw, fallbackOrder) {
   };
 }
 
+// 统一账户的字段形状：name 缺省用 id；initialCents 不是非负整数时按 0
+function normalizeAccount(raw, fallbackOrder) {
+  return {
+    id: raw.id,
+    name: typeof raw.name === 'string' && raw.name ? raw.name : raw.id,
+    initialCents: Number.isInteger(raw.initialCents) && raw.initialCents >= 0 ? raw.initialCents : 0,
+    order: Number.isInteger(raw.order) ? raw.order : fallbackOrder,
+  };
+}
+
+// 默认四账户的深拷贝
+function defaultAccounts() {
+  return DEFAULT_ACCOUNTS.map((account) => ({ ...account }));
+}
+
+// 从本地存储恢复账户表：字段缺失 / 不是数组 / 没有一条有效账户时回退默认四账户；id 重复时先出现的优先
+function normalizeAccounts(raw) {
+  if (!Array.isArray(raw)) return defaultAccounts();
+  const accounts = [];
+  const seen = new Set();
+  raw.forEach((item, index) => {
+    if (!isObject(item) || typeof item.id !== 'string' || !item.id || seen.has(item.id)) return;
+    seen.add(item.id);
+    accounts.push(normalizeAccount(item, index + 1));
+  });
+  return accounts.length ? accounts : defaultAccounts();
+}
+
 function defaultState() {
-  return { records: [], categories: defaultCategories(), budgets: {}, settings: { ...DEFAULT_SETTINGS } };
+  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS } };
 }
 
 // ---------- 存储后端 ----------
@@ -149,6 +179,7 @@ function loadState(backend) {
   return {
     records,
     categories: categories.length ? categories : defaultCategories(),
+    accounts: normalizeAccounts(parsed.accounts),
     budgets: normalizeBudgets(parsed.budgets),
     settings: normalizeSettings(parsed.settings),
   };
@@ -167,7 +198,8 @@ function csvCell(value) {
  * @returns {{
  *   listRecords: Function, getRecord: Function, addRecord: Function, updateRecord: Function, deleteRecord: Function,
  *   getCategories: Function, getCategory: Function, addCategory: Function, updateCategory: Function,
- *   setCategoryHidden: Function, deleteCategory: Function, getBudget: Function, setBudget: Function,
+ *   setCategoryHidden: Function, deleteCategory: Function, getAccounts: Function, setAccountInitial: Function,
+ *   getBudget: Function, setBudget: Function,
  *   getSettings: Function, updateSettings: Function, exportJSON: Function, importJSON: Function,
  *   exportCSV: Function, clearAll: Function, subscribe: Function
  * }}
@@ -179,11 +211,12 @@ export function createStore(storage) {
 
   const findRecordIndex = (id) => state.records.findIndex((record) => record.id === id);
   const findCategoryIndex = (id) => state.categories.findIndex((category) => category.id === id);
+  const findAccountIndex = (id) => state.accounts.findIndex((account) => account.id === id);
   const categoryIsUsed = (id) => state.records.some((record) => record.categoryId === id);
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, budgets: state.budgets, settings: state.settings };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -343,6 +376,27 @@ export function createStore(storage) {
     return true;
   }
 
+  // ---------- 账户 ----------
+
+  // 账户表（深拷贝）：按 order 升序，order 相同的按存储顺序
+  function getAccounts() {
+    return state.accounts
+      .map((account, index) => ({ account, index }))
+      .sort((a, b) => a.account.order - b.account.order || a.index - b.index)
+      .map(({ account }) => ({ ...account }));
+  }
+
+  // 设置某账户的初始余额（分）；账户不存在、金额不是不小于 0 的整数时抛中文 Error
+  function setAccountInitial(id, cents) {
+    const index = findAccountIndex(id);
+    if (index === -1) throw new Error(`找不到账户「${String(id)}」`);
+    if (!Number.isInteger(cents) || cents < 0) throw new Error('初始余额必须是不小于 0 的整数（单位：分）');
+    const next = { ...state.accounts[index], initialCents: cents };
+    state.accounts[index] = next;
+    commit('accounts', 'update');
+    return { ...next };
+  }
+
   // ---------- 预算 / 设置 ----------
 
   function getBudget(month) {
@@ -374,16 +428,17 @@ export function createStore(storage) {
 
   // ---------- 导入 / 导出 ----------
 
-  function exportJSON() {
-    const data = {
-      app: 'qingji',
-      version: DATA_VERSION,
-      exportedAt: new Date().toISOString(),
-      records: listRecords(),
-      categories: getCategories(),
-      budgets: { ...state.budgets },
-      settings: getSettings(),
-    };
+    function exportJSON() {
+      const data = {
+        app: 'qingji',
+        version: DATA_VERSION,
+        exportedAt: new Date().toISOString(),
+        records: listRecords(),
+        categories: getCategories(),
+        accounts: getAccounts(),
+        budgets: { ...state.budgets },
+        settings: getSettings(),
+      };
     return JSON.stringify(data);
   }
 
@@ -426,6 +481,22 @@ export function createStore(storage) {
     });
   }
 
+  // 校验并整理导入文件里的账户；文件里没有 accounts 字段时返回 []（由调用方决定沿用什么）；任何问题都抛中文 Error
+  function parseFileAccounts(raw) {
+    if (raw == null) return [];
+    if (!Array.isArray(raw)) throw new Error('导入失败：文件里的账户数据不合法');
+    const seen = new Set();
+    return raw.map((item, index) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的账户数据不合法');
+      if (seen.has(item.id)) throw new Error(`导入失败：账户 id「${item.id}」重复`);
+      if (item.initialCents !== undefined && !(Number.isInteger(item.initialCents) && item.initialCents >= 0)) {
+        throw new Error(`导入失败：账户「${typeof item.name === 'string' && item.name ? item.name : item.id}」的初始余额不合法（应为不小于 0 的整数，单位：分）`);
+      }
+      seen.add(item.id);
+      return normalizeAccount(item, index + 1);
+    });
+  }
+
   // 先完整校验文件，再一次性套用：文件有任何问题都会抛错且不改动现有数据
   function importJSON(text, mode = 'merge') {
     if (mode !== 'merge' && mode !== 'replace') throw new Error('导入模式不合法，只能是 merge 或 replace');
@@ -441,6 +512,9 @@ export function createStore(storage) {
     const now = new Date().toISOString();
     const fileCategories = parseFileCategories(data.categories);
     const replaceCategories = fileCategories.length ? fileCategories : defaultCategories();
+    // 文件里没有账户（旧版备份）时用默认四账户
+    const fileAccounts = parseFileAccounts(data.accounts);
+    const replaceAccounts = fileAccounts.length ? fileAccounts : defaultAccounts();
     const baseCategories = mode === 'merge' ? state.categories : replaceCategories;
     // 记录校验时允许引用：现有分类 + 文件里的分类（merge），或替换后的分类（replace）
     const lookup = new Map(baseCategories.map((category) => [category.id, category]));
@@ -457,6 +531,7 @@ export function createStore(storage) {
       }
       state.records = fileRecords;
       state.categories = replaceCategories;
+      state.accounts = replaceAccounts;
       state.budgets = fileBudgets;
       state.settings = normalizeSettings(data.settings);
     } else {
@@ -475,6 +550,11 @@ export function createStore(storage) {
         if (index === -1) state.categories.push(category);
         else state.categories[index] = category;
       }
+      for (const account of fileAccounts) {
+        const index = findAccountIndex(account.id);
+        if (index === -1) state.accounts.push(account);
+        else state.accounts[index] = account;
+      }
       Object.assign(state.budgets, fileBudgets);
       state.settings = normalizeSettings(data.settings, state.settings);
     }
@@ -488,12 +568,13 @@ export function createStore(storage) {
     const fresh = defaultState();
     state.records = fresh.records;
     state.categories = fresh.categories;
+    state.accounts = fresh.accounts;
     state.budgets = fresh.budgets;
     state.settings = fresh.settings;
     commit('all', 'clear');
   }
 
-  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|budgets|settings|all）
+  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|budgets|settings|all）
   function subscribe(listener) {
     if (typeof listener !== 'function') throw new Error('订阅者必须是函数');
     listeners.add(listener);
@@ -514,6 +595,8 @@ export function createStore(storage) {
     updateCategory,
     setCategoryHidden,
     deleteCategory,
+    getAccounts,
+    setAccountInitial,
     getBudget,
     setBudget,
     getSettings,
