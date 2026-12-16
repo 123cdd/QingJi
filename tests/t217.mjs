@@ -101,11 +101,11 @@ try {
   });
 
   await test('6', 'README 记录 2.0 功能与图标体系；DESIGN.md 存在并描述令牌/图标/组件', async () => {
-    const readme = read('README.md');
+    const readme = await read('README.md');
     assert(/2\.0/.test(readme), 'README mentions 2.0');
     assert(/图标/.test(readme) && /(账户|初始余额)/.test(readme), 'README covers icons + accounts');
     assert(exists('DESIGN.md'), 'DESIGN.md');
-    const design = read('DESIGN.md');
+    const design = await read('DESIGN.md');
     for (const k of ['--primary', 'icon', 'card', 'sheet']) assert(design.includes(k), `DESIGN.md has ${k}`);
   });
 } finally {
