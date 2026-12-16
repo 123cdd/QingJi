@@ -1920,14 +1920,60 @@ body.has-keydock .toast-host {
 
 /* ---------- 明细页（js/views/list.js） ---------- */
 
-/* 月份栏：复用吸顶的 .header，中间是月份标签，两侧是上一月 / 下一月（.icon-btn，44×44） */
+/* 月份栏：复用吸顶的 .header；上一月 / 下一月 / 筛选是 46×46 的 .icon-btn，中间的月份标签自适应 */
+.list-header {
+  gap: 4px;
+}
+
 .list-header .month-label {
   flex: 1 1 auto;
   min-width: 0;
   text-align: center;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+/* 切换月份时月份标签从上方落入 */
+.month-label.is-shift {
+  animation: list-label-in 0.32s var(--ease);
+}
+
+/* 筛选按钮：有生效的筛选条件时高亮，右上角显示条件数角标 */
+.filter-btn {
+  position: relative;
+  color: var(--text-2);
+  transition: transform 0.12s var(--ease), box-shadow 0.2s var(--ease), background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.filter-btn.is-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.filter-count {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--grad-primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
+  pointer-events: none;
+  animation: list-pop-in 0.32s var(--ease);
+}
+
+/* data-count 始终存在（没有筛选时为 "0"），为 0 时不画角标 */
+.filter-btn[data-count="0"] .filter-count {
+  display: none;
 }
 
 /* 月汇总：三列（支出 / 收入 / 结余）+ 一行记录条数 */
@@ -1966,47 +2012,528 @@ body.has-keydock .toast-host {
   color: var(--muted);
 }
 
-/* 搜索框 */
+/* ---------- 明细页 2.0（DESIGN.md §4.1 动效 / §5 明细）----------
+ * 结构：月份栏 → 渐变头卡（本月支出大数字、收入 / 结余、预算进度）→ 搜索框 + 筛选摘要
+ *      → 按日分组的记录卡片（按金额排序时平铺）/ 空状态插画。筛选弹层复用 .dialog-backdrop，面板是底部滑入的 .sheet。
+ * 说明：行内金额不带货币符号与千分位（契约 tests/t214.mjs、tests/t206.mjs），头卡金额带货币符号。
+ * 以下规则都不以 .tab 或 input 开头（见文件头关于 tests/t204 的说明）。 */
+
+/* ---------- 渐变头卡 ----------
+ * 主色渐变上叠两层径向高光与一层底部压暗（保证白色文字可读），光晕沿用 --shadow-hero；
+ * 右下角是淡白色的收据水印，进入页面时从左上向右扫过一道高光（只播一次）。 */
+.list-hero {
+  --shadow-hero: 0 12px 32px rgba(79, 70, 229, 0.32);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 18px 20px;
+  border-radius: 24px;
+  color: #ffffff;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
+    var(--grad-primary);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
+  /* 头卡上左右滑动切换月份（js/views/list.js）；纵向滚动与双指缩放照常 */
+  touch-action: pan-y pinch-zoom;
+}
+
+/* 深色模式：光晕更强 */
+[data-theme="dark"] .list-hero {
+  --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .list-hero {
+    --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+  }
+}
+
+.list-hero::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80%;
+  right: -80%;
+  z-index: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 58%);
+  transform: translateX(-60%);
+  pointer-events: none;
+  animation: list-sheen 1.6s var(--ease) 0.4s 1 both;
+}
+
+/* 右下角水印：环形图表图标（白色 13% 不透明度），进入后缓慢漂浮；
+ * 圆形图标 + 径向遮罩，边缘自然淡出，露在面板外的部分不会出现生硬的轮廓。
+ * 注意：记一笔页也用 .hero-mark / .hero-top / .hero-body / .hero-label 等类名，
+ * 明细页的规则一律以 .list-hero 限定，避免互相覆盖 */
+.list-hero .hero-mark {
+  position: absolute;
+  right: -22px;
+  bottom: -28px;
+  z-index: 0;
+  color: #ffffff;
+  opacity: 0.11;
+  pointer-events: none;
+  transform-origin: 80% 80%;
+  -webkit-mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  animation:
+    list-mark-in 0.6s var(--ease) both,
+    list-mark-float 7s ease-in-out 0.6s infinite alternate;
+}
+
+.list-hero .hero-mark .icon {
+  width: 156px;
+  height: 156px;
+}
+
+.list-hero .hero-top,
+.list-hero .hero-body {
+  position: relative;
+  z-index: 1;
+}
+
+.list-hero .hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.list-hero .hero-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  opacity: 0.84;
+}
+
+.list-hero .hero-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 切换月份时头卡正文按方向滑入 */
+.list-hero .hero-body.is-next {
+  animation: list-slide-next 0.36s var(--ease);
+}
+
+.list-hero .hero-body.is-prev {
+  animation: list-slide-prev 0.36s var(--ease);
+}
+
+.list-hero .hero-amount-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.list-hero .hero-currency {
+  flex: none;
+  font-size: 22px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.list-hero .hero-amount {
+  min-width: 0;
+  color: #ffffff;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  transform-origin: left center;
+}
+
+/* 金额很长（如 ¥9999999.99）时缩小字号，避免在窄屏上折行 */
+.list-hero .hero-amount.is-long {
+  font-size: 32px;
+}
+
+.list-hero .hero-amount.is-very-long {
+  font-size: 26px;
+}
+
+/* 数值变化时弹一下（月份切换 / 记录增删后） */
+.list-hero .pop {
+  animation: list-pop 0.46s var(--ease);
+}
+
+/* 收入 / 结余：半透明面板里的两栏 */
+.hero-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  /* 玻璃质感：面板后面只留水印的柔和光斑，不透出图标的线条 */
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.hero-divider {
+  width: 1px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hero-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.76;
+}
+
+.hero-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hero-stat-value.is-long {
+  font-size: 14px;
+}
+
+.hero-stat-value.is-very-long {
+  font-size: 12px;
+}
+
+/* 头卡的紫色底上 --income 绿对比不够，收入改用更亮的薄荷绿 */
+.list-hero .hero-stat-value.income {
+  color: #c7f9db;
+}
+
+/* ---------- 预算进度（头卡内）----------
+ * 半透明面板 + 进度条；进度条从 0 过渡到实际比例，超出预算时换成支出色渐变。 */
+.hero-budget:not(:empty) {
+  margin-top: 12px;
+}
+
+.list-budget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.budget-head,
+.budget-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.budget-label {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.86;
+  white-space: nowrap;
+}
+
+.budget-usage {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.budget-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+
+.budget-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ffffff 0%, rgba(255, 255, 255, 0.84) 100%);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+  transition: width 0.7s var(--ease) 0.1s;
+}
+
+.list-budget.is-over .budget-fill {
+  background: var(--grad-expense);
+  box-shadow: 0 0 10px rgba(240, 85, 90, 0.65);
+}
+
+.budget-foot {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.82;
+}
+
+.budget-left {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.budget-days {
+  min-width: 0;
+  text-align: right;
+}
+
+/* 还没有设置预算：头卡里给出入口 */
+.budget-set {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 0 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.5);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.budget-set .icon {
+  width: 18px;
+  height: 18px;
+  opacity: 0.9;
+}
+
+.budget-set-arrow {
+  margin-left: auto;
+  font-size: 20px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+/* ---------- 搜索框 ----------
+ * 卡片质感的胶囊：左侧放大镜，有内容时右侧出现清除按钮，聚焦时出现主色描边。 */
 .list-search {
-  margin: 0 16px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 0 6px 0 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--dur) var(--ease);
+}
+
+.list-search:focus-within {
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 0 0 4px var(--primary), var(--shadow-card);
+}
+
+.list-search > .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--text-3);
 }
 
 .list-search input {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-/* 按日分组：组头（日期 + 当日合计）在上，记录行卡片在下 */
+/* 焦点由胶囊的描边表示，不再画输入框自己的描边与浏览器自带的清除按钮 */
+.list-search input:focus-visible {
+  outline: none;
+}
+
+.list-search input::-webkit-search-cancel-button,
+.list-search input::-webkit-search-decoration {
+  display: none;
+}
+
+.list-search input::placeholder {
+  color: var(--text-3);
+}
+
+.search-clear {
+  color: var(--text-3);
+}
+
+/* .icon-btn 的 display 会盖掉浏览器对 [hidden] 的 display: none */
+.search-clear[hidden] {
+  display: none;
+}
+
+/* ---------- 筛选摘要 ---------- */
+.filter-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 16px 0;
+  padding: 6px 6px 6px 14px;
+  border-radius: 16px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  animation: list-rise-in 0.26s var(--ease) both;
+}
+
+.filter-summary > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.filter-summary-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 0;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.filter-summary-head {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+/* 第二行：具体条件（类型 · 分类 · 账户 · 金额区间 · 排序） */
+.filter-summary-detail {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.filter-clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filter-clear .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* 不在看本月时：搜索框下方的“回到本月” */
+.month-jump:not(:empty) {
+  display: flex;
+  justify-content: center;
+  margin: 12px 16px 0;
+}
+
+.month-jump-btn .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- 按日分组与记录行 ---------- */
+/* 组头：日期 + 今天 / 星期 + 当日支出 / 收入合计；记录行卡片在下 */
 .day-group {
-  margin: 0 16px 12px;
+  margin: 16px 16px 0;
 }
 
 .day-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
+  align-items: center;
+  gap: 4px 6px;
   min-width: 0;
-  padding: 0 4px 6px;
+  padding: 0 6px 8px;
   font-size: 14px;
 }
 
 .day-date {
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .day-sub {
-  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
-  font-weight: 400;
-  color: var(--muted);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
+/* 今天的标签：淡主色胶囊 */
+.day-today {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 当日合计靠右；放不下时换到下一行，仍然放不下时省略 */
 .day-total {
-  color: var(--muted);
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.day-total .out {
+  color: var(--expense);
+}
+
+.day-total .in {
+  color: var(--income);
 }
 
 /* 记录卡片：去掉卡片外边距与内边距，行自己带内边距 */
@@ -2016,14 +2543,14 @@ body.has-keydock .toast-host {
   overflow: hidden;
 }
 
-/* 记录行：图标 | 备注 / 分类 · 账户 | 金额（不换行）；长备注在中间列内折行 */
+/* 记录行：分类图标圆 | 备注 / 分类 · 账户 | 金额（不换行）；长备注在中间列内折行 */
 .record-row {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 60px;
-  padding: 10px 16px;
+  min-height: 64px;
+  padding: 10px 16px 10px 14px;
   border: 0;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -2042,15 +2569,20 @@ body.has-keydock .toast-host {
   background: var(--surface-2);
 }
 
+/* 卡片 overflow: hidden，键盘焦点描边画在行内 */
+.record-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 分类图标圆：底色与图标颜色由 js/views/list.js 按分类颜色写入行内样式 */
 .record-icon {
-  width: 36px;
-  height: 36px;
-  font-size: 20px;
+  width: 42px;
+  height: 42px;
 }
 
 .record-icon .icon {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 
 .record-main {
@@ -2063,6 +2595,7 @@ body.has-keydock .toast-host {
 
 .record-title {
   font-size: 16px;
+  font-weight: 500;
   line-height: 1.3;
   /* 备注最多显示两行，超出用省略号；完整内容由行上的 title 提供 */
   display: -webkit-box;
@@ -2075,20 +2608,505 @@ body.has-keydock .toast-host {
 
 .record-meta {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 
 .record-amount {
   flex: none;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .record-amount.income {
   color: var(--income);
+}
+
+/* 入场：组头与记录行逐条淡入上移，错峰间隔由行上的 --i 决定（prefers-reduced-motion 由文件前方的全局规则停掉）。
+ * fill-mode 用 backwards：动画结束后行恢复默认 transform，按下时的 scale(.96) 才能生效。 */
+.day-header.is-in {
+  animation: list-rise-in 0.3s var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 32ms);
+}
+
+.record-row.is-in {
+  animation: list-row-in 0.38s var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 32ms);
+}
+
+/* ---------- 空状态 ----------
+ * 卡片里的插画 + 标题 + 说明 + 主按钮（搜索 / 筛选导致没有结果时再加一个“清除搜索和筛选”） */
+.list-empty {
+  gap: 4px;
+  min-height: 0;
+  margin: 16px 16px 8px;
+  padding: 20px 20px 22px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.empty-art {
+  margin-bottom: 2px;
+  line-height: 0;
+}
+
+.empty-art svg {
+  width: 140px;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.empty-art .art-float,
+.empty-art .art-coin {
+  animation: list-float 3.6s ease-in-out infinite alternate;
+}
+
+.empty-art .art-coin {
+  animation-delay: -1.8s;
+}
+
+.empty-art .art-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: list-twinkle 2.4s ease-in-out infinite;
+}
+
+.empty-art .art-spark-2 {
+  animation-delay: -0.8s;
+}
+
+.empty-art .art-spark-3 {
+  animation-delay: -1.6s;
+}
+
+.empty-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.empty-text {
+  max-width: 24em;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.empty-actions .btn {
+  flex: 1 1 auto;
+}
+
+/* ---------- 筛选弹层（底部滑入）----------
+ * 遮罩复用 .dialog-backdrop：改为贴底对齐 + 背景模糊；面板 .sheet 由底部滑入，关闭时滑出。
+ * 面板由 js/views/list.js 传给 openModal()，因此返回键、路由切换时的历史清理都与对话框一致。 */
+.dialog-backdrop.sheet-backdrop {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: rgba(10, 12, 20, 0.45);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: qingji-fade-in 0.2s ease-out;
+}
+
+[data-theme="dark"] .dialog-backdrop.sheet-backdrop {
+  background: rgba(6, 8, 14, 0.6);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .dialog-backdrop.sheet-backdrop {
+    background: rgba(6, 8, 14, 0.6);
+  }
+}
+
+.dialog-backdrop.sheet-backdrop.is-closing {
+  animation: list-fade-out 0.2s ease-in both;
+}
+
+.sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: calc(100vh - 56px);
+  max-height: calc(100dvh - 56px);
+  padding: 8px 16px calc(14px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 -12px 40px rgba(10, 12, 20, 0.22);
+  outline: none;
+  animation: sheet-in 0.28s var(--ease) both;
+}
+
+.sheet.is-closing {
+  animation: sheet-out 0.24s ease-in both;
+}
+
+/* 面板里只有一个 <form>：让它成为纵向弹性容器并允许收缩，
+ * 这样 max-height 生效时 .sheet-scroll 才会内部滚动、底部按钮始终可见 */
+.sheet > .sheet-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sheet-handle {
+  flex: none;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.sheet-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sheet-title {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sheet-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* 中间内容可滚动（小屏 / 横屏时），标题与底部按钮固定 */
+.sheet-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sheet-section {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-section:last-child {
+  border-bottom: 0;
+}
+
+.sheet-legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+
+.chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sheet-chip {
+  padding: 0 12px;
+}
+
+/* 金额区间：两个带货币符号的输入框 */
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.range-field {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+  background: var(--surface-2);
+  transition: box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.range-field:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.range-currency {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.range-field input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.range-field input:focus-visible {
+  outline: none;
+}
+
+.range-field input::placeholder {
+  color: var(--text-3);
+}
+
+.range-dash {
+  flex: none;
+  color: var(--text-3);
+}
+
+.range-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.range-hint:empty {
+  display: none;
+}
+
+/* 排序：分段控件，每段两行（主标签 + 说明） */
+.sort-seg button {
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 6px;
+  line-height: 1.2;
+}
+
+.sort-seg .seg-main {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sort-seg .seg-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.sort-seg button[aria-pressed="true"] .seg-sub {
+  color: var(--primary);
+  opacity: 0.8;
+}
+
+.sheet-actions {
+  flex: none;
+  display: flex;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.sheet-actions .btn-primary {
+  flex: 1 1 0;
+}
+
+/* “查看结果”按钮里的结果笔数 */
+.apply-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- 明细页动效（prefers-reduced-motion 由文件前方的全局规则降级） ---------- */
+@keyframes list-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes list-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes list-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes list-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes list-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.08);
+  }
+  70% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes list-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes list-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes list-sheen {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(60%);
+  }
+}
+
+@keyframes list-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-12deg);
+  }
+  to {
+    opacity: 0.14;
+    transform: none;
+  }
+}
+
+@keyframes list-mark-float {
+  from {
+    transform: translateY(0) rotate(0deg);
+  }
+  to {
+    transform: translateY(-8px) rotate(5deg);
+  }
+}
+
+@keyframes list-float {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes list-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.6);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes sheet-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes list-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 /* 编辑对话框：收支类型切换 + 金额（带货币符号前缀）+ 分类 / 备注 / 账户 / 日期 + 删除 / 取消 / 保存 */
