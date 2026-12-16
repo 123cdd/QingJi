@@ -47,10 +47,22 @@ try {
 
   await test('2', '行与分组：每行有分类 SVG 图标圆；今天的组头带“今天”与星期；金额带正负号', async () => {
     eq(await page.locator(`${rows} svg`).count(), await page.locator(rows).count(), 'every row has an svg icon');
+    const todayRec = now.date;
+    await seedRecords(page, [rec('today-1', 'expense', 100, 'phone', todayRec, '今天的话费', '银行卡')]);
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => { location.hash = '#/list'; });
+    await waitHash(page, '#/list');
     const g = await page.locator('[data-testid="day-group"]').first().innerText();
-    assert(g.includes('今天') && g.includes('15日'), `today group header: ${g}`);
+    assert(g.includes('今天') && g.includes(`${now.day}日`), `today group header: ${g}`);
     const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     assert(weekdays.some((w) => g.includes(w)), `weekday in group header: ${g}`);
+    await page.evaluate(async () => {
+      const { createStore } = await import('/js/store.js');
+      createStore(window.localStorage).deleteRecord('today-1');
+    });
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => { location.hash = '#/list'; });
+    await waitHash(page, '#/list');
     const first = await page.locator(rows).first().innerText();
     assert(first.includes('−12.50') || first.includes('-12.50'), `expense amount with sign: ${first}`);
     const income = await page.locator(`${rows}[data-kind="income"]`).first().innerText();
