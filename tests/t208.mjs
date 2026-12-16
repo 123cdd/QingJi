@@ -34,7 +34,7 @@ try {
     await tap(page, 'cat-add');
     await page.locator('[data-testid="icon-picker"]').first().waitFor();
     await fill(page, 'cat-name', '咖啡');
-    await page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="coffee"]').first().tap();
+    await page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="food"]').first().tap();
     await page.locator('[data-testid="cat-kind"]').selectOption('expense');
     await tap(page, 'cat-add-save');
     await expectCount(page, '[data-testid="cat-item"][data-id^="c-"]', 1);
