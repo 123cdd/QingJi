@@ -5400,7 +5400,7 @@ button:active:not(:disabled),
   padding-top: 2px;
 }
 
-/* 编辑器：名称 | 类型 / 图标选择器（展开）/ 图标名 + 保存（展开）| 添加 */
+/* 编辑器：名称 | 类型 / 图标选择器（仅展开时露出）/ 底部按钮（收起：“新增分类”；展开：“保存”） */
 .cat-editor {
   position: relative;
   display: grid;
@@ -5416,33 +5416,21 @@ button:active:not(:disabled),
   min-height: 46px;
 }
 
-/* 图标名输入框：编辑器收起时透明 1×1（仍可填写），展开后占据第三行左侧 */
-.cat-editor .cat-icon-input.is-stealth {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.cat-editor .cat-icon-input:not(.is-stealth) {
-  grid-column: 1 / 2;
-}
-
-.cat-add-save {
-  grid-column: 2 / 3;
-}
-
-.cat-add {
+/* 底部按钮独占一行：容器常驻，里面按展开状态只放一个按钮（“新增分类”或“保存”，见 settings.js 的 setExpanded） */
+.cat-editor-actions {
   grid-column: 1 / -1;
+  display: grid;
 }
 
 .cat-add .icon {
   margin-right: 6px;
+}
+
+/* 收起态的“新增分类”只负责展开编辑器：主色浅底的次要样式，把渐变主按钮留给展开后的“保存” */
+.cat-add {
+  background: var(--primary-soft);
+  border-color: transparent;
+  color: var(--primary);
 }
 
 /* 展开区：grid-template-rows 0fr → 1fr 的折叠动画 */
@@ -6057,29 +6045,6 @@ button:active:not(:disabled),
 }
 
 /* ---------- 细节修正 ---------- */
-/* 收起时“保存”左侧没有图标名输入框，会剩一个孤零零的按钮：只在展开后显示 */
-.cat-editor:not(.is-expanded) .cat-add-save {
-  display: none;
-}
-
-.cat-editor:not(.is-expanded) .cat-editor-caption {
-  display: none;
-}
-
-.cat-editor-caption {
-  grid-column: 1 / -1;
-  margin: 2px 2px -2px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* 展开后的“保存”是手动填图标名的备用入口：用浅色次要样式，与主按钮“添加”区分 */
-.cat-editor.is-expanded .cat-add-save {
-  background: var(--primary-soft);
-  color: var(--primary);
-  box-shadow: none;
-}
-
 /* 弹层副标题：操作说明与余额公式各占一行，并给关闭按钮让出位置 */
 .accounts-sheet .sheet-sub {
   display: flex;

@@ -5,10 +5,12 @@
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }。
 // 测试契约：tests/t208.mjs（预算 / 分类 / 主题 / 货币 / 导入导出 / 清空）与 tests/t216.mjs（头卡 / 分组行 / 账户弹层 / 图标选择器 / 关于）。
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
-//   - cat-name / cat-icon / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用：
-//     cat-icon 在编辑器收起时透明 1×1（仍可填写），展开后显示在“保存”左侧。
-//   - 分类编辑器展开时压入一条历史记录（ui.openHistoryLayer）：安卓返回键只收起编辑器、不离开设置页；
-//     “保存”（cat-add-save）与收起按钮只在展开时存在于 DOM，收起后 cat-add-save 不在 DOM 里（tests/t217.mjs）。
+//   - cat-name / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用。
+//   - 分类图标只能点选：没有手填图标名的输入框，选中的图标名只保存在编辑器内部变量里（pickedIcon）。
+//   - cat-add（“新增分类”）只负责展开编辑器；编辑器展开后唯一的提交按钮是 cat-add-save（“保存”）。
+//     两者按展开状态互换：cat-add-save 只在展开时存在于 DOM，收起后不在 DOM 里（tests/t217.mjs）。
+//   - 分类编辑器展开时压入一条历史记录（ui.openHistoryLayer）：安卓返回键只收起编辑器、不离开设置页，
+//     与收起按钮走同一个 collapseEditor()。
 //   - 账户弹层 [data-testid="accounts-sheet"] 关闭后约 120ms 内移出 DOM；每个 account-row 内恰好一个 <svg>。
 import { h, clear, mountView, openModal, openHistoryLayer, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
@@ -39,7 +41,9 @@ const ICON_LABELS = {
   cash: '现金', budget: '预算', category: '分类', sparkles: '闪光', palette: '调色', chart: '图表', calendar: '日历',
   salary: '工资', bonus: '奖金', invest: '理财', redpacket: '红包', parttime: '兼职', info: '提示', repeat: '重复',
 };
-const PICKER_DEFAULT_HINT = '点一个图标，不选则用默认图标';
+// 图标选择器的提示文字：始终有选中项（没点过时默认选中第一个图标），点选后换成“已选「…」”
+const defaultPickHint = (name) => `默认选中「${ICON_LABELS[name] || name}」，点图标可更换`;
+const pickedHint = (name) => `已选「${ICON_LABELS[name] || name}」`;
 // 账户弹层滑出动画时长（css/app.css 的 .accounts-sheet.is-closing），到点后无论如何都完成关闭
 const SHEET_OUT_MS = 120;
 
@@ -542,8 +546,6 @@ export function mount(container, ctx) {
 
   const catName = h('input', { type: 'text', id: 'settings-cat-name', 'data-testid': 'cat-name', maxlength: 8, placeholder: '分类名称', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '分类名称' });
   const catKind = h('select', { id: 'settings-cat-kind', 'data-testid': 'cat-kind', 'aria-label': '分类类型' }, h('option', { value: 'expense' }, '支出'), h('option', { value: 'income' }, '收入'));
-  // 图标名输入框：编辑器收起时透明 1×1（仍可填写，由“添加”直接使用），展开后显示在“保存”左侧
-  const catIcon = h('input', { type: 'text', id: 'settings-cat-icon', class: 'cat-icon-input is-stealth', 'data-testid': 'cat-icon', maxlength: 32, placeholder: '图标名，如 food', autocomplete: 'off', 'aria-label': '分类图标名' });
   const iconOptions = PICKER_ICONS.map((name, index) => {
     const option = h(
       'button',
@@ -554,17 +556,20 @@ export function mount(container, ctx) {
     return option;
   });
   const iconPicker = h('div', { class: 'icon-picker', 'data-testid': 'icon-picker', role: 'group', 'aria-label': '选择分类图标' }, ...iconOptions);
-  const pickerHintEl = h('p', { class: 'cat-picker-hint', 'aria-live': 'polite' }, PICKER_DEFAULT_HINT);
+  const pickerHintEl = h('p', { class: 'cat-picker-hint', 'aria-live': 'polite' });
   // 收起按钮：与安卓返回键走同一条路（collapseEditor → 回退编辑器占用的历史记录）
   const catEditorClose = h(
     'button',
     { class: 'icon-btn cat-editor-close', type: 'button', 'data-testid': 'cat-editor-close', 'aria-label': '收起分类编辑器', onclick: () => collapseEditor() },
     iconEl('close', { size: 18 }),
   );
+  // 编辑器底部始终只有一个按钮，按展开状态互换（见 setExpanded）：
+  //   收起 → cat-add“新增分类”（type=button，只负责展开编辑器）；展开 → cat-add-save“保存”（唯一的提交按钮）
   const catAddSave = h('button', { class: 'btn btn-primary cat-add-save', type: 'submit', 'data-testid': 'cat-add-save' }, '保存');
-  const catAdd = h('button', { class: 'btn btn-primary cat-add', type: 'submit', 'data-testid': 'cat-add' }, iconEl('plus', { size: 18 }), '添加');
-  // 编辑器是一个表单：名称 | 类型 | 添加（收起）；展开后多出图标选择器（标题行右侧是收起按钮），图标名 + 保存 占第三行。
-  // “保存”不常驻表单：展开时才插到“添加”前面（见 setExpanded）
+  const catAdd = h('button', { class: 'btn btn-ghost cat-add', type: 'button', 'data-testid': 'cat-add', onclick: () => expandEditor() }, iconEl('plus', { size: 18 }), '新增分类');
+  const catActions = h('div', { class: 'cat-editor-actions' }, catAdd);
+  // 编辑器是一个表单：名称 | 类型 / 图标选择器（展开后显示，标题行右侧是收起按钮）/ 底部按钮。
+  // 初始是收起态：表单里只有 cat-add，“保存”要到展开时才换进 DOM
   const catForm = h(
     'form',
     {
@@ -573,31 +578,31 @@ export function mount(container, ctx) {
       novalidate: true,
       onsubmit: (event) => {
         event.preventDefault();
+        // 收起态没有提交按钮：在名称框里按回车只展开编辑器（先看到图标选择器），展开后再提交才保存
+        if (!page.expanded) {
+          expandEditor();
+          return;
+        }
         addCategory();
       },
     },
     catName,
     catKind,
     h('div', { class: 'cat-editor-more' }, h('div', { class: 'cat-editor-more-inner' }, h('div', { class: 'cat-picker-head' }, h('span', { class: 'cat-picker-title' }, '图标'), pickerHintEl, catEditorClose), iconPicker)),
-    // 展开后图标名输入框与“保存”之间的小标题：说明这一行是手动填写图标名的备用方式
-    h('div', { class: 'cat-editor-caption' }, '上面没选图标时，也可以手动填图标名'),
-    catIcon,
-    catAdd,
+    catActions,
   );
 
   // “分类管理”行按钮（由下方 catRow 创建后在这里绑定 aria 状态）
   let catOpenBtn = null;
+  // 当前选中的图标名：只由图标选择器点选决定。编辑器打开时默认选中第一个图标（见 resetIconPicker），保存时一定有图标
+  let pickedIcon = PICKER_ICONS[0];
 
   function setExpanded(expanded) {
     page.expanded = expanded;
     catForm.classList.toggle('is-expanded', expanded);
-    catIcon.classList.toggle('is-stealth', !expanded);
-    // “保存”只在展开时存在：收起后从 DOM 移除（测试契约用 cat-add-save 的有无判断编辑器是否打开）
-    if (expanded) {
-      if (catAddSave.parentNode !== catForm) catForm.insertBefore(catAddSave, catAdd);
-    } else {
-      catAddSave.remove();
-    }
+    // 底部按钮随状态互换：“保存”只在展开时存在于 DOM，收起后换回“新增分类”（测试契约用 cat-add-save 的有无判断编辑器是否打开）；
+    // replaceChildren 不依赖“当前是哪一个按钮在 DOM 里”，收起后迟到的 popstate 再次调用也不会出错
+    catActions.replaceChildren(expanded ? catAddSave : catAdd);
     if (catOpenBtn) catOpenBtn.setAttribute('aria-expanded', String(expanded));
   }
 
@@ -624,40 +629,49 @@ export function mount(container, ctx) {
   }
 
   function pickIcon(name) {
-    catIcon.value = name;
+    pickedIcon = name;
+    // 再点同一个图标保持选中：被点的那个一定是 aria-pressed="true"，其余为 "false"
     for (const option of iconOptions) option.setAttribute('aria-pressed', String(option.getAttribute('data-name') === name));
     if (INCOME_ICONS.has(name)) catKind.value = 'income';
-    pickerHintEl.textContent = `已选「${ICON_LABELS[name] || name}」`;
+    pickerHintEl.textContent = pickedHint(name);
   }
+
+  // 回到初始选择：默认选中第一个图标并在提示文字里说明，所以不会出现“没有选中任何图标就保存”
+  function resetIconPicker() {
+    const name = PICKER_ICONS[0];
+    pickedIcon = name;
+    for (const option of iconOptions) option.setAttribute('aria-pressed', String(option.getAttribute('data-name') === name));
+    pickerHintEl.textContent = defaultPickHint(name);
+  }
+
+  // 初始状态：默认选中第一个图标
+  resetIconPicker();
 
   function nextColor() {
     const custom = store.getCategories().filter((category) => !category.builtin).length;
     return CUSTOM_COLORS[custom % CUSTOM_COLORS.length];
   }
 
-  // 添加分类：名称为空 → 展开编辑器（图标选择器）并提示；名称可用 → 直接新增，收起编辑器并高亮新行
+  // 添加分类（唯一的提交入口：展开后的“保存”按钮，或展开态下在名称框按回车）：名称为空 → 提示并聚焦；
+  // 名称可用 → 用当前点选的图标新增，成功后清空名称、恢复默认图标、收起编辑器并高亮新行
   function addCategory() {
     const name = catName.value.trim();
     if (!name) {
-      expandEditor();
       ctx.toast('请输入分类名称');
       catName.focus();
       return;
     }
     const kind = catKind.value;
-    const iconName = catIcon.value.trim();
     let added = null;
     try {
-      added = store.addCategory({ name, icon: iconName || (kind === 'income' ? 'other-income' : 'other'), kind, color: nextColor() });
+      added = store.addCategory({ name, icon: pickedIcon, kind, color: nextColor() });
     } catch (error) {
       ctx.toast(messageOf(error, '添加失败，请重试'));
       return;
     }
     ctx.toast(`已添加「${name}」`);
     catName.value = '';
-    catIcon.value = '';
-    for (const option of iconOptions) option.setAttribute('aria-pressed', 'false');
-    pickerHintEl.textContent = PICKER_DEFAULT_HINT;
+    resetIconPicker();
     collapseEditor();
     // 切到新增分类所在的类型，保证它在列表里可见
     page.catFilter = kind;
