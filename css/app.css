@@ -1562,6 +1562,137 @@ a.chip,
   color: var(--transfer);
 }
 
+/* ---------- 模板（T-221）：有模板时显示在“常用”之前，没有模板时整块不渲染（js/views/add.js 的 renderTemplates）---------- */
+/* 标题行：标题 | 管理提示（只在管理模式下出现）| 管理按钮 */
+.template-head {
+  align-items: center;
+}
+
+/* 管理按钮：46×46 的点击区域，上下各 10px 负外边距，标题行只比原来高 6px，不挤占首屏；
+ * 探出去的部分可能盖住相邻内容，用 z-index 保证这一圈仍然点得到 */
+.template-manage {
+  flex: none;
+  z-index: 1;
+  margin: -10px -6px -10px 0;
+  color: var(--text-2);
+}
+
+/* 管理模式：按钮变成“完成”，淡主色底 */
+.template-manage[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 模板 chips：一行横向滑动（不换行、不出滚动条），可点，高 ≥ 46（button.chip） */
+.template-row {
+  display: flex;
+  gap: 6px;
+  margin: -2px;
+  padding: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.template-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* chip 左侧的图标圆几乎贴边（与“常用”chip 一致），删除角标定位到 chip 的右上角 */
+.template-chip {
+  position: relative;
+  flex: none;
+  gap: 6px;
+  padding: 0 12px 0 5px;
+}
+
+/* 图标圆：24px 圆，底色 / 图标色为分类颜色的 14% / 分类色（js/views/add.js 写入行内样式） */
+.template-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.template-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* 模板的分类已被删除：中性的灰色图标圆 */
+.template-icon-generic {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+/* 金额：支出珊瑚红 / 收入绿，等宽数字；金额为 0 的模板不渲染这一段 */
+.template-amount {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.template-amount.expense {
+  color: var(--expense);
+}
+
+.template-amount.income {
+  color: var(--income);
+}
+
+/* 管理模式：chip 右上角的红色删除角标。横滑行会裁掉内边距以外的内容，所以角标最多探出 chip 1px（行有 2px 内边距） */
+.template-delete-mark {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.template-delete-mark .icon {
+  width: 10px;
+  height: 10px;
+}
+
+/* “存为模板”对话框：标题下预览将保存的内容（类型 · 分类 · 账户 · 金额），名称输入框预填备注或分类名 */
+.template-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  margin-bottom: 12px;
+}
+
+.template-preview b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.template-preview-sep {
+  color: var(--text-3);
+}
+
+/* 名称不合法时的行内提示（红色小字，与明细页编辑框的 edit-error 一致） */
+.template-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 /* ---------- 备注 / 日期：两个胶囊 ---------- */
 .add-fields {
   display: flex;
@@ -1869,6 +2000,32 @@ a.chip,
 .add-save-again:active {
   background: var(--primary);
   color: var(--on-primary);
+}
+
+/* 存为模板：叠在“再记一笔”上方的次要按钮（描边 + 透明底，不与主按钮抢视觉）；
+ * 高 46px（与 .btn / .icon-btn 一致，留出余量：视图进入动画期间 getBoundingClientRect 的高度会有 1e-5 级的浮点误差，
+ * 正好 44px 的控件会被 ≥44 的检查误判），加上下面两个按钮不超过键盘的高度，键盘区的整体高度（--keydock-h）不变 */
+.add-save-template {
+  flex-shrink: 0;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.add-save-template:active:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 /* 保存：键盘右侧的渐变主按钮，与“再记一笔”上下叠放 */

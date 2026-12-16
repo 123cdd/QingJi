@@ -119,9 +119,10 @@
    - 转账类型（`kind-transfer`，`data-kind="transfer"`）下不渲染分类网格、常用、最近与账户 chip，改为一行 `.add-transfer`：“从 [账户▾] → 到 [账户▾]”（`transfer-from` / `transfer-to`，原生 `select`，选项来自账户表 `getAccounts()`，整块 ≥ 46px；默认 现金 → 微信，之前选中了账户 chip 则从它转出；把一侧改成与另一侧相同的账户时两者对调）。保存的记录 `kind = 'transfer'`、`categoryId = ''`、`account` 为转出账户、`toAccount` 为转入账户，**不计收支**（所有统计跳过，只影响账户余额）；转出 = 转入时提示“转出账户与转入账户不能相同”。“保存”后回到默认方向，“再记一笔”保留方向。
 3. “常用”横滑 chip 行（`frequent`）：按笔数排序、最多 8 个，图标 + 名称；无记录时整块不渲染。
 4. “最近”横滑卡片行（`recent`）：最多 3 条，图标圆 + 金额 + 备注；点一下把金额 / 分类 / 账户 / 备注填入（日期仍为今天）；无记录时不渲染。转账记录也会出现在这里（标题为备注否则“转账”，账户一行显示“现金 → 微信”，金额不带符号），点一下回填金额 / 转出与转入账户 / 备注。
-5. 分类网格 5 列（`category` 保留）：`.category-btn` 图标圆 + 名称，选中时图标圆外圈 2px `--primary` 环 + 名称变色。
-6. 备注（`note`，带 pencil 图标的 `.add-pill` 输入）、账户 chip（`account` 保留，`.add-account` 两行：名称 / 余额，余额 `account-balance`，负数为 `--expense`）、日期（`date` 保留，pill 样式，显示“今天 / 12月3日 周三”）。
-7. `.keydock`：左侧键盘 4 列、键高 50、数字 22px / 600，退格键是 backspace 图标；右侧 `.dock-actions` 上下叠放“再记一笔”（`save-again`：保存后保留分类 / 账户 / 备注并清零金额）与“保存”（`save`，渐变主色）。
+5. 模板（`templates`，T-221）：有模板时显示在“常用”之前，没有模板时整块不渲染。标题“模板”+ 右侧管理按钮 `template-manage`（46×46 图标按钮，`aria-pressed` 表示是否处于管理模式；管理模式下按钮文字变为“完成”，标题旁提示“点模板可删除”）；内容是一行横滑 chips `template-chip`（`data-name` = 模板名）：分类图标圆 + 名称 + 金额（金额为 0 的模板不显示金额；支出 `--expense`、收入 `--income`）。点 chip 把模板的类型 / 金额 / 分类 / 账户 / 备注填入表单（**不保存**，由用户再按“保存”；金额为 0 时保留当前金额；分类已不存在时不选中任何分类），toast“已套用模板”。管理模式下点 chip 弹确认框“删除模板”（`confirm-dialog`，与 `confirmDialog` 同外观，但删除在点“删除”的 click 里同步完成，之后立刻读 store 也是新值）；删空后整块消失并自动退出管理模式。转账类型下不显示模板区。
+6. 分类网格 5 列（`category` 保留）：`.category-btn` 图标圆 + 名称，选中时图标圆外圈 2px `--primary` 环 + 名称变色。
+7. 备注（`note`，带 pencil 图标的 `.add-pill` 输入）、账户 chip（`account` 保留，`.add-account` 两行：名称 / 余额，余额 `account-balance`，负数为 `--expense`）、日期（`date` 保留，pill 样式，显示“今天 / 12月3日 周三”）。
+8. `.keydock`：左侧键盘 4 列、键高 50、数字 22px / 600，退格键是 backspace 图标；右侧 `.dock-actions` 自上而下叠放“存为模板”（`template-save`：描边次要按钮，高 46，把当前表单存为模板——弹窗 `template-dialog` 里填写名称 `template-name`（maxlength 12，预填备注否则分类名），`template-cancel` / `template-save-confirm`；名称不合法时行内提示 `template-error`；成功后 toast“已存为模板”；转账下不可用）、“再记一笔”（`save-again`：保存后保留分类 / 账户 / 备注并清零金额）与“保存”（`save`，渐变主色）。
 
 ### 明细 `#/list`
 1. `.list-header`：月份导航（`month-prev` / `month-label` / `month-next` 保留，`.month-label` 切换时左右滑动）+ 右侧筛选按钮（`filter-open`，有生效筛选时显示数量角标 `.filter-count`）。

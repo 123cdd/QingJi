@@ -8,7 +8,11 @@
 // 转账（kind = 'transfer'）：头卡切换为第三段“转账”，不渲染分类网格 / 常用 / 最近 / 账户 chip，改为一行“从 [账户] → 到 [账户]”
 //       （transfer-from / transfer-to，原生 select，选项来自账户表，默认 现金 → 微信）；保存的记录没有分类（categoryId = ''），
 //       account 为转出账户、toAccount 为转入账户，两者必须不同，否则提示“转出账户与转入账户不能相同”。
-import { h, mountView, clear, todayISO } from '../ui.js';
+// 模板（T-221）：吸底操作区的“存为模板”把当前表单（类型 / 金额 / 分类 / 账户 / 备注）存成命名模板（ctx.store.addTemplate）；
+//       有模板时页面顶部（“常用”之前）显示“模板”区，点 chip 把模板填入表单（不保存；金额为 0 的模板保留当前输入的金额）；
+//       右上角的“管理”进入管理模式，此时点 chip 弹确认框删除，删空后整块消失并自动退出管理模式。
+//       转账没有分类，不显示模板区，“存为模板”也不可用。
+import { h, mountView, clear, todayISO, openModal } from '../ui.js';
 import { formatAmount } from '../money.js';
 import { createAmountInput } from '../keypad.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
@@ -35,6 +39,10 @@ const KIND_LABELS = { expense: '支出金额', income: '收入金额', transfer:
 const TRANSFER_ICON = 'repeat';
 // 转账的默认方向：现金 → 微信（账户表里没有这两个账户时退回表里的前两个账户）
 const TRANSFER_DEFAULT = { from: '现金', to: '微信' };
+// 模板名称最多 12 个字（与 js/store.js 的校验一致；上限没有导出，这里单独声明，用于输入框的 maxlength 和名称预填的截断）
+const TEMPLATE_NAME_MAX_LENGTH = 12;
+// 对话框里标题 / 输入框的 id 序号（aria-labelledby / for 用）
+let dialogSeq = 0;
 
 // 分类图标底色：分类颜色 + 14% 不透明度（#rrggbbaa，0x24 ≈ 14%）
 function tint(color) {
@@ -87,6 +95,14 @@ function formatRecordAmount(kind, cents) {
 function keypadKeysFor(cents) {
   const text = formatAmount(cents);
   return [...(text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text)];
+}
+
+// “存为模板”预填的名称：备注 → 分类名 → 空；超过 TEMPLATE_NAME_MAX_LENGTH 个字符时截断，不留半个代理对（emoji）
+function suggestTemplateName(note, category) {
+  const source = String(note || (category ? category.name : '')).trim();
+  const cut = source.slice(0, TEMPLATE_NAME_MAX_LENGTH);
+  const last = cut.charCodeAt(cut.length - 1);
+  return cut !== source && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 // 日期 → 头卡摘要 / 日期胶囊上的文字：今天 / 12月3日 周三 / 2025年12月3日 周三
@@ -159,6 +175,30 @@ export function mount(container, ctx) {
     h('div', { class: 'add-block-head' }, h('h2', { class: 'add-block-title' }, '最近'), h('span', { class: 'add-block-hint' }, '点一下，快速再记')),
     recentRow,
   );
+  // 模板：标题“模板”+ 右侧管理按钮 + 一行横滑 chips，有模板时排在“常用”之前；没有模板时整个区块不渲染。
+  // 管理模式：标题旁出现“点模板可删除”，管理按钮变成“完成”，此时点 chip 是删除
+  let manageMode = false;
+  const templateHint = h('span', { class: 'add-block-hint template-hint', hidden: true }, '点模板可删除');
+  const templateManageButton = h(
+    'button',
+    {
+      class: 'icon-btn template-manage',
+      type: 'button',
+      'data-testid': 'template-manage',
+      'aria-pressed': 'false',
+      'aria-label': '管理模板',
+      title: '管理模板',
+      onclick: () => setManageMode(!manageMode),
+    },
+    iconEl('settings', 18),
+  );
+  const templateRow = h('div', { class: 'template-row' });
+  const templateBlock = h(
+    'section',
+    { class: 'add-block template-block', 'data-testid': 'templates', 'aria-label': '模板' },
+    h('div', { class: 'add-block-head template-head' }, h('h2', { class: 'add-block-title' }, '模板'), templateHint, templateManageButton),
+    templateRow,
+  );
   const blocks = h('div', { class: 'add-blocks' });
   const noteEl = h('input', {
     type: 'text',
@@ -217,7 +257,14 @@ export function mount(container, ctx) {
   );
   const saveButton = h('button', { class: 'btn btn-primary btn-block add-save', type: 'submit', 'data-testid': 'save' }, iconEl('check'), h('span', {}, '保存'));
   const saveAgainButton = h('button', { class: 'add-save-again', type: 'submit', 'data-testid': 'save-again', onclick: () => { submitMode = 'again'; } }, '再记一笔');
-  const dock = h('div', { class: 'keydock' }, keypadEl, h('div', { class: 'dock-actions' }, saveAgainButton, saveButton));
+  // 存为模板：把当前填写的内容存成模板（弹窗里起名）；type = button，不会触发表单的“保存”。
+  // 转账没有分类，不能存为模板（setKind 里同步 disabled）
+  const saveTemplateButton = h(
+    'button',
+    { class: 'add-save-template', type: 'button', 'data-testid': 'template-save', onclick: () => openTemplateDialog() },
+    '存为模板',
+  );
+  const dock = h('div', { class: 'keydock' }, keypadEl, h('div', { class: 'dock-actions' }, saveTemplateButton, saveAgainButton, saveButton));
 
   // ---------- 行为 ----------
   function allRecords() {
@@ -484,8 +531,220 @@ export function mount(container, ctx) {
     return true;
   }
 
+  // ---------- 模板 ----------
+
+  // 模板 chip 的图标圆：分类还在就用分类图标（与“常用”chip 一致），分类已删除时用中性的小票图标
+  function templateIcon(template) {
+    const category = findCategory(template.categoryId);
+    if (category) return iconCircle(category, 'template-icon', 14);
+    const wrap = h('span', { class: 'template-icon template-icon-generic', 'aria-hidden': 'true' });
+    wrap.innerHTML = icon('receipt', { size: 14 });
+    return wrap;
+  }
+
+  // 模板内容的说明文字：“支出 · 交通 · 微信 · ¥25.00”（没有分类 / 账户 / 金额的项省略）
+  function templateDetail(template) {
+    const category = findCategory(template.categoryId);
+    const parts = [template.kind === 'income' ? '收入' : '支出'];
+    if (category) parts.push(category.name);
+    else if (template.categoryId) parts.push('已删除分类');
+    if (template.account) parts.push(template.account);
+    if (template.amountCents > 0) parts.push(`${currency}${formatCents(template.amountCents)}`);
+    return parts.join(' · ');
+  }
+
+  // 模板 chips：图标圆 + 名称 + 金额（金额为 0 的模板不显示金额）；返回 false 表示没有模板、整个区块不渲染
+  function renderTemplates() {
+    const list = ctx.store.listTemplates();
+    clear(templateRow);
+    // 最后一个模板删掉后整块消失，管理模式随之结束
+    if (!list.length) {
+      manageMode = false;
+      return false;
+    }
+    templateHint.hidden = !manageMode;
+    templateManageButton.setAttribute('aria-pressed', String(manageMode));
+    templateManageButton.setAttribute('aria-label', manageMode ? '完成' : '管理模板');
+    templateManageButton.title = manageMode ? '退出管理模式' : '管理模板';
+    clear(templateManageButton);
+    templateManageButton.append(manageMode ? '完成' : iconEl('settings', 18));
+    for (const template of list) {
+      const detail = templateDetail(template);
+      const amountText = template.amountCents > 0 ? `${currency}${formatCents(template.amountCents)}` : '';
+      templateRow.appendChild(
+        h(
+          'button',
+          {
+            class: 'chip template-chip',
+            type: 'button',
+            'data-testid': 'template-chip',
+            'data-id': template.id,
+            'data-name': template.name,
+            // 悬停 / 长按时显示模板内容；读屏时读出名称和内容，管理模式下说明点击是删除
+            title: `${template.name} ${detail}`,
+            'aria-label': manageMode ? `删除模板 ${template.name}` : `套用模板 ${template.name}，${detail}`,
+            onclick: (event) => {
+              if (manageMode) confirmRemoveTemplate(template);
+              else applyTemplate(template, event.currentTarget);
+            },
+          },
+          templateIcon(template),
+          h('span', { class: 'template-name' }, template.name),
+          amountText ? h('span', { class: `template-amount ${template.kind}` }, amountText) : null,
+          // 管理模式下的删除角标只是视觉提示，可点区域仍是整个 chip
+          manageMode ? h('span', { class: 'template-delete-mark', 'aria-hidden': 'true' }, iconEl('close', 10)) : null,
+        ),
+      );
+    }
+    return true;
+  }
+
+  // 进入 / 退出管理模式：重建模板 chips（管理模式下带删除角标、点 chip 是删除）
+  function setManageMode(on) {
+    manageMode = on;
+    renderBlocks();
+  }
+
+  // 点模板 chip：把类型 / 金额 / 分类 / 账户 / 备注填入当前表单，不保存（由用户再按“保存”）；
+  // 金额为 0 的模板保留当前输入的金额；模板的分类已不在当前网格里（被删除或隐藏）时不选中任何分类；日期不变
+  function applyTemplate(template, chip) {
+    setKind(template.kind);
+    if (template.amountCents > 0) {
+      keypad.clear();
+      for (const key of keypadKeysFor(template.amountCents)) keypad.press(key);
+      renderAmount();
+      popAmount();
+    }
+    const hasCategory = [...categoryGrid.children].some((button) => button.dataset.id === template.categoryId);
+    selectCategory(hasCategory ? template.categoryId : '');
+    setAccount(accountExists(template.account) ? template.account : '');
+    noteEl.value = template.note || '';
+    if (chip) bounce(chip);
+    ctx.toast('已套用模板');
+  }
+
+  // 管理模式下点 chip：确认后删除。外观与 ui.confirmDialog 相同，但没有直接用它：confirmDialog 要等对话框退场
+  // （close → history.back() → popstate）之后才 resolve，点“删除”之后立刻读 store 会读到还没删除的旧值；
+  // 这里把删除放在“删除”按钮的 click 处理器里同步完成，再关闭对话框
+  function confirmRemoveTemplate(template) {
+    const titleId = `qingji-template-title-${(dialogSeq += 1)}`;
+    const modal = openModal(
+      h(
+        'div',
+        { class: 'dialog-body' },
+        h('h2', { class: 'dialog-title', id: titleId }, '删除模板'),
+        h('p', { class: 'dialog-message' }, `确定删除模板「${template.name}」吗？删除后无法恢复。`),
+        h(
+          'div',
+          { class: 'dialog-actions' },
+          h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'confirm-cancel', onclick: () => modal.close(false) }, '取消'),
+          h(
+            'button',
+            {
+              class: 'btn btn-danger',
+              type: 'button',
+              'data-testid': 'confirm-ok',
+              onclick: () => {
+                modal.close(true);
+                ctx.store.deleteTemplate(template.id);
+                ctx.toast('已删除模板');
+                renderBlocks();
+              },
+            },
+            '删除',
+          ),
+        ),
+      ),
+      { attrs: { role: 'alertdialog', 'aria-labelledby': titleId, 'data-testid': 'confirm-dialog' } },
+    );
+    return modal;
+  }
+
+  // “存为模板”：记下当前表单（类型 / 金额 / 分类 / 账户 / 备注），在弹窗里起名后存为模板；
+  // 表单本身不动，存完还可以接着按“保存”把这一笔记下来
+  function openTemplateDialog() {
+    const snapshot = { kind: state.kind, amountCents: keypad.cents(), categoryId: state.categoryId, account: state.account, note: noteEl.value.trim() };
+    const category = findCategory(snapshot.categoryId);
+    const seq = (dialogSeq += 1);
+    const ids = { title: `qingji-template-title-${seq}`, name: `qingji-template-name-${seq}` };
+    // 名称预填：备注 → 分类名 → 空；输入框聚焦后全选，直接输入就能替换
+    const nameInput = h('input', {
+      type: 'text',
+      id: ids.name,
+      'data-testid': 'template-name',
+      maxlength: TEMPLATE_NAME_MAX_LENGTH,
+      placeholder: '模板名称，如 打车',
+      autocomplete: 'off',
+      enterkeyhint: 'done',
+      autofocus: true,
+      'aria-label': '模板名称',
+      value: suggestTemplateName(snapshot.note, category),
+      oninput: () => showError(''),
+    });
+    const errorEl = h('p', { class: 'template-error', 'data-testid': 'template-error', role: 'alert', hidden: true });
+    // 标题下预览将保存的内容：类型 · 分类 · 账户 · 金额
+    const preview = [snapshot.kind === 'income' ? '收入' : '支出'];
+    if (category) preview.push(category.name);
+    else if (snapshot.categoryId) preview.push('已删除分类');
+    if (snapshot.account) preview.push(snapshot.account);
+    if (snapshot.amountCents > 0) preview.push(`${currency}${formatCents(snapshot.amountCents)}`);
+    const showError = (message) => {
+      errorEl.textContent = message;
+      errorEl.hidden = !message;
+      nameInput.setAttribute('aria-invalid', String(Boolean(message)));
+    };
+    const submit = () => {
+      // 名称的校验（非空、不超过 12 个字）和错误文案都在 store 里，这里只负责显示
+      try {
+        ctx.store.addTemplate({ name: nameInput.value, ...snapshot });
+      } catch (error) {
+        showError(error && error.message ? error.message : '存为模板失败，请重试');
+        return;
+      }
+      modal.close(true);
+      ctx.toast('已存为模板');
+      renderBlocks();
+    };
+    const modal = openModal(
+      h(
+        'form',
+        {
+          class: 'template-form',
+          novalidate: true,
+          onsubmit: (event) => {
+            event.preventDefault();
+            submit();
+          },
+        },
+        h('h2', { class: 'dialog-title', id: ids.title }, '存为模板'),
+        h(
+          'p',
+          { class: 'dialog-message template-preview' },
+          h('span', { class: 'template-preview-label' }, '将保存'),
+          preview.map((part, index) => [
+            index ? h('span', { class: 'template-preview-sep', 'aria-hidden': 'true' }, '·') : null,
+            h('b', {}, part),
+          ]),
+        ),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.name }, '模板名称'), nameInput, errorEl),
+        h(
+          'div',
+          { class: 'dialog-actions' },
+          h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'template-cancel', onclick: () => modal.close() }, '取消'),
+          h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'template-save-confirm' }, '保存'),
+        ),
+      ),
+      { attrs: { 'data-testid': 'template-dialog', 'aria-labelledby': ids.title } },
+    );
+    // openModal 在 rAF 里聚焦 [autofocus]；这里的 rAF 登记得更晚，聚焦之后再全选预填的文字
+    requestAnimationFrame(() => {
+      if (document.activeElement === nameInput) nameInput.select();
+    });
+    return modal;
+  }
+
   function renderBlocks() {
-    // 转账不显示常用分类与最近记录
+    // 转账不显示模板、常用分类与最近记录
     if (isTransfer()) {
       clear(blocks);
       blocks.hidden = true;
@@ -494,6 +753,7 @@ export function mount(container, ctx) {
     blocks.hidden = false;
     const records = allRecords();
     clear(blocks);
+    if (renderTemplates()) blocks.appendChild(templateBlock);
     if (renderFrequent(records)) blocks.appendChild(freqBlock);
     if (renderRecent(records)) blocks.appendChild(recentBlock);
   }
@@ -535,7 +795,7 @@ export function mount(container, ctx) {
     }
   }
 
-  // 切换类型：头卡渐变交叉过渡；支出 / 收入显示分类网格、常用、最近与账户 chips（选中分类变为该类型的第一个分类），
+  // 切换类型：头卡渐变交叉过渡；支出 / 收入显示模板、分类网格、常用、最近与账户 chips（选中分类变为该类型的第一个分类），
   // 转账显示“从 → 到”账户下拉
   function setKind(kind) {
     if (kind === state.kind) return;
@@ -545,6 +805,8 @@ export function mount(container, ctx) {
     for (const name of ['expense', 'income', 'transfer']) kindButtons[name].setAttribute('aria-pressed', String(name === kind));
     heroLabel.textContent = KIND_LABELS[kind];
     transferRow.hidden = !isTransfer();
+    // 转账没有分类，不能存为模板
+    saveTemplateButton.disabled = isTransfer();
     if (isTransfer()) initTransferSelection();
     renderCategories();
     renderBlocks();

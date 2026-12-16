@@ -1,7 +1,9 @@
-// js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/预算/设置的 CRUD + 导入导出 + 订阅通知
+// js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
-// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings }，每次变更整体写回。
+// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates }，每次变更整体写回。
 // 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
+// 模板（templates）：把一类常记的账（类型 / 金额 / 分类 / 账户 / 备注）存起来，之后在“记一笔”页一键套用；id 形如 t-1。
+// 只有支出 / 收入能存模板（转账没有分类）；模板引用的分类 / 账户之后被删掉也没关系，套用时按“已不存在”处理。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
 import { ACCOUNTS, createRecord, validateRecord } from './domain.js';
@@ -11,6 +13,7 @@ export const STORAGE_KEY = 'qingji.v1';
 const DATA_VERSION = 1;
 const THEMES = ['auto', 'light', 'dark'];
 const KINDS = ['expense', 'income'];
+const TEMPLATE_NAME_MAX_LENGTH = 12; // 模板名称最多 12 个字（按字符数计）
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
 // 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
@@ -33,6 +36,11 @@ function hasOwn(obj, key) {
 // 日期降序比较（字符串比较；时间戳在写入时已统一为 toISOString 格式）
 function descend(a, b) {
   return a < b ? 1 : a > b ? -1 : 0;
+}
+
+// 时间升序比较（字符串比较；时间戳在写入时已统一为 toISOString 格式）
+function ascend(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 // 可解析的时间字符串 → 标准 ISO 字符串；否则返回 fallback
@@ -123,8 +131,50 @@ function normalizeAccounts(raw) {
   return accounts.length ? accounts : defaultAccounts();
 }
 
+// 统一模板的字段形状（只保证每个字段类型正确，业务合法性由 validateTemplate 负责）
+function normalizeTemplate(raw, now) {
+  return {
+    id: raw.id,
+    name: typeof raw.name === 'string' ? raw.name : '',
+    kind: KINDS.includes(raw.kind) ? raw.kind : 'expense',
+    amountCents: Number.isInteger(raw.amountCents) && raw.amountCents >= 0 ? raw.amountCents : 0,
+    categoryId: typeof raw.categoryId === 'string' ? raw.categoryId : '',
+    account: typeof raw.account === 'string' ? raw.account : '',
+    note: typeof raw.note === 'string' ? raw.note : '',
+    createdAt: toIso(raw.createdAt, now),
+    updatedAt: toIso(raw.updatedAt, now),
+  };
+}
+
+// 校验模板的业务合法性；返回 null 表示合法，否则返回中文错误文案（可直接展示给用户）
+// 金额可以不填（undefined / null 按 0，即“套用时保留当前输入”），但填了就必须是不小于 0 的整数（单位：分）
+function validateTemplate(input) {
+  if (!isObject(input)) return '模板数据不合法';
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (!name) return '请输入模板名称';
+  if ([...name].length > TEMPLATE_NAME_MAX_LENGTH) return `模板名称最多 ${TEMPLATE_NAME_MAX_LENGTH} 个字`;
+  if (!KINDS.includes(input.kind)) return '模板类型不合法，只能是支出或收入';
+  if (input.amountCents != null && !(Number.isInteger(input.amountCents) && input.amountCents >= 0)) {
+    return '模板金额必须是不小于 0 的整数（单位：分）';
+  }
+  return null;
+}
+
+// 从本地存储恢复模板表：字段缺失 / 不是数组时为空表（旧版本的数据没有这个字段）；id 重复时先出现的优先
+function normalizeTemplates(raw, now) {
+  if (!Array.isArray(raw)) return [];
+  const templates = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!isObject(item) || typeof item.id !== 'string' || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    templates.push(normalizeTemplate(item, now));
+  }
+  return templates;
+}
+
 function defaultState() {
-  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS } };
+  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS }, templates: [] };
 }
 
 // ---------- 存储后端 ----------
@@ -186,6 +236,7 @@ function loadState(backend) {
     accounts: normalizeAccounts(parsed.accounts),
     budgets: normalizeBudgets(parsed.budgets),
     settings: normalizeSettings(parsed.settings),
+    templates: normalizeTemplates(parsed.templates, now),
   };
 }
 
@@ -203,7 +254,8 @@ function csvCell(value) {
  *   listRecords: Function, getRecord: Function, addRecord: Function, updateRecord: Function, deleteRecord: Function,
  *   getCategories: Function, getCategory: Function, addCategory: Function, updateCategory: Function,
  *   setCategoryHidden: Function, deleteCategory: Function, getAccounts: Function, setAccountInitial: Function,
- *   getBudget: Function, setBudget: Function,
+  *   getBudget: Function, setBudget: Function,
+  *   listTemplates: Function, addTemplate: Function, deleteTemplate: Function,
  *   getSettings: Function, updateSettings: Function, exportJSON: Function, importJSON: Function,
  *   exportCSV: Function, clearAll: Function, subscribe: Function
  * }}
@@ -216,11 +268,12 @@ export function createStore(storage) {
   const findRecordIndex = (id) => state.records.findIndex((record) => record.id === id);
   const findCategoryIndex = (id) => state.categories.findIndex((category) => category.id === id);
   const findAccountIndex = (id) => state.accounts.findIndex((account) => account.id === id);
+  const findTemplateIndex = (id) => state.templates.findIndex((template) => template.id === id);
   const categoryIsUsed = (id) => state.records.some((record) => record.categoryId === id);
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -418,6 +471,54 @@ export function createStore(storage) {
     return cents;
   }
 
+  // ---------- 模板 ----------
+
+  // 模板列表（浅拷贝）：按创建时间升序，创建时间相同的按存储顺序（先存的排前面）
+  function listTemplates() {
+    return state.templates
+      .map((template, index) => ({ template, index }))
+      .sort((a, b) => ascend(a.template.createdAt, b.template.createdAt) || a.index - b.index)
+      .map(({ template }) => ({ ...template }));
+  }
+
+  // 新模板的 id：t-1、t-2 …（现有最大序号 + 1，删除后不复用旧序号）
+  function nextTemplateId() {
+    let max = 0;
+    for (const template of state.templates) {
+      const match = /^t-(\d+)$/.exec(template.id);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    return `t-${max + 1}`;
+  }
+
+  // 新增模板：name 去首尾空格后 1~12 个字；kind 只能是 expense / income；amountCents 不填或为不小于 0 的整数（分）。
+  // 不合法时抛中文 Error。调用方显式给出 id / 时间戳（测试造数、数据恢复）时沿用；id 与现有模板冲突视为错误
+  function addTemplate(input) {
+    if (!isObject(input)) throw new Error('模板数据不合法');
+    const error = validateTemplate(input);
+    if (error) throw new Error(error);
+    const now = new Date().toISOString();
+    const template = normalizeTemplate({ ...input, name: input.name.trim(), amountCents: input.amountCents ?? 0 }, now);
+    if (input.id != null) {
+      if (typeof input.id !== 'string' || !input.id) throw new Error('模板 id 不合法');
+      if (findTemplateIndex(input.id) !== -1) throw new Error(`已存在 id 为「${input.id}」的模板`);
+    } else {
+      template.id = nextTemplateId();
+    }
+    state.templates.push(template);
+    commit('templates', 'add');
+    return { ...template };
+  }
+
+  // 删除模板；id 不存在时返回 false（不抛错）
+  function deleteTemplate(id) {
+    const index = findTemplateIndex(id);
+    if (index === -1) return false;
+    state.templates.splice(index, 1);
+    commit('templates', 'delete');
+    return true;
+  }
+
   function getSettings() {
     return { ...state.settings };
   }
@@ -445,6 +546,7 @@ export function createStore(storage) {
         accounts: getAccounts(),
         budgets: { ...state.budgets },
         settings: getSettings(),
+        templates: listTemplates(),
       };
     return JSON.stringify(data);
   }
@@ -504,6 +606,21 @@ export function createStore(storage) {
     });
   }
 
+  // 校验并整理导入文件里的模板；文件里没有 templates 字段（旧版备份）时返回 null，由调用方决定沿用还是清空；任何问题都抛中文 Error
+  function parseFileTemplates(raw, now) {
+    if (raw == null) return null;
+    if (!Array.isArray(raw)) throw new Error('导入失败：文件里的模板数据不合法');
+    const seen = new Set();
+    return raw.map((item) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的模板数据不合法');
+      if (seen.has(item.id)) throw new Error(`导入失败：模板 id「${item.id}」重复`);
+      const error = validateTemplate(item);
+      if (error) throw new Error(`导入失败：模板「${typeof item.name === 'string' && item.name ? item.name : item.id}」不合法（${error}）`);
+      seen.add(item.id);
+      return normalizeTemplate({ ...item, name: item.name.trim(), amountCents: item.amountCents ?? 0 }, now);
+    });
+  }
+
   // 先完整校验文件，再一次性套用：文件有任何问题都会抛错且不改动现有数据
   function importJSON(text, mode = 'merge') {
     if (mode !== 'merge' && mode !== 'replace') throw new Error('导入模式不合法，只能是 merge 或 replace');
@@ -528,6 +645,7 @@ export function createStore(storage) {
     for (const category of fileCategories) lookup.set(category.id, category);
     const fileRecords = parseFileRecords(data.records, [...lookup.values()], now);
     const fileBudgets = normalizeBudgets(data.budgets);
+    const fileTemplates = parseFileTemplates(data.templates, now);
 
     let added = 0;
     let updated = 0;
@@ -541,6 +659,8 @@ export function createStore(storage) {
       state.accounts = replaceAccounts;
       state.budgets = fileBudgets;
       state.settings = normalizeSettings(data.settings);
+      // 替换：以文件为准；旧版备份没有 templates 字段时模板为空
+      state.templates = fileTemplates ?? [];
     } else {
       for (const record of fileRecords) {
         const index = findRecordIndex(record.id);
@@ -564,6 +684,12 @@ export function createStore(storage) {
       }
       Object.assign(state.budgets, fileBudgets);
       state.settings = normalizeSettings(data.settings, state.settings);
+      // 合并：文件里的模板按 id 覆盖，没有的追加；旧版备份没有 templates 字段时不动现有模板
+      for (const template of fileTemplates ?? []) {
+        const index = findTemplateIndex(template.id);
+        if (index === -1) state.templates.push(template);
+        else state.templates[index] = template;
+      }
     }
     commit('all', 'import');
     return { added, updated };
@@ -578,10 +704,11 @@ export function createStore(storage) {
     state.accounts = fresh.accounts;
     state.budgets = fresh.budgets;
     state.settings = fresh.settings;
+    state.templates = fresh.templates;
     commit('all', 'clear');
   }
 
-  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|budgets|settings|all）
+  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|budgets|settings|all）
   function subscribe(listener) {
     if (typeof listener !== 'function') throw new Error('订阅者必须是函数');
     listeners.add(listener);
@@ -606,6 +733,9 @@ export function createStore(storage) {
     setAccountInitial,
     getBudget,
     setBudget,
+    listTemplates,
+    addTemplate,
+    deleteTemplate,
     getSettings,
     updateSettings,
     exportJSON,
