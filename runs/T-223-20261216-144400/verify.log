@@ -1,0 +1,68 @@
+
+===== t206.mjs =====
+
+== T-206 明细页 js/views/list.js ==
+  ok   T-206.1  默认显示本月：月份标签、按日分组（组头含日期与当日支出）、每行显示分类/备注/金额、收入行 data-kind=income、月汇总
+  ok   T-206.2  月份切换：上一月 / 下一月
+  ok   T-206.3  搜索：按备注或分类名过滤；无结果显示空状态
+  ok   T-206.4  编辑：点行打开编辑对话框（预填金额/分类/备注），修改金额与分类保存后列表与 store 同步
+  ok   T-206.5  删除：需二次确认；取消不删（回到编辑框），确认后从列表与 store 移除
+  ok   T-206.6  安卓适配：列表页与编辑对话框均无横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+6/6 checks passed
+
+===== t207.mjs =====
+
+== T-207 统计页 js/views/stats.js + js/charts.js ==
+  ok   T-207.1  当月汇总卡片：支出 239.50 / 收入 8000.00 / 结余 7760.50
+  ok   T-207.2  支出分类占比：SVG 环图每个分段 data-cat=分类 id，图例显示金额与百分比
+  ok   T-207.3  切换收入/支出：收入环图只含 salary，切回支出恢复 3 段
+  ok   T-207.4  每日支出柱状图：当月每天一根柱（data-day/data-total），有消费的柱子高度 > 0
+  ok   T-207.5  近 6 个月趋势：g[data-month] 6 组，当月支出/收入柱 data-total 正确
+  ok   T-207.6  月份切换：上一月汇总更新为 10.00 / 5000.00
+  ok   T-207.7  安卓适配：图表不横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+7/7 checks passed
+
+===== t212.mjs =====
+
+== T-212 账户余额 / 常用分类 / 月度报告 ==
+  ok   T-212.1  store.getAccounts()：默认四个账户（现金/微信/支付宝/银行卡，id 同名，initialCents 0，order 1..4），返回深拷贝
+  ok   T-212.2  store.setAccountInitial(id, cents)：校验（未知账户 / 非整数 / 负数 → 中文错误），持久化，通知订阅者，随 exportJSON / importJSON 往返
+  ok   T-212.3  stats.accountBalances(records, accounts)：按 order 排序，balance = initial + income − expense，忽略未知账户
+  ok   T-212.4  stats.frequentCategories(records, categories, { limit, sinceDate })：sinceDate（含）之后按笔数降序，并列按最近日期，再按 order；排除隐藏分类；返回分类对象
+  ok   T-212.5  stats.monthReport(records, prevRecords, { year, month, daysInMonth, today })：只统计该月支出/收入，给出日均、最大单笔、环比、结余率、预计月末支出
+
+5/5 checks passed
+
+===== t216.mjs =====
+
+== T-216 设置页 2.0 ==
+  ok   T-216.1  概览头卡：含“轻记”、记账笔数（2 笔）与累计支出（15.50）
+  ok   T-216.2  分组列表：≥4 个分组（账本/偏好/数据/关于），每行有 SVG 图标；预算行显示本月预算 200.00；关于组显示版本与存储占用
+  ok   T-216.3  账户管理：四个账户各显示余额（现金 -3.00）；点行设置初始余额 500 → 余额 497.00 并持久化；非法输入提示
+  ok   T-216.4  分类图标选择器：新增分类时从 ≥20 个 SVG 图标中点选（选中态 aria-pressed），图标名写入分类数据，保存后新分类在记一笔页显示为 SVG 图标；页面上没有“手填图标名”的输入框
+  ok   T-216.5  视觉检查：无横向溢出、可点控件 ≥44、深色模式截图
+
+5/5 checks passed
+
+===== t223.mjs =====
+
+== T-223 回收站 + 批量操作 ==
+  ok   T-223.1  单条删除进回收站：编辑框删除 a1 后列表 3 行，store.listTrash() 有 a1（deletedAt 为 ISO 时间），getRecord 不再返回它
+  ok   T-223.2  批量操作：进入编辑模式 → 选 a2、a3 → 批量改为 house → 两条记录分类变 house；再选 a3 批量删除 → 列表 2 行、回收站 2 条
+  ok   T-223.3  回收站：设置页「数据」组有「回收站」行（副标题 2 笔）；弹层里恢复 a1 → 回到列表；彻底删除 a3 → 回收站 1 条；清空 → 0 条
+  ok   T-223.4  30 天自动清理：把回收站 deletedAt 改成 31 天前后调用 applyDueRules → 该条被彻底清除
+  ok   T-223.5  无 JS 错误
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t206.mjs  6.2s
+PASS  t207.mjs  4.4s
+PASS  t212.mjs  0.1s
+PASS  t216.mjs  6.2s
+PASS  t223.mjs  11.7s
+5/5 files passed
+
+[exit code: 0]

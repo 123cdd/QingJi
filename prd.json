@@ -627,8 +627,8 @@
       "id": "T-223",
       "title": "回收站 + 批量操作：删除先进回收站（可恢复/彻底删除/清空，30 天自动清理）；明细页编辑模式多选后批量改分类/删除",
       "priority": 17,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/list.js",
         "js/views/settings.js",
@@ -643,7 +643,13 @@
         "batch-category 打开 batch-category-sheet（batch-category-option[data-id]）→ 批量改分类；batch-delete 确认后进回收站",
         "设置页「数据」组 trash-open 行（副标题 N 笔）→ trash-sheet（trash-row[data-id]、trash-restore、trash-delete、trash-empty）",
         "exportJSON 不导出回收站；importJSON replace 清空回收站；回收站条目在删除分类/账户时不报错"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T09:58:12.701Z",
+        "exitCode": 0,
+        "log": "runs/T-223-20261216-144400/verify.log",
+        "seconds": 28.7
+      }
     },
     {
       "id": "T-224",
