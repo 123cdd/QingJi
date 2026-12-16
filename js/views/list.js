@@ -1,5 +1,7 @@
 // js/views/list.js — 明细页 2.0：渐变头卡（本月支出 / 收入 / 结余 / 预算进度）、搜索、筛选弹层（类型 / 分类 / 账户 / 金额区间 / 排序）、
 //      按日分组的记录列表（分类 SVG 图标圆、今天 / 星期标注、当日合计）、空状态插画 + “去记一笔”、编辑对话框（保存 / 删除二次确认）
+//      转账（kind = 'transfer'）：行标题为备注否则“转账”，副标题“转出账户 → 转入账户”，金额不带正负号，不计入当日支 / 收合计；
+//      筛选弹层的类型多一个“转账”；编辑框多一个“转账”类型与“转入账户”下拉（edit-to），校验错误显示在 edit-error
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }。
 // 数据：ctx.store.listRecords({ year, month, keyword })（已按日期降序、同日按创建时间降序）、summarize / shiftMonth / monthLabel / budgetProgress（stats.js）、
 //       ctx.store.getBudget('YYYY-MM')。
@@ -26,7 +28,10 @@ const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
 // 支出金额前的减号（U+2212，与 DESIGN.md §5 的 “−¥12.50” 一致）
 const MINUS = '\u2212';
-const KINDS = { all: '全部', expense: '支出', income: '收入' };
+// 筛选弹层里的类型选项：键与 data-value 一致（转账 records 的 kind = 'transfer'）
+const KINDS = { all: '全部', expense: '支出', income: '收入', transfer: '转账' };
+// 转账行 / 头卡水印用的图标（icons.js 的 repeat：两个方向的箭头）
+const TRANSFER_ICON = 'repeat';
 // 排序选项：键与 data-value 一致；short 用于筛选摘要，默认排序不出现在摘要里
 const SORTS = {
   'date-desc': { main: '日期', sub: '最新在前', short: '' },
@@ -76,10 +81,16 @@ function signedMoney(cents, symbol) {
   return cents < 0 ? `${MINUS}${formatMoney(-cents, symbol)}` : formatMoney(cents, symbol);
 }
 
-// 明细行金额：支出带减号、收入带加号，两位小数，不带货币符号与千分位
+// 明细行金额：支出带减号、收入带加号，两位小数，不带货币符号与千分位；转账只是账户之间移动金额，不带符号
 function rowAmountText(record) {
+  if (record.kind === 'transfer') return formatAmount(record.amountCents);
   const text = formatAmount(record.amountCents);
   return record.kind === 'income' ? `+${text}` : `${MINUS}${text}`;
+}
+
+// 转账行的副标题：转出账户 → 转入账户
+function transferPath(record) {
+  return `${record.account || '未选账户'} → ${record.toAccount || '未选账户'}`;
 }
 
 function emptyFilter() {
@@ -455,9 +466,10 @@ export function mount(container, ctx) {
     const parts = dateParts(group.date, today);
     let expense = 0;
     let income = 0;
+    // 当日合计只算支出与收入；转账不是收支，不计入
     for (const record of group.records) {
       if (record.kind === 'expense') expense += record.amountCents;
-      else income += record.amountCents;
+      else if (record.kind === 'income') income += record.amountCents;
     }
     const totals = [];
     if (expense > 0) totals.push(h('span', { class: 'out' }, `支 ${formatMoney(expense, currency)}`));
@@ -479,19 +491,27 @@ export function mount(container, ctx) {
   }
 
   // 一条记录：分类 SVG 图标圆 | 备注（无备注时为分类名）/ 分类 · 账户 | 金额（支出带减号，收入带加号并用收入色）
+  // 转账行：repeat 图标圆（--transfer 色）| 备注（无备注时为“转账”）/ 转出账户 → 转入账户 | 不带符号的金额（--transfer 色）
   // 行内只有一个 <svg>（契约 tests/t214.mjs：每行的 svg 数等于行数）
   function recordRow(record, categories, currency, animate, seq, flat) {
-    const category = categories.get(record.categoryId) || { name: record.categoryId || '未分类', kind: record.kind, color: '' };
+    const isTransfer = record.kind === 'transfer';
     const isIncome = record.kind === 'income';
+    const category = isTransfer ? null : categories.get(record.categoryId) || { name: record.categoryId || '未分类', kind: record.kind, color: '' };
     const note = typeof record.note === 'string' ? record.note.trim() : '';
+    const title = isTransfer ? note || '转账' : note || category.name;
     const meta = [];
     if (flat) meta.push(dateParts(record.date, today).short);
-    if (note) meta.push(category.name);
-    if (record.account) meta.push(record.account);
+    if (isTransfer) meta.push(transferPath(record));
+    else {
+      if (note) meta.push(category.name);
+      if (record.account) meta.push(record.account);
+    }
     const amountText = rowAmountText(record);
-    const color = categoryColor(category);
-    const iconWrap = h('span', { class: 'icon-circle record-icon', style: { background: tint(color), color }, 'aria-hidden': 'true' });
-    iconWrap.innerHTML = icon(categoryIconName(category), { size: 22 });
+    const iconWrap = isTransfer
+      ? h('span', { class: 'icon-circle record-icon transfer-icon', 'aria-hidden': 'true' })
+      : h('span', { class: 'icon-circle record-icon', style: { background: tint(categoryColor(category)), color: categoryColor(category) }, 'aria-hidden': 'true' });
+    // 转账图标圆用 repeat 图标，颜色由 CSS 的 .transfer-icon（--transfer）决定；其他类型为分类颜色
+    iconWrap.innerHTML = icon(isTransfer ? TRANSFER_ICON : categoryIconName(category), { size: 22 });
     const index = seq.index;
     seq.index += 1;
     return h(
@@ -504,9 +524,9 @@ export function mount(container, ctx) {
         'data-id': record.id,
         role: 'button',
         tabindex: '0',
-        'aria-label': `${isIncome ? '收入' : '支出'} ${note || category.name}${meta.length ? `，${meta.join('，')}` : ''}，${amountText}`,
+        'aria-label': `${isTransfer ? '转账' : isIncome ? '收入' : '支出'} ${title}${meta.length ? `，${meta.join('，')}` : ''}，${amountText}`,
         // 备注最多两行（见 .record-title），超长部分用 title 展示完整内容
-        title: note || category.name,
+        title,
         onclick: () => openEditor(record.id),
         // 键盘可达：Enter / 空格 等同于点击
         onkeydown: (event) => {
@@ -517,8 +537,8 @@ export function mount(container, ctx) {
         },
       },
       iconWrap,
-      h('div', { class: 'record-main' }, h('div', { class: 'record-title' }, note || category.name), meta.length ? h('div', { class: 'record-meta' }, meta.join(' · ')) : null),
-      h('span', { class: `record-amount${isIncome ? ' income' : ''}`, 'data-testid': 'record-amount' }, amountText),
+      h('div', { class: 'record-main' }, h('div', { class: 'record-title' }, title), meta.length ? h('div', { class: 'record-meta' }, meta.join(' · ')) : null),
+      h('span', { class: `record-amount${isIncome ? ' income' : ''}${isTransfer ? ' transfer' : ''}`, 'data-testid': 'record-amount' }, amountText),
     );
   }
 
@@ -807,14 +827,20 @@ export function mount(container, ctx) {
     const categories = ctx.categories();
     const currency = ctx.settings().currency || '¥';
     const seq = (dialogSeq += 1);
-    const ids = { title: `qingji-edit-title-${seq}`, amount: `qingji-edit-amount-${seq}`, category: `qingji-edit-category-${seq}`, note: `qingji-edit-note-${seq}`, account: `qingji-edit-account-${seq}`, date: `qingji-edit-date-${seq}` };
-    // 对话框内的编辑状态；picked 记住每种收支类型下选中的分类，来回切换类型时不丢失
-    const edit = { kind: record.kind, categoryId: record.categoryId };
+    const ids = { title: `qingji-edit-title-${seq}`, amount: `qingji-edit-amount-${seq}`, category: `qingji-edit-category-${seq}`, note: `qingji-edit-note-${seq}`, account: `qingji-edit-account-${seq}`, to: `qingji-edit-to-${seq}`, date: `qingji-edit-date-${seq}` };
+    // 对话框内的编辑状态；picked 记住每种收支类型下选中的分类，来回切换类型时不丢失；account / toAccount 为转出 / 转入账户
+    const edit = {
+      kind: record.kind,
+      categoryId: record.categoryId,
+      account: record.account,
+      toAccount: typeof record.toAccount === 'string' ? record.toAccount : '',
+    };
     const picked = { expense: record.kind === 'expense' ? record.categoryId : '', income: record.kind === 'income' ? record.categoryId : '' };
 
     const kindButtons = {
       expense: h('button', { type: 'button', 'data-testid': 'edit-kind-expense', 'aria-pressed': String(record.kind === 'expense'), onclick: () => setKind('expense') }, '支出'),
       income: h('button', { type: 'button', 'data-testid': 'edit-kind-income', 'aria-pressed': String(record.kind === 'income'), onclick: () => setKind('income') }, '收入'),
+      transfer: h('button', { type: 'button', 'data-testid': 'edit-kind-transfer', 'aria-pressed': String(record.kind === 'transfer'), onclick: () => setKind('transfer') }, '转账'),
     };
     const amountEl = h('input', { type: 'text', inputmode: 'decimal', 'data-testid': 'edit-amount', id: ids.amount, value: formatAmount(record.amountCents), autocomplete: 'off', enterkeyhint: 'done' });
     const categoryEl = h('select', {
@@ -826,13 +852,39 @@ export function mount(container, ctx) {
       },
     });
     const noteEl = h('input', { type: 'text', 'data-testid': 'edit-note', id: ids.note, value: record.note || '', maxlength: NOTE_MAX_LENGTH, placeholder: '备注（可选）', autocomplete: 'off', enterkeyhint: 'done' });
-    const accountEl = h(
-      'select',
-      { 'data-testid': 'edit-account', id: ids.account, value: ACCOUNTS.includes(record.account) ? record.account : '' },
-      h('option', { value: '' }, '不选'),
-      ...ACCOUNTS.map((name) => h('option', { value: name }, name)),
-    );
+    // 账户（转账时为转出账户）：选项随类型变化（见 renderAccountOptions），所以不在这里写死
+    const accountEl = h('select', {
+      'data-testid': 'edit-account',
+      id: ids.account,
+      onchange: () => {
+        edit.account = accountEl.value;
+        hideError();
+      },
+    });
+    // 转入账户：只在转账类型下显示
+    const toEl = h('select', {
+      'data-testid': 'edit-to',
+      id: ids.to,
+      onchange: () => {
+        edit.toAccount = toEl.value;
+        hideError();
+      },
+    });
     const dateEl = h('input', { type: 'date', 'data-testid': 'edit-date', id: ids.date, value: record.date });
+    for (const control of [amountEl, noteEl, dateEl]) control.addEventListener('input', hideError);
+
+    // 校验 / 保存失败的提示：显示在按钮上方的行内提示（edit-error），并同时 toast 一份
+    const errorEl = h('p', { class: 'edit-error', 'data-testid': 'edit-error', role: 'alert', hidden: true });
+    function showError(message) {
+      errorEl.textContent = message;
+      errorEl.hidden = false;
+      ctx.toast(message);
+    }
+    function hideError() {
+      if (errorEl.hidden) return;
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+    }
 
     // 某种收支类型下的可选分类：同类型且未隐藏；记录自己的分类若已隐藏也要保留为选项
     function categoryOptions(kind, preferredId) {
@@ -855,26 +907,82 @@ export function mount(container, ctx) {
       picked[edit.kind] = edit.categoryId;
     }
 
-    // 切换收支类型：分类下拉随之切换
+    // 账户下拉的选项：转账必须选转出账户（没有“不选”），其他类型账户可选；
+    // 原来的账户不在选项里时，转账取第一个账户、其他类型按“不选”
+    function renderAccountOptions() {
+      const transfer = edit.kind === 'transfer';
+      clear(accountEl);
+      if (!transfer) accountEl.appendChild(h('option', { value: '' }, '不选'));
+      for (const name of ACCOUNTS) accountEl.appendChild(h('option', { value: name }, name));
+      edit.account = ACCOUNTS.includes(edit.account) ? edit.account : transfer ? ACCOUNTS[0] : '';
+      accountEl.value = edit.account;
+    }
+
+    // 转入账户下拉的选项：全部账户；与转出账户相同时换成第一个不同的账户
+    function renderToOptions() {
+      clear(toEl);
+      for (const name of ACCOUNTS) toEl.appendChild(h('option', { value: name }, name));
+      if (!ACCOUNTS.includes(edit.toAccount) || edit.toAccount === accountEl.value) {
+        edit.toAccount = ACCOUNTS.find((name) => name !== accountEl.value) || '';
+      }
+      toEl.value = edit.toAccount;
+    }
+
+    // 按当前类型同步各个字段：转账隐藏分类、显示“转入账户”，账户改为必选的“转出账户”；其他类型显示分类、账户可选
+    function syncKindFields() {
+      const transfer = edit.kind === 'transfer';
+      categoryField.hidden = transfer;
+      toField.hidden = !transfer;
+      accountLabelEl.textContent = transfer ? '转出账户' : '账户';
+      renderAccountOptions();
+      if (transfer) renderToOptions();
+      else {
+        edit.categoryId = picked[edit.kind];
+        renderCategoryOptions();
+      }
+    }
+
+    // 切换类型：按钮选中态与各个字段随之切换
     function setKind(kind) {
       if (kind === edit.kind) return;
       edit.kind = kind;
-      for (const name of ['expense', 'income']) kindButtons[name].setAttribute('aria-pressed', String(name === kind));
-      edit.categoryId = picked[kind];
-      renderCategoryOptions();
+      for (const name of ['expense', 'income', 'transfer']) kindButtons[name].setAttribute('aria-pressed', String(name === kind));
+      hideError();
+      syncKindFields();
     }
 
-    // 保存：金额不合法或 updateRecord 抛错时提示并保持对话框打开
+    // 保存：金额不合法、转账的两个账户相同或 updateRecord 抛错时，在 edit-error 里提示（并 toast）并保持对话框打开
     function save() {
       const amountCents = parseAmount(amountEl.value.trim());
+      hideError();
       if (amountCents === null || amountCents <= 0) {
-        ctx.toast('请输入正确的金额');
+        showError('请输入正确的金额');
         return;
       }
+      const transfer = edit.kind === 'transfer';
+      if (transfer) {
+        if (!accountEl.value || !toEl.value) {
+          showError('请选择转出账户和转入账户');
+          return;
+        }
+        if (accountEl.value === toEl.value) {
+          showError('转出账户与转入账户不能相同');
+          return;
+        }
+      }
       try {
-        store.updateRecord(record.id, { kind: edit.kind, amountCents, categoryId: edit.categoryId, note: noteEl.value.trim(), account: accountEl.value, date: dateEl.value });
+        store.updateRecord(record.id, {
+          kind: edit.kind,
+          amountCents,
+          // 转账没有分类；转出 / 转入账户分别写入 account / toAccount
+          categoryId: transfer ? '' : edit.categoryId,
+          note: noteEl.value.trim(),
+          account: accountEl.value,
+          date: dateEl.value,
+          toAccount: transfer ? toEl.value : '',
+        });
       } catch (error) {
-        ctx.toast(error && error.message ? error.message : '保存失败，请重试');
+        showError(error && error.message ? error.message : '保存失败，请重试');
         return;
       }
       modal.close();
@@ -897,6 +1005,11 @@ export function mount(container, ctx) {
       ctx.toast('已删除');
     }
 
+    // 分类 / 账户 / 转入账户三个字段：分类与转入账户按类型二选一显示，账户字段的标题在“账户 / 转出账户”之间切换
+    const categoryField = field('分类', ids.category, categoryEl);
+    const accountLabelEl = h('label', { class: 'field-label', for: ids.account }, '账户');
+    const accountField = h('div', { class: 'field' }, accountLabelEl, accountEl);
+    const toField = field('转入账户', ids.to, toEl);
     const form = h(
       'form',
       {
@@ -911,12 +1024,14 @@ export function mount(container, ctx) {
         'div',
         { class: 'dialog-body' },
         h('h2', { class: 'dialog-title', id: ids.title }, '编辑记录'),
-        h('div', { class: 'segmented edit-kind', role: 'group', 'aria-label': '收支类型' }, kindButtons.expense, kindButtons.income),
+        h('div', { class: 'segmented edit-kind', role: 'group', 'aria-label': '记录类型' }, kindButtons.expense, kindButtons.income, kindButtons.transfer),
         field('金额', ids.amount, h('div', { class: 'edit-amount' }, h('span', { class: 'edit-currency', 'aria-hidden': 'true' }, currency), amountEl)),
-        field('分类', ids.category, categoryEl),
+        categoryField,
         field('备注', ids.note, noteEl),
-        field('账户', ids.account, accountEl),
+        accountField,
+        toField,
         field('日期', ids.date, dateEl),
+        errorEl,
         h(
           'div',
           { class: 'dialog-actions' },
@@ -926,7 +1041,7 @@ export function mount(container, ctx) {
         ),
       ),
     );
-    renderCategoryOptions();
+    syncKindFields();
     // 点遮罩不关闭：编辑到一半误触遮罩不应丢失输入
     const modal = openModal(form, { attrs: { 'data-testid': 'edit-dialog', 'aria-labelledby': ids.title }, closeOnBackdrop: false });
   }

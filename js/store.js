@@ -1,6 +1,7 @@
 // js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
 // 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings }，每次变更整体写回。
+// 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
 import { ACCOUNTS, createRecord, validateRecord } from './domain.js';
@@ -15,7 +16,7 @@ const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
 // 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
 const DEFAULT_ACCOUNTS = Object.freeze(ACCOUNTS.map((id, index) => Object.freeze({ id, name: id, initialCents: 0, order: index + 1 })));
 // 允许通过 updateRecord / updateCategory 的 patch 修改的字段（id、builtin、时间戳等不能被 patch 改动）
-const RECORD_FIELDS = ['kind', 'amountCents', 'categoryId', 'date', 'note', 'account'];
+const RECORD_FIELDS = ['kind', 'amountCents', 'categoryId', 'date', 'note', 'account', 'toAccount'];
 const CATEGORY_FIELDS = ['name', 'icon', 'kind', 'color'];
 const CSV_HEADER = 'id,kind,amount,date,category,account,note,createdAt';
 
@@ -63,16 +64,19 @@ function normalizeBudgets(raw) {
   return out;
 }
 
-// 统一记录的字段形状（不校验业务合法性，那由 validateRecord 负责）
+// 统一记录的字段形状（不校验业务合法性，那由 validateRecord 负责）；
+// 转账没有分类（categoryId 置空），非转账记录没有转入账户（toAccount 置空），与 createRecord 一致
 function normalizeRecord(raw, now) {
+  const transfer = raw.kind === 'transfer';
   return {
     id: raw.id,
     kind: raw.kind,
     amountCents: raw.amountCents,
-    categoryId: raw.categoryId,
+    categoryId: transfer ? '' : raw.categoryId,
     date: typeof raw.date === 'string' ? raw.date : '',
     note: typeof raw.note === 'string' ? raw.note : '',
     account: typeof raw.account === 'string' ? raw.account : '',
+    toAccount: transfer && typeof raw.toAccount === 'string' ? raw.toAccount : '',
     createdAt: toIso(raw.createdAt, now),
     updatedAt: toIso(raw.updatedAt, now),
   };
@@ -293,6 +297,9 @@ export function createStore(storage) {
     for (const field of RECORD_FIELDS) {
       if (patch[field] !== undefined) next[field] = patch[field];
     }
+    // 转账没有分类，非转账记录没有转入账户：按新的类型整理，避免类型切换后留下旧字段
+    if (next.kind === 'transfer') next.categoryId = '';
+    else next.toAccount = '';
     next.updatedAt = new Date().toISOString();
     const error = validateRecord(next, state.categories);
     if (error) throw new Error(error);

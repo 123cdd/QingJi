@@ -2,8 +2,10 @@
 // 全部是纯函数：不碰 DOM 和存储、不取全局状态、不修改入参（唯一例外：budgetProgress 省略 today 时读系统时钟）。
 // 金额一律为整数分（见 money.js）。参数约定：年月、收支类型等查询参数不合法时抛中文 Error（调用方的 bug 应尽早暴露）；
 // 记录、分类里的坏条目（金额不是正整数、日期不存在、找不到分类等）则跳过或用占位值，不让一条脏数据拖垮整个统计页。
+// 转账（kind = 'transfer'）不是收支：所有收支统计都跳过它，只有 accountBalances 用它调整转出 / 转入账户的余额。
 import { isValidDate } from './domain.js';
 
+// 参与收支统计的类型（转账不计入）
 const KINDS = ['expense', 'income'];
 // 'YYYY-MM' 或 'YYYY-MM-DD'
 const YEAR_MONTH_RE = /^(\d{4})-(\d{2})(?:-\d{2})?$/;
@@ -66,12 +68,17 @@ function localDateKey(date) {
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
 }
 
-// 记录可用于统计的条件：收支类型合法、金额为正整数（分）、日期是真实存在的日历日期（与 domain.js 的 validateRecord 一致）
-function isCountable(record) {
+// 记录的金额与日期是否可用于统计：金额为正整数（分）、日期是真实存在的日历日期（与 domain.js 的 validateRecord 一致）
+function hasValidAmountDate(record) {
   return !!record && typeof record === 'object'
-    && KINDS.includes(record.kind)
     && Number.isInteger(record.amountCents) && record.amountCents > 0
     && isValidDate(record.date);
+}
+
+// 记录可用于收支统计的条件：收支类型为支出 / 收入、金额为正整数（分）、日期是真实存在的日历日期。
+// 转账不是收支，不参与任何收支统计（汇总、分类占比、每日序列、趋势、预算、常用分类、本月报告都经由此处或 recordsOfMonth 跳过）
+function isCountable(record) {
+  return hasValidAmountDate(record) && KINDS.includes(record.kind);
 }
 
 // 某年某月的可统计记录（返回新数组，不修改入参）
@@ -333,6 +340,8 @@ export function budgetProgress(records, options) {
  * @returns {Array<{id: string, name: string, initialCents: number, incomeCents: number, expenseCents: number, balanceCents: number}>}
  *   按账户的 order 升序（没有 order 的排在最后，再按传入顺序）；id 重复的账户只保留第一个；
  *   记录的 account 字段与账户的 id 或 name 相同即计入该账户，匹配不到任何账户的记录忽略；
+ *   转账记录不计入收支统计，但会改变余额：转出账户的 expenseCents 加上转账金额、转入账户的 incomeCents 加上转账金额
+ *   （余额公式仍是 初始 + 收入 − 支出；转出、转入任一匹配不到账户的转账忽略，两个账户相同的转账也忽略）；
  *   单位均为分；balanceCents = initialCents + incomeCents - expenseCents；initialCents 不是非负整数时按 0
  */
 export function accountBalances(records, accounts) {
@@ -363,7 +372,17 @@ export function accountBalances(records, accounts) {
     return row;
   });
   for (const record of records) {
-    if (!isCountable(record)) continue;
+    if (!hasValidAmountDate(record)) continue;
+    if (record.kind === 'transfer') {
+      const from = lookup.get(record.account);
+      const to = lookup.get(record.toAccount);
+      // 半个转账（只有一个账户能匹配）与转出 = 转入的转账都不应改变任何余额
+      if (!from || !to || from === to) continue;
+      from.expenseCents += record.amountCents;
+      to.incomeCents += record.amountCents;
+      continue;
+    }
+    if (!KINDS.includes(record.kind)) continue;
     const row = lookup.get(record.account);
     if (!row) continue;
     if (record.kind === 'expense') row.expenseCents += record.amountCents;

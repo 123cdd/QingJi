@@ -30,6 +30,8 @@
   --income: #16a34a;
   --grad-expense: linear-gradient(135deg, #ff8a7a 0%, #f0555a 100%);
   --grad-income: linear-gradient(135deg, #34d399 0%, #16a34a 100%);
+  --transfer: #4f5be8;
+  --grad-transfer: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
   --radius-card: 20px;
   --radius-tile: 14px;
   --shadow-card: 0 6px 20px rgba(20, 24, 40, 0.06);
@@ -69,6 +71,8 @@
   --income: #34d399;
   --grad-expense: linear-gradient(135deg, #ff8a7a 0%, #ef4f55 100%);
   --grad-income: linear-gradient(135deg, #34d399 0%, #159a44 100%);
+  --transfer: #7c88ff;
+  --grad-transfer: linear-gradient(135deg, #2563eb 0%, #6d5ce7 100%);
   --radius-card: 20px;
   --radius-tile: 14px;
   --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -103,6 +107,8 @@
     --income: #34d399;
     --grad-expense: linear-gradient(135deg, #ff8a7a 0%, #ef4f55 100%);
     --grad-income: linear-gradient(135deg, #34d399 0%, #159a44 100%);
+    --transfer: #7c88ff;
+    --grad-transfer: linear-gradient(135deg, #2563eb 0%, #6d5ce7 100%);
     --radius-card: 20px;
     --radius-tile: 14px;
     --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -993,7 +999,7 @@ a.chip,
 }
 
 /* ---------- 头卡（DESIGN.md §4 渐变头卡 / §5 记一笔）----------
- * 渐变随收支类型切换：--hero-grad 取 --grad-expense / --grad-income，上面叠两层径向高光和一层底部压暗（保证白色小字可读）。
+ * 渐变随类型切换：--hero-grad 取 --grad-expense / --grad-income / --grad-transfer（转账），上面叠两层径向高光和一层底部压暗（保证白色小字可读）。
  * 光晕沿用 --shadow-hero 令牌，在头卡上按类型换成同色光晕；切换类型时 js/views/add.js 会加一层 .hero-fade 让旧渐变淡出。
  */
 .add-hero {
@@ -1021,6 +1027,12 @@ a.chip,
   --shadow-hero: 0 14px 34px rgba(22, 163, 74, 0.36);
 }
 
+/* 转账：蓝紫渐变（中性色，既不是支出的暖色也不是收入的绿） */
+.add-hero[data-kind="transfer"] {
+  --hero-grad: var(--grad-transfer);
+  --shadow-hero: 0 14px 34px rgba(79, 91, 232, 0.34);
+}
+
 /* 深色模式：页面底色更深，光晕提亮一些 */
 [data-theme="dark"] .add-hero {
   --shadow-hero: 0 14px 36px rgba(255, 107, 112, 0.4);
@@ -1030,6 +1042,10 @@ a.chip,
   --shadow-hero: 0 14px 36px rgba(52, 211, 153, 0.36);
 }
 
+[data-theme="dark"] .add-hero[data-kind="transfer"] {
+  --shadow-hero: 0 14px 36px rgba(99, 102, 241, 0.42);
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .add-hero {
     --shadow-hero: 0 14px 36px rgba(255, 107, 112, 0.4);
@@ -1037,6 +1053,10 @@ a.chip,
 
   :root:not([data-theme="light"]) .add-hero[data-kind="income"] {
     --shadow-hero: 0 14px 36px rgba(52, 211, 153, 0.36);
+  }
+
+  :root:not([data-theme="light"]) .add-hero[data-kind="transfer"] {
+    --shadow-hero: 0 14px 36px rgba(99, 102, 241, 0.42);
   }
 }
 
@@ -1103,10 +1123,10 @@ a.chip,
   gap: 4px 10px;
 }
 
-/* 收支切换：磨砂玻璃轨道 + 白色滑块（.add-kind::before）随 data-kind 滑动，选中项文字用类型色 */
+/* 类型切换（支出 / 收入 / 转账三段）：磨砂玻璃轨道 + 白色滑块（.add-kind::before）随 data-kind 滑到三处之一，选中项文字用类型色 */
 .add-hero .segmented {
   flex: none;
-  width: 168px;
+  width: 180px;
   background: rgba(255, 255, 255, 0.22);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
@@ -1115,13 +1135,14 @@ a.chip,
   position: relative;
 }
 
+/* 轨道内边距 4px、段间 4px：每段宽度 = (100% - 16px) / 3；位移 100% + 4px 到第二段，200% + 8px 到第三段 */
 .add-kind::before {
   content: "";
   position: absolute;
   top: 4px;
   bottom: 4px;
   left: 4px;
-  width: calc(50% - 6px);
+  width: calc((100% - 16px) / 3);
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 2px 8px rgba(20, 24, 40, 0.18);
@@ -1133,12 +1154,17 @@ a.chip,
   transform: translateX(calc(100% + 4px));
 }
 
+.add-hero[data-kind="transfer"] .add-kind::before {
+  transform: translateX(calc(200% + 8px));
+}
+
 .add-kind button {
   position: relative;
   z-index: 1;
 }
 
 .add-hero .segmented button {
+  padding: 0 8px;
   color: rgba(255, 255, 255, 0.85);
   font-weight: 600;
 }
@@ -1151,6 +1177,10 @@ a.chip,
 
 .add-hero[data-kind="income"] .segmented button[aria-pressed="true"] {
   color: var(--income);
+}
+
+.add-hero[data-kind="transfer"] .segmented button[aria-pressed="true"] {
+  color: var(--transfer);
 }
 
 /* 今日小结（只读）：今日笔数 + 合计 */
@@ -1528,6 +1558,10 @@ a.chip,
   color: var(--income);
 }
 
+.recent-amount.transfer {
+  color: var(--transfer);
+}
+
 /* ---------- 备注 / 日期：两个胶囊 ---------- */
 .add-fields {
   display: flex;
@@ -1665,6 +1699,71 @@ a.chip,
 .add-account[aria-pressed="true"] > .icon,
 .add-account[aria-pressed="true"] .account-balance {
   color: rgba(255, 255, 255, 0.9);
+}
+
+/* ---------- 转账：从 → 到（DESIGN.md §6 记一笔）----------
+ * 只在转账类型下显示（.add-transfer 默认带 hidden）：两个原生 select 各占一半，前面的“从 / 到”小标题与下拉同处一个 <label> 里，
+ * 整块高度 ≥ 46px。记一笔页的 .add-categories / .add-blocks / .add-accounts 是 grid / contents 布局，
+ * 会盖掉浏览器对 [hidden] 的 display: none，这里统一补上（转账类型下这三块不显示）。 */
+.add-categories[hidden],
+.add-blocks[hidden],
+.add-accounts[hidden],
+.add-transfer[hidden] {
+  display: none;
+}
+
+.add-transfer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* 一个账户字段：白底圆角容器，里面是“从 / 到”小标题 + 下拉 */
+.transfer-field {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.transfer-field:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.transfer-label {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* 下拉撑满字段剩余宽度；边框与底色交给外层容器，自身保持 46px 高、16px 字（全局规则） */
+.transfer-field select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* 中间的箭头：与明细行副标题的“现金 → 微信”一致 */
+.transfer-arrow {
+  flex: none;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--transfer);
 }
 
 /* ---------- 吸底键盘区：金额键盘（左）+ “再记一笔 / 保存”（右）----------
@@ -2627,6 +2726,23 @@ body.has-keydock .toast-host {
   color: var(--income);
 }
 
+/* 转账行：金额不带正负号，与 repeat 图标圆一起用 --transfer（蓝紫，区别于支出的珊瑚红与收入的绿）；
+ * 图标圆不再写行内底色（其他行是分类颜色的 14% 透明），改为同样的 14% 透明 */
+.record-amount.transfer {
+  color: var(--transfer);
+}
+
+.record-icon.transfer-icon {
+  background: color-mix(in srgb, var(--transfer) 14%, transparent);
+  color: var(--transfer);
+}
+
+/* 记一笔页“最近记录”里的转账卡片：同样的图标圆 */
+.recent-icon.transfer-icon {
+  background: color-mix(in srgb, var(--transfer) 14%, transparent);
+  color: var(--transfer);
+}
+
 /* 入场：组头与记录行逐条淡入上移，错峰间隔由行上的 --i 决定（prefers-reduced-motion 由文件前方的全局规则停掉）。
  * fill-mode 用 backwards：动画结束后行恢复默认 transform，按下时的 scale(.96) 才能生效。 */
 .day-header.is-in {
@@ -3132,6 +3248,24 @@ body.has-keydock .toast-host {
   flex: none;
   font-weight: 600;
   color: var(--muted);
+}
+
+/* 编辑框的类型切换是三段（支出 / 收入 / 转账），按钮略收窄 */
+.edit-kind button {
+  padding: 0 8px;
+}
+
+/* 转账时隐藏分类字段、其他类型隐藏“转入账户”字段：.field 是 flex 布局，会盖掉浏览器对 [hidden] 的 display: none，这里补上 */
+.edit-form [hidden] {
+  display: none;
+}
+
+/* 校验 / 保存失败的行内提示（edit-error）：红色小字，位于底部按钮上方 */
+.edit-error {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--danger);
 }
 
 /* 危险操作的次要按钮：红字红边框，不与“保存”抢视觉重量 */

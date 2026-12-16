@@ -1,10 +1,13 @@
-// js/views/add.js — 记一笔页 2.0：渐变头卡（金额 / 收支切换 / 摘要 / 今日小结）、常用分类、最近记录、分类网格、备注 / 日期、
-//      账户余额、吸底金额键盘 + “保存 / 再记一笔”
+// js/views/add.js — 记一笔页 2.0：渐变头卡（金额 / 类型切换 / 摘要 / 今日小结）、常用分类、最近记录、分类网格、
+//      转账的“从 → 到”账户选择、备注 / 日期、账户余额、吸底金额键盘 + “保存 / 再记一笔”
 // 契约：导出 mount(container, ctx)，返回 { unmount() }：卸载时移除 body 上的 has-keydock（提示条位置 / #view 底部留白随之恢复）并清理定时器。
 // 保存：金额 > 0 时 ctx.store.addRecord(...)，成功提示“已记一笔”，金额弹跳（.pop）一次；
 //       “保存”：键盘、备注、账户复位，类型 / 分类 / 日期保持不变，留在本页方便连记；
 //       “再记一笔”：只清零金额，分类 / 账户 / 备注保留，方便连续记同一类开销。
 //       金额为 0 提示“请输入金额”；addRecord 抛错（如日期为空）时提示 err.message。不调用 ctx.refresh()。
+// 转账（kind = 'transfer'）：头卡切换为第三段“转账”，不渲染分类网格 / 常用 / 最近 / 账户 chip，改为一行“从 [账户] → 到 [账户]”
+//       （transfer-from / transfer-to，原生 select，选项来自账户表，默认 现金 → 微信）；保存的记录没有分类（categoryId = ''），
+//       account 为转出账户、toAccount 为转入账户，两者必须不同，否则提示“转出账户与转入账户不能相同”。
 import { h, mountView, clear, todayISO } from '../ui.js';
 import { formatAmount } from '../money.js';
 import { createAmountInput } from '../keypad.js';
@@ -27,6 +30,11 @@ const POP_CLASS_MS = 900;
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 // 账户图标：按账户 id（默认账户的 id 与名称相同）
 const ACCOUNT_ICONS = { 现金: 'cash', 微信: 'wechat', 支付宝: 'alipay', 银行卡: 'card' };
+// 三种类型在头卡上的金额标签；转账没有分类，头卡水印固定用 repeat 图标
+const KIND_LABELS = { expense: '支出金额', income: '收入金额', transfer: '转账金额' };
+const TRANSFER_ICON = 'repeat';
+// 转账的默认方向：现金 → 微信（账户表里没有这两个账户时退回表里的前两个账户）
+const TRANSFER_DEFAULT = { from: '现金', to: '微信' };
 
 // 分类图标底色：分类颜色 + 14% 不透明度（#rrggbbaa，0x24 ≈ 14%）
 function tint(color) {
@@ -68,10 +76,11 @@ function formatSigned(cents) {
   return (cents < 0 ? '-' : cents > 0 ? '+' : '') + formatCents(cents);
 }
 
-// 记录金额 → '-26.90' / '-89' / '+8,000'：支出去负号、收入加正号，整数金额不带 .00
+// 记录金额 → '-26.90' / '-89' / '+8,000' / '300'：支出去负号、收入加正号、转账不带符号，整数金额不带 .00
 function formatRecordAmount(kind, cents) {
   const text = formatCents(Math.abs(cents));
-  return (kind === 'expense' ? '-' : '+') + (text.endsWith('.00') ? text.slice(0, -3) : text);
+  const sign = kind === 'expense' ? '-' : kind === 'income' ? '+' : '';
+  return sign + (text.endsWith('.00') ? text.slice(0, -3) : text);
 }
 
 // 记录金额 → 键盘按键序列：2690 → ['2', '6', '.', '9']，2500 → ['2', '5']
@@ -99,7 +108,8 @@ function dateLabel(iso) {
  */
 export function mount(container, ctx) {
   const keypad = createAmountInput();
-  const state = { kind: 'expense', categoryId: '', account: '' };
+  // account：支出 / 收入的账户 chip 选中项（可为空）；from / to：转账的转出 / 转入账户（只在转账类型下有意义）
+  const state = { kind: 'expense', categoryId: '', account: '', from: '', to: '' };
   const currency = ctx.settings().currency || '¥';
   let popTimer = 0;
   // 两个保存键都是 submit：点“再记一笔”时先记下模式，提交时读取并复位
@@ -117,8 +127,15 @@ export function mount(container, ctx) {
   const kindButtons = {
     expense: h('button', { type: 'button', 'data-testid': 'kind-expense', 'aria-pressed': 'true', onclick: () => setKind('expense') }, '支出'),
     income: h('button', { type: 'button', 'data-testid': 'kind-income', 'aria-pressed': 'false', onclick: () => setKind('income') }, '收入'),
+    transfer: h('button', { type: 'button', 'data-testid': 'kind-transfer', 'aria-pressed': 'false', onclick: () => setKind('transfer') }, '转账'),
   };
-  const kindSwitch = h('div', { class: 'segmented add-kind', role: 'group', 'aria-label': '收支类型' }, kindButtons.expense, kindButtons.income);
+  const kindSwitch = h(
+    'div',
+    { class: 'segmented add-kind', role: 'group', 'aria-label': '记录类型' },
+    kindButtons.expense,
+    kindButtons.income,
+    kindButtons.transfer,
+  );
   const heroEl = h(
     'section',
     { class: 'add-hero', 'data-testid': 'hero', 'data-kind': 'expense', 'aria-label': '金额' },
@@ -158,6 +175,26 @@ export function mount(container, ctx) {
   const dateText = h('span', { class: 'date-text' }, '今天');
   const datePill = h('label', { class: 'add-pill add-date' }, iconEl('calendar'), dateText, dateEl);
   const accountRow = h('div', { class: 'add-accounts', role: 'group', 'aria-label': '账户' });
+  // 转账：从 → 到 两个账户下拉（选项来自账户表）；只在转账类型下显示，位置紧接在头卡下方
+  const transferFromEl = h('select', {
+    'data-testid': 'transfer-from',
+    'aria-label': '转出账户',
+    onchange: () => setTransferFrom(transferFromEl.value),
+  });
+  const transferToEl = h('select', {
+    'data-testid': 'transfer-to',
+    'aria-label': '转入账户',
+    onchange: () => setTransferTo(transferToEl.value),
+  });
+  // 每个 <label> 包住“从 / 到”小标题和下拉：点标题也能展开下拉，整块高度 ≥ 46px
+  const transferField = (label, control) => h('label', { class: 'transfer-field' }, h('span', { class: 'transfer-label' }, label), control);
+  const transferRow = h(
+    'div',
+    { class: 'add-transfer', 'data-testid': 'transfer-fields', role: 'group', 'aria-label': '转账账户', hidden: true },
+    transferField('从', transferFromEl),
+    h('span', { class: 'transfer-arrow', 'aria-hidden': 'true' }, '→'),
+    transferField('到', transferToEl),
+  );
   const keypadEl = h(
     'div',
     { class: 'keypad', 'data-testid': 'keypad', role: 'group', 'aria-label': '金额键盘' },
@@ -187,6 +224,14 @@ export function mount(container, ctx) {
     return ctx.store.listRecords();
   }
 
+  function isTransfer() {
+    return state.kind === 'transfer';
+  }
+
+  function accounts() {
+    return ctx.store.getAccounts();
+  }
+
   function findCategory(id) {
     return ctx.categories().find((category) => category.id === id) || null;
   }
@@ -194,6 +239,62 @@ export function mount(container, ctx) {
   // 当前类型下未隐藏的分类（ctx.categories() 已按 order 排序，自定义分类也在其中）
   function currentCategories() {
     return ctx.categories().filter((category) => category.kind === state.kind && !category.hidden);
+  }
+
+  // ---------- 转账账户 ----------
+
+  // 两个下拉的选项：账户表顺序；value 用账户 id（默认账户的 id 与名称相同），显示账户名
+  function renderTransferOptions() {
+    const list = accounts();
+    for (const select of [transferFromEl, transferToEl]) {
+      clear(select);
+      for (const account of list) select.appendChild(h('option', { value: account.id }, account.name));
+    }
+  }
+
+  function accountExists(id) {
+    return accounts().some((account) => account.id === id);
+  }
+
+  // 转账方向补全为“两个不同账户”：已有的选择仍然有效则保留，否则转出账户取默认（或账户 chip 的选中项），
+  // 转入账户取默认的“微信”，与转出账户相同时取账户表里第一个不同的账户
+  function initTransferSelection() {
+    const ids = accounts().map((account) => account.id);
+    const valid = (id) => (ids.includes(id) ? id : '');
+    const from = valid(state.from) || valid(state.account) || valid(TRANSFER_DEFAULT.from) || ids[0] || '';
+    const defaultTo = valid(TRANSFER_DEFAULT.to) !== from ? valid(TRANSFER_DEFAULT.to) : '';
+    const existingTo = valid(state.to);
+    const to = existingTo && existingTo !== from ? existingTo : defaultTo || ids.find((id) => id !== from) || '';
+    state.from = from;
+    state.to = to;
+    transferFromEl.value = from;
+    transferToEl.value = to;
+  }
+
+  // 改转出账户：与转入账户相同时两者对调（原来的转出账户变成转入账户），改转入账户同理
+  function setTransferFrom(id) {
+    const previous = state.from;
+    state.from = id;
+    if (state.to === id) state.to = previous;
+    transferFromEl.value = state.from;
+    transferToEl.value = state.to;
+    renderSummary();
+  }
+
+  function setTransferTo(id) {
+    const previous = state.to;
+    state.to = id;
+    if (state.from === id) state.from = previous;
+    transferFromEl.value = state.from;
+    transferToEl.value = state.to;
+    renderSummary();
+  }
+
+  // 转账图标圆：repeat 图标，颜色由 CSS 的 .transfer-icon（--transfer）决定
+  function transferCircle(className, size) {
+    const wrap = h('span', { class: `${className} transfer-icon`, 'aria-hidden': 'true' });
+    wrap.innerHTML = icon(TRANSFER_ICON, { size });
+    return wrap;
   }
 
   function renderAmount() {
@@ -224,12 +325,16 @@ export function mount(container, ctx) {
     });
   }
 
-  // 头卡摘要：分类 · 账户 · 日期
+  // 头卡摘要：分类 · 账户 · 日期；转账时为“转出账户 → 转入账户 · 日期”
   function renderSummary() {
-    const category = findCategory(state.categoryId);
     const parts = [];
-    if (category) parts.push(category.name);
-    if (state.account) parts.push(state.account);
+    if (isTransfer()) {
+      parts.push(`${state.from} → ${state.to}`);
+    } else {
+      const category = findCategory(state.categoryId);
+      if (category) parts.push(category.name);
+      if (state.account) parts.push(state.account);
+    }
     parts.push(dateLabel(dateEl.value));
     clear(heroSummary);
     parts.forEach((part, index) => {
@@ -241,7 +346,8 @@ export function mount(container, ctx) {
   // 头卡水印：当前分类的大图标，换分类时重播淡入
   function renderMark() {
     const category = findCategory(state.categoryId);
-    heroMark.innerHTML = category ? icon(categoryIconName(category), { size: 96 }) : '';
+    if (isTransfer()) heroMark.innerHTML = icon(TRANSFER_ICON, { size: 96 });
+    else heroMark.innerHTML = category ? icon(categoryIconName(category), { size: 96 }) : '';
     heroMark.classList.remove('is-in');
     void heroMark.offsetWidth;
     heroMark.classList.add('is-in');
@@ -270,6 +376,14 @@ export function mount(container, ctx) {
 
   // 重建分类网格：当前选中分类仍可见则保持，否则默认选中第一个
   function renderCategories() {
+    // 转账没有分类：整个分类区不渲染
+    if (isTransfer()) {
+      clear(categoryGrid);
+      categoryGrid.hidden = true;
+      state.categoryId = '';
+      return;
+    }
+    categoryGrid.hidden = false;
     const list = currentCategories();
     const keep = list.some((category) => category.id === state.categoryId);
     clear(categoryGrid);
@@ -332,8 +446,13 @@ export function mount(container, ctx) {
     clear(recentRow);
     if (!list.length) return false;
     for (const record of list) {
-      const category = findCategory(record.categoryId) || { id: '', kind: record.kind, color: '' };
-      const title = record.note || category.name || '已删除分类';
+      // 转账：标题为备注（无备注则“转账”），副标题为“转出账户 → 转入账户”，金额不带符号
+      const transfer = record.kind === 'transfer';
+      const category = transfer ? null : findCategory(record.categoryId) || { id: '', kind: record.kind, color: '' };
+      const title = transfer ? record.note || '转账' : record.note || category.name || '已删除分类';
+      const accountText = transfer
+        ? `${record.account || '未选账户'} → ${record.toAccount || '未选账户'}`
+        : record.account || '未选账户';
       recentRow.appendChild(
         h(
           'button',
@@ -343,15 +462,20 @@ export function mount(container, ctx) {
             'data-testid': 'recent-item',
             'data-id': record.id,
             'data-kind': record.kind,
-            title: `${title} ${record.account || ''}`.trim(),
+            title: `${title} ${accountText}`.trim(),
             onclick: () => applyRecord(record),
           },
           // 两行紧凑卡片：图标 + 标题 / 账户 + 金额
-          h('span', { class: 'recent-top' }, iconCircle(category, 'recent-icon', 16), h('span', { class: 'recent-title' }, title)),
+          h(
+            'span',
+            { class: 'recent-top' },
+            transfer ? transferCircle('recent-icon', 16) : iconCircle(category, 'recent-icon', 16),
+            h('span', { class: 'recent-title' }, title),
+          ),
           h(
             'span',
             { class: 'recent-meta' },
-            h('span', { class: 'recent-account' }, record.account || '未选账户'),
+            h('span', { class: 'recent-account' }, accountText),
             h('span', { class: `recent-amount ${record.kind}` }, formatRecordAmount(record.kind, record.amountCents)),
           ),
         ),
@@ -361,6 +485,13 @@ export function mount(container, ctx) {
   }
 
   function renderBlocks() {
+    // 转账不显示常用分类与最近记录
+    if (isTransfer()) {
+      clear(blocks);
+      blocks.hidden = true;
+      return;
+    }
+    blocks.hidden = false;
     const records = allRecords();
     clear(blocks);
     if (renderFrequent(records)) blocks.appendChild(freqBlock);
@@ -369,6 +500,13 @@ export function mount(container, ctx) {
 
   // 账户 chips：图标 / 名称 / 余额（初始余额 + 收入 − 支出）
   function renderAccounts() {
+    // 转账的转出账户由“从”下拉选择，不再显示账户 chips
+    if (isTransfer()) {
+      clear(accountRow);
+      accountRow.hidden = true;
+      return;
+    }
+    accountRow.hidden = false;
     const accounts = ctx.store.getAccounts();
     const balances = accountBalances(allRecords(), accounts);
     clear(accountRow);
@@ -397,17 +535,24 @@ export function mount(container, ctx) {
     }
   }
 
-  // 切换收支类型：头卡渐变交叉过渡，分类网格随之切换，选中分类变为该类型的第一个分类
+  // 切换类型：头卡渐变交叉过渡；支出 / 收入显示分类网格、常用、最近与账户 chips（选中分类变为该类型的第一个分类），
+  // 转账显示“从 → 到”账户下拉
   function setKind(kind) {
     if (kind === state.kind) return;
     crossfadeHero();
     state.kind = kind;
     heroEl.dataset.kind = kind;
-    for (const name of ['expense', 'income']) kindButtons[name].setAttribute('aria-pressed', String(name === kind));
-    heroLabel.textContent = kind === 'expense' ? '支出金额' : '收入金额';
+    for (const name of ['expense', 'income', 'transfer']) kindButtons[name].setAttribute('aria-pressed', String(name === kind));
+    heroLabel.textContent = KIND_LABELS[kind];
+    transferRow.hidden = !isTransfer();
+    if (isTransfer()) initTransferSelection();
     renderCategories();
     renderBlocks();
+    renderAccounts();
     renderToday();
+    renderSummary();
+    // 分类网格会顺带刷新水印；转账没有分类网格，水印在这里换成转账图标
+    if (isTransfer()) renderMark();
   }
 
   // 渐变之间无法直接过渡：把切换前的背景图复制到一层 .hero-fade 上淡出，动画结束后移除
@@ -435,9 +580,16 @@ export function mount(container, ctx) {
     keypad.clear();
     for (const key of keypadKeysFor(record.amountCents)) keypad.press(key);
     renderAmount();
-    if ([...categoryGrid.children].some((button) => button.dataset.id === record.categoryId)) selectCategory(record.categoryId);
+    if (isTransfer()) {
+      // 转账记录：回填转出 / 转入账户（账户已不在账户表里时按默认规则补全）
+      state.from = accountExists(record.account) ? record.account : '';
+      state.to = accountExists(record.toAccount) ? record.toAccount : '';
+      initTransferSelection();
+    } else {
+      if ([...categoryGrid.children].some((button) => button.dataset.id === record.categoryId)) selectCategory(record.categoryId);
+      setAccount(record.account || '');
+    }
     noteEl.value = record.note || '';
-    setAccount(record.account || '');
     dateEl.value = todayISO();
     renderDateLabel();
     popAmount();
@@ -449,14 +601,21 @@ export function mount(container, ctx) {
       ctx.toast('请输入金额');
       return;
     }
+    const transfer = isTransfer();
+    if (transfer && state.from === state.to) {
+      ctx.toast('转出账户与转入账户不能相同');
+      return;
+    }
     try {
       ctx.store.addRecord({
         kind: state.kind,
         amountCents,
-        categoryId: state.categoryId,
+        // 转账没有分类，转出 / 转入账户分别写入 account / toAccount
+        categoryId: transfer ? '' : state.categoryId,
         date: dateEl.value,
         note: noteEl.value.trim(),
-        account: state.account,
+        account: transfer ? state.from : state.account,
+        toAccount: transfer ? state.to : '',
       });
     } catch (error) {
       ctx.toast(error && error.message ? error.message : '保存失败，请重试');
@@ -468,8 +627,17 @@ export function mount(container, ctx) {
     // “保存”复位备注与账户；“再记一笔”保留分类 / 账户 / 备注
     if (mode !== 'again') {
       noteEl.value = '';
-      setAccount('');
+      // “保存”复位账户：转账回到默认的 现金 → 微信；“再记一笔”保留转账方向
+      if (transfer) {
+        state.from = '';
+        state.to = '';
+        initTransferSelection();
+      } else {
+        setAccount('');
+      }
     }
+    renderSummary();
+    renderMark();
     popAmount();
     renderBlocks();
     renderAccounts();
@@ -507,6 +675,7 @@ export function mount(container, ctx) {
         heroEl,
         blocks,
         categoryGrid,
+        transferRow,
         h('div', { class: 'add-fields' }, notePill, datePill),
         accountRow,
         dock,
@@ -516,6 +685,7 @@ export function mount(container, ctx) {
   // 键盘区吸底：提示条抬到键盘之上，#view 不再额外留底部空白
   document.body.classList.add('has-keydock');
   renderAmount();
+  renderTransferOptions();
   renderCategories();
   renderBlocks();
   renderAccounts();

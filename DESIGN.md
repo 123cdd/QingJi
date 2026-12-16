@@ -23,6 +23,8 @@
 | `--income` | `#16a34a` | `#34d399` | 收入色 |
 | `--grad-expense` | `linear-gradient(135deg,#ff8a7a 0%,#f0555a 100%)` | `linear-gradient(135deg,#ff8a7a 0%,#ef4f55 100%)` | 记一笔 · 支出头卡 |
 | `--grad-income` | `linear-gradient(135deg,#34d399 0%,#16a34a 100%)` | `linear-gradient(135deg,#34d399 0%,#159a44 100%)` | 记一笔 · 收入头卡 |
+| `--transfer` | `#4f5be8` | `#7c88ff` | 转账色：转账行金额与图标圆、类型切换选中文字、编辑框“从 → 到”箭头 |
+| `--grad-transfer` | `linear-gradient(135deg,#38bdf8 0%,#6366f1 100%)` | `linear-gradient(135deg,#2563eb 0%,#6d5ce7 100%)` | 记一笔 · 转账头卡（中性蓝紫，区别于支出的暖色与收入的绿） |
 | `--radius-card` | `20px` | 同 | 卡片圆角 |
 | `--radius-tile` | `14px` | 同 | 按键 / chip / 按钮圆角 |
 | `--shadow-card` | `0 6px 20px rgba(20,24,40,.06)` | `0 6px 20px rgba(0,0,0,.35)` | 卡片阴影 |
@@ -36,7 +38,7 @@
 
 旧变量名保留为别名，现有样式继续使用：`--muted`（= `--text-2`）、`--on-primary`、`--radius` `12px` / `--radius-sm` `8px` / `--radius-lg` `16px`、`--shadow`（对话框 / toast）、`--tabbar-h` `56px`。
 
-组件局部变量（只在对应选择器内有效）：`--hero-grad`（记一笔头卡按支出 / 收入切换）、`--shadow-hero`（各头卡按颜色覆盖）、`--i`（卡片 / 图标选项错峰动画的序号）、`--tile` / `--tile-tint`（本月报告四宫格的主题色与淡底）、`--keydock-h`（记一笔页吸底键盘区高度，178px，矮屏 172px）。
+组件局部变量（只在对应选择器内有效）：`--hero-grad`（记一笔头卡按支出 / 收入 / 转账切换）、`--shadow-hero`（各头卡按颜色覆盖）、`--i`（卡片 / 图标选项错峰动画的序号）、`--tile` / `--tile-tint`（本月报告四宫格的主题色与淡底）、`--keydock-h`（记一笔页吸底键盘区高度，178px，矮屏 172px）。
 
 - 字体：`-apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif`，正文 16px / 行高 1.5；数字一律 `font-variant-numeric: tabular-nums`；标题 600，金额 600–700。
 - 间距刻度：4 / 8 / 12 / 16 / 20 / 24；页面左右留白 16px；卡片间距 12px；页面内容最大宽度 640px（`.page`）。
@@ -70,11 +72,11 @@
 | 卡片 | `.card` | `--surface` + `--radius-card` + `--shadow-card`，内边距 16，外边距 `12px 16px`；`.card-title` 16px / 600；`.list-card` 无内边距（包住记录行列表） |
 | 按钮 | `.btn` | 最小 46×46、`--radius-tile`、16px / 500、`--surface-2` 底；`.btn-primary`（`--grad-primary` + `--on-primary` + 主色光晕）、`.btn-ghost`（透明底 + `--border`）、`.btn-danger`（`--danger` + `--on-danger`）、`.btn-block`（宽 100%）；`aria-disabled="true"` 时半透明且不可点 |
 | 圆形图标按钮 | `.icon-btn` | 46×46 圆形、透明底、`--text`，用于月份切换、弹层关闭、编辑器收起 |
-| 分段切换 | `.segmented` | `--surface-2` 底 + 4px 内边距 + pill 圆角；子项最小高 46；`aria-pressed="true"` 的项 `--surface` 白底 + 阴影 + `--primary` 字 + 600；记一笔头卡内的版本改为半透明白底 |
+| 分段切换 | `.segmented` | `--surface-2` 底 + 4px 内边距 + pill 圆角；子项最小高 46；`aria-pressed="true"` 的项 `--surface` 白底 + 阴影 + `--primary` 字 + 600；记一笔头卡内的版本改为半透明白底，为支出 / 收入 / 转账三段（轨道宽 180，滑块按 `data-kind` 移到三处之一，选中项文字用类型色） |
 | chip | `.chip` | pill，最小高 36（`button` / `a` / `[role=button]` 为 46），`--surface-2` 底 + `--text-2` 字；`aria-pressed` / `aria-selected` / `aria-checked` / `.is-active` → `--primary-soft` 底 + `--primary` 字 + 1px `--primary` 边框；chip 内图标 18px |
 | 图标 / 图标圆 | `.icon` / `.icon-circle` | 见 §2 |
 | 列表行 | `.list-row` | 最小高 56，左 40px 图标圆、中间标题 / 副标题、右侧金额；`:active` 底 `--surface-2` |
-| 记录行 | `.record-row`（明细页） | 最小高 64，`分类图标圆 42px｜备注 / 分类 · 账户｜金额` 三列，金额不换行、长备注在中间列折行，底边 `--border` |
+| 记录行 | `.record-row`（明细页） | 最小高 64，`分类图标圆 42px｜备注 / 分类 · 账户｜金额` 三列，金额不换行、长备注在中间列折行，底边 `--border`；转账行（`data-kind="transfer"`）：`repeat` 图标圆与金额用 `--transfer`，标题为备注否则“转账”，副标题“现金 → 微信”，金额不带正负号 |
 | 对话框 | `.dialog-backdrop` + `.dialog` | 居中模态：遮罩 `rgba(0,0,0,.45)` + 150ms 淡入；面板 `--surface`、`--radius-lg`、最大宽 `min(420px, 100%)`、最大高 `100dvh - 48px`、内部滚动、180ms 上浮淡入（只位移不缩放，避免面板内按钮短暂小于 44px）；`.dialog-title` 18px / 600、`.dialog-message` `--muted`、`.dialog-actions` 右对齐且按钮等分 |
 | 底部弹层 | `.dialog.sheet` | 贴底：圆角 `24px 24px 0 0`、最大高 `100dvh - 56px`、顶部 36×4 把手 `.sheet-handle`（`--border`）；结构 `.sheet-head`（`.sheet-title` 18px / 700、`.sheet-sub` 13px）→ `.sheet-scroll`（内部滚动，标题与底部按钮始终可见）→ `.sheet-section`（底部 `--border` 分隔，`.sheet-legend` 13px / 600 小标题）→ `.sheet-actions`；滑入 `sheet-in` 280ms `--ease`、滑出 `.is-closing` `sheet-out` 240ms；深色模式下 sheet 与 Tab 栏半透明 + `backdrop-filter: blur` |
 | 提示 | `.toast-host` + `.toast` | 固定在 Tab 栏上方 12px（记一笔页抬到键盘区上方）、`pointer-events: none` 不拦截点击；深色 pill（底 `--text`、字 `--bg`）、14px、180ms 上滑淡入、200ms 淡出 |
@@ -91,7 +93,7 @@
 - 令牌：`--ease: cubic-bezier(.2,.8,.2,1)`、`--dur: .25s`；所有过渡都用它们。
 - 页面进入：`js/app.js` 在路由切换时给新视图根元素加 `.view` → `animation: view-in var(--dur) var(--ease)`（translateY 12px→0、opacity 0→1）；同一路由内的刷新不加、不重播。
 - 按压反馈：按钮、chip、行、Tab、键盘键等可点元素 `:active { transform: scale(.96) }`，并有 `transition: transform .12s, box-shadow .2s, background-color .2s`；因此可点控件最小尺寸统一为 46px（见 §1）。
-- 渐变与光晕：头卡叠加径向高光；主按钮 / 头卡阴影带主色光晕；支出 / 收入分别用 `--grad-expense` / `--grad-income`（记一笔头卡切换时 `--hero-grad` 过渡）。
+- 渐变与光晕：头卡叠加径向高光；主按钮 / 头卡阴影带主色光晕；支出 / 收入 / 转账分别用 `--grad-expense` / `--grad-income` / `--grad-transfer`（记一笔头卡切换时 `--hero-grad` 过渡）。
 - 玻璃拟态：弹层遮罩带模糊；底部 Tab 栏、记一笔键盘区、设置页三栏数字条在深色模式下 `backdrop-filter: blur` + 半透明底。
 - 数字动效：金额 / 合计变化时加 `.pop` 类（记一笔 `add-pop`、明细 `list-pop`、统计 `stats-pop`，scale 1→1.08→1，约 240–460ms）；保存成功后头卡数字必须 pop 一次。
 - 图表动效：环图扇区 `stroke-dasharray / stroke-dashoffset` 过渡（`stats-donut-grow`）；每日柱 `transform-origin: bottom` + `scaleY` 0→1，逐根错峰；趋势线 `stroke-dashoffset` 描边动画（`stats-draw`）；图例占比条 `width` 过渡（`stats-legend-grow`）；预算进度条 / 数据条从 0 增长。
@@ -112,10 +114,11 @@
 ## 6. 页面布局
 
 ### 记一笔 `#/add`
-1. 头卡 `.add-hero` 内：顶部 `.segmented` 支出 / 收入（`kind-expense` / `kind-income` 保留），支出用 `--grad-expense`，收入用 `--grad-income`。
-2. 头卡主数字 `.add-amount`（`amount` 保留，**千分位**，字号 ≥ 32px），上方小标签“支出金额 / 收入金额”，下方 `.hero-summary` 一行“餐饮 · 微信 · 今天”。
+1. 头卡 `.add-hero` 内：顶部 `.segmented` 支出 / 收入 / 转账（`kind-expense` / `kind-income` / `kind-transfer`），支出用 `--grad-expense`，收入用 `--grad-income`，转账用 `--grad-transfer`（头卡的 `data-kind`）。
+2. 头卡主数字 `.add-amount`（`amount` 保留，**千分位**，字号 ≥ 32px），上方小标签“支出金额 / 收入金额 / 转账金额”，下方 `.hero-summary` 一行“餐饮 · 微信 · 今天”（转账为“现金 → 微信 · 今天”）。
+   - 转账类型（`kind-transfer`，`data-kind="transfer"`）下不渲染分类网格、常用、最近与账户 chip，改为一行 `.add-transfer`：“从 [账户▾] → 到 [账户▾]”（`transfer-from` / `transfer-to`，原生 `select`，选项来自账户表 `getAccounts()`，整块 ≥ 46px；默认 现金 → 微信，之前选中了账户 chip 则从它转出；把一侧改成与另一侧相同的账户时两者对调）。保存的记录 `kind = 'transfer'`、`categoryId = ''`、`account` 为转出账户、`toAccount` 为转入账户，**不计收支**（所有统计跳过，只影响账户余额）；转出 = 转入时提示“转出账户与转入账户不能相同”。“保存”后回到默认方向，“再记一笔”保留方向。
 3. “常用”横滑 chip 行（`frequent`）：按笔数排序、最多 8 个，图标 + 名称；无记录时整块不渲染。
-4. “最近”横滑卡片行（`recent`）：最多 3 条，图标圆 + 金额 + 备注；点一下把金额 / 分类 / 账户 / 备注填入（日期仍为今天）；无记录时不渲染。
+4. “最近”横滑卡片行（`recent`）：最多 3 条，图标圆 + 金额 + 备注；点一下把金额 / 分类 / 账户 / 备注填入（日期仍为今天）；无记录时不渲染。转账记录也会出现在这里（标题为备注否则“转账”，账户一行显示“现金 → 微信”，金额不带符号），点一下回填金额 / 转出与转入账户 / 备注。
 5. 分类网格 5 列（`category` 保留）：`.category-btn` 图标圆 + 名称，选中时图标圆外圈 2px `--primary` 环 + 名称变色。
 6. 备注（`note`，带 pencil 图标的 `.add-pill` 输入）、账户 chip（`account` 保留，`.add-account` 两行：名称 / 余额，余额 `account-balance`，负数为 `--expense`）、日期（`date` 保留，pill 样式，显示“今天 / 12月3日 周三”）。
 7. `.keydock`：左侧键盘 4 列、键高 50、数字 22px / 600，退格键是 backspace 图标；右侧 `.dock-actions` 上下叠放“再记一笔”（`save-again`：保存后保留分类 / 账户 / 备注并清零金额）与“保存”（`save`，渐变主色）。
@@ -125,10 +128,10 @@
 2. `.list-hero`（`--grad-primary`）：“本月支出”大数字；`.hero-stats` 两列“收入 / 结余”；设置了预算时 `.list-budget` 显示进度条 + “剩余 ¥x · 还可用 N 天”，超预算 `.is-over` 变 `--danger`。
 3. 搜索栏（`search` 保留，带 search 图标与清空按钮）；下方可出现 `.filter-summary`（“筛选：支出 · 餐饮 · 共 2 笔” + 一键清除 `filter-clear`）与 `.month-jump`（不在本月且无记录时“回到本月”）。
 4. 按日分组（`day-group` 保留，组头仍含“15日”与当日支出金额）：左侧“今天 · 12月15日 周三”，右侧“支 ¥12.00 收 ¥50.00”。
-5. 行 `.record-row`（`record-row` 保留，`data-kind`）：图标圆（分类色）+ 标题（备注，无备注则分类名）+ 副标题“分类 · 账户”+ 右侧金额（支出 `−¥12.50` 用 `−` U+2212，收入 `+¥8,000.00` 用 `--income`）；**注意既有断言要求文本包含 `12.50`、`8000.00` 等**。
-6. 筛选弹层 `.sheet`（`filter-sheet`）：类型 / 分类 / 账户 / 金额区间（`filter-min`、`filter-max`）/ 排序（日期↓ 金额↓ 金额↑）；`filter-reset`、`filter-apply`；应用后 `filter-summary` 显示摘要，搜索与筛选可叠加。
+5. 行 `.record-row`（`record-row` 保留，`data-kind`）：图标圆（分类色）+ 标题（备注，无备注则分类名）+ 副标题“分类 · 账户”+ 右侧金额（支出 `−¥12.50` 用 `−` U+2212，收入 `+¥8,000.00` 用 `--income`）；**注意既有断言要求文本包含 `12.50`、`8000.00` 等**。转账行（`data-kind="transfer"`）：`repeat` 图标圆（`--transfer`）+ 标题（备注，无备注则“转账”）+ 副标题“现金 → 微信”+ 不带正负号的金额（`--transfer`）；转账不计入当日“支 / 收”合计与头卡汇总。
+6. 筛选弹层 `.sheet`（`filter-sheet`）：类型（全部 / 支出 / 收入 / 转账）/ 分类 / 账户 / 金额区间（`filter-min`、`filter-max`）/ 排序（日期↓ 金额↓ 金额↑）；`filter-reset`、`filter-apply`；应用后 `filter-summary` 显示摘要，搜索与筛选可叠加。
 7. 空状态（`empty` 保留）：插画 + “本月还没有记录” + “去记一笔”按钮。
-8. 点行打开编辑对话框 `edit-dialog`（`openModal`，占一条历史记录，返回键关闭），可修改或删除（删除需确认 `confirm-dialog`）。
+8. 点行打开编辑对话框 `edit-dialog`（`openModal`，占一条历史记录，返回键关闭），可修改或删除（删除需确认 `confirm-dialog`）。类型可切换为支出 / 收入 / 转账（`edit-kind-expense` / `edit-kind-income` / `edit-kind-transfer`）；转账时隐藏分类、账户标题变为“转出账户”（必选）并多出“转入账户”下拉 `edit-to`；金额不合法、转出 = 转入或保存失败时，错误显示在底部按钮上方的 `edit-error`（红色小字，同时 toast 一份），对话框保持打开。
 
 ### 统计 `#/stats`
 1. `.stats-hero`（`--grad-primary`）：月份导航（`month-prev` / `month-label` / `month-next`）+ 模式切换 `.segmented`（`stat-mode-month` 月 / `stat-mode-year` 年）+ 支出 / 收入切换（`stat-kind-expense` / `stat-kind-income` 保留）+ 合计与笔数。
@@ -142,5 +145,5 @@
 1. 品牌头卡 `.settings-hero`（`profile`）：logo + “轻记” + 一句话、`.settings-hero-chip`（记账 N 天 · 共 M 笔 · 累计支出）、`.settings-hero-stats` 三栏（今日支出 / 本月支出 / 净资产，净资产为负时 `is-negative`）。
 2. 分组卡片 `.card.settings-group`（`group`，`data-name`）：**账本** `ledger`（预算 `budget-*`、账户管理 `accounts-open`、分类管理 `cat-open`）、**偏好** `prefs`（外观 `theme-select`、货币 `currency-select`）、**数据** `data`（`export-json`、`export-csv`、`import-*`、`clear-all`）、**关于** `about`（版本、存储占用、数据构成）。
 3. 每行 `.settings-row`：40px 圆角着色图标方块 `.settings-row-icon` + 标题 / 副标题 + 右侧当前值 / 原生下拉 / 箭头；行高 ≥ 60。
-4. 账户管理弹层 `.sheet.accounts-sheet`（`accounts-sheet`）：每个账户一行 `.account-row` —— 图标、名称、余额（初始余额 + 收入 − 支出）；点击行弹出“初始余额”对话框 `account-dialog`（输入 `account-initial` + 保存 `account-save` / 取消 `account-cancel`）。
+4. 账户管理弹层 `.sheet.accounts-sheet`（`accounts-sheet`）：每个账户一行 `.account-row` —— 图标、名称、余额（初始余额 + 收入 − 支出；转账记为转出账户的支出、转入账户的收入，所以余额正确）；点击行弹出“初始余额”对话框 `account-dialog`（输入 `account-initial` + 保存 `account-save` / 取消 `account-cancel`）。
 5. 分类管理 `.cat-panel`：筛选 chip（`cat-filter`：全部 / 支出 / 收入）、内联编辑器 `.cat-editor`（名称 `cat-name`、类型 `cat-kind`、图标网格选择器 `icon-picker` / `icon-option`：图标只能点选，选中项 `aria-pressed="true"`，默认选中第一个图标；“新增分类”`cat-add` 只负责展开编辑器，展开后换成唯一的提交按钮“保存”`cat-add-save`；收起 `cat-editor-close`）；列表 `cat-item` 每行：图标圆 + 名称 + 隐藏开关 `cat-toggle`（`role="switch"`）+ 删除 `cat-delete`（仅自定义分类）。展开编辑器时占一条历史记录（`openHistoryLayer`），返回键与收起按钮都收起编辑器而不离开设置页。
