@@ -29,8 +29,8 @@ try {
     for (const k of ['1', '2', '3', '4', '5']) await page.locator(`[data-testid="keypad"] [data-key="${k}"]`).first().tap();
     eq(await text(page, 'amount'), '12,345', 'thousands separator');
     await page.locator('[data-testid="keypad"] [data-key="back"]').first().tap();
-    for (let i = 0; i < 4; i++) await page.locator('[data-testid="keypad"] [data-key="back"]').first().tap();
-    eq(await text(page, 'amount'), '1', 'backspace works');
+    for (let i = 0; i < 3; i++) await page.locator('[data-testid="keypad"] [data-key="back"]').first().tap();
+    eq(await text(page, 'amount'), '1', 'backspace works (4 of 5 digits removed)');
     await page.locator('[data-testid="keypad"] [data-key="back"]').first().tap();
     assert((await page.locator('[data-testid="keypad"] [data-key="back"] svg').count()) === 1, 'backspace key shows an svg icon');
     assert((await text(page, 'save')).includes('保存'), 'save button label');
