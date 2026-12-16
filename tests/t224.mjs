@@ -68,7 +68,7 @@ try {
     await tap(page, 'book-open');
     await page.locator('[data-testid="book-row"][data-name="日常"]').tap();
     await page.locator('[data-testid="book-sheet"]').waitFor({ state: 'detached' });
-    eq(await storeEval(page, (s) => s.listRecords()).length, 2, 'back to 日常');
+    eq((await storeEval(page, (s) => s.listRecords())).length, 2, 'back to 日常');
     eq(await storeEval(page, (s) => s.listRecords({ book: 'all' }).length), 3, 'all records');
   });
 

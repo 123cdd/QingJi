@@ -655,8 +655,8 @@
       "id": "T-224",
       "title": "多账本：默认账本「日常」，可新建/改名/切换/删除；所有页面只看当前账本，备份含全部账本",
       "priority": 18,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/settings.js",
         "js/views/add.js",
@@ -673,7 +673,13 @@
         "设置页「账本」组 book-open 行（副标题=当前账本名）→ book-sheet（book-row[data-name]、book-add、book-rename、book-delete）→ book-dialog（book-name、book-save）",
         "切换后 toast「已切换到「X」」并刷新所有页面；有记录的账本与默认账本不能删除（中文错误）",
         "exportJSON 含 books 与全部记录；importJSON 兼容旧备份"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T10:30:45.077Z",
+        "exitCode": 0,
+        "log": "runs/T-224-20261216-144400/verify.log",
+        "seconds": 27.2
+      }
     },
     {
       "id": "T-225",
