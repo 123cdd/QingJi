@@ -86,6 +86,7 @@ try {
     await tap(page, 'tab-add');
     await waitHash(page, '#/add');
     const onAdd = page.locator('[data-testid="category"][data-id^="c-"]');
+    await onAdd.first().waitFor();
     eq(await onAdd.count(), 1, 'custom category on add page');
     eq(await onAdd.locator('svg').count(), 1, 'svg on add page');
     assert(!(await onAdd.innerText()).match(/\p{Extended_Pictographic}/u), 'no emoji');
