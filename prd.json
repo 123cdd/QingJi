@@ -349,8 +349,8 @@
       "id": "T-213",
       "title": "记一笔页 2.0：渐变头卡、常用分类、最近记录、一键再记、账户余额",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/add.js",
         "css/app.css",
@@ -365,7 +365,13 @@
         "账户 chips 显示 [data-testid=account-balance]（初始余额 + 收入 − 支出，如 现金 初始 100 元后为 -17.00）",
         "无横向溢出、可点控件 ≥44、深色模式正常",
         "动效与质感（DESIGN.md 4.1）：css/app.css 含 ≥3 个 @keyframes、可点元素 :active 缩放、hero 叠加径向高光 + 线性渐变、视图进入动画、保存后金额 pop"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T01:17:01.062Z",
+        "exitCode": 0,
+        "log": "runs/T-213-20261216-084522/verify.log",
+        "seconds": 5.7
+      }
     },
     {
       "id": "T-214",

@@ -55,6 +55,8 @@ try {
     assert(first.includes('−12.50') || first.includes('-12.50'), `expense amount with sign: ${first}`);
     const income = await page.locator(`${rows}[data-kind="income"]`).first().innerText();
     assert(income.includes('+8000.00') || income.includes('+8,000.00'), `income amount with sign: ${income}`);
+    const amounts = await page.locator(`${rows} [data-testid="record-amount"]`).allInnerTexts();
+    for (const a of amounts) assert(/^[−+-]?\s?\d{1,3}(,\d{3})*\.\d{2}$/.test(a.trim()), `amount always two decimals: "${a}"`);
   });
 
   await test('3', '筛选弹层：类型 + 分类 → 2 笔；金额区间与排序生效；筛选摘要与角标；重置后恢复 4 行', async () => {
