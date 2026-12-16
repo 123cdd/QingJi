@@ -33,7 +33,7 @@ try {
     eq(trash.length, 1, 'trash 1');
     eq(trash[0].record.id, 'a1', 'a1 in trash');
     assert(!Number.isNaN(Date.parse(trash[0].deletedAt)), 'deletedAt');
-    eq(await storeEval(page, (s) => s.getRecord('a1')), undefined, 'gone from records');
+    eq(await storeEval(page, (s) => s.getRecord('a1')), null, 'gone from records');
   });
 
   await test('2', '批量操作：进入编辑模式 → 选 a2、a3 → 批量改为 house → 两条记录分类变 house；再选 a3 批量删除 → 列表 2 行、回收站 2 条', async () => {
@@ -80,7 +80,7 @@ try {
     await tap(page, 'confirm-ok');
     await page.locator('[data-testid="trash-row"][data-id="a3"]').waitFor({ state: 'detached' });
     eq((await storeEval(page, (s) => s.listTrash())).length, 0, 'a3 purged');
-    eq((await storeEval(page, (s) => s.getRecord('a3'))), undefined, 'a3 gone');
+    eq((await storeEval(page, (s) => s.getRecord('a3'))), null, 'a3 gone');
     await page.evaluate(async () => { const { createStore } = await import('/js/store.js'); createStore(window.localStorage).deleteRecord('a4'); });
     await page.reload({ waitUntil: 'load' });
     await tap(page, 'tab-settings');
