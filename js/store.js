@@ -1,11 +1,13 @@
 // js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
-// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules }，每次变更整体写回。
+// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules, trash }，每次变更整体写回。
 // 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
 // 模板（templates）：把一类常记的账（类型 / 金额 / 分类 / 账户 / 备注）存起来，之后在“记一笔”页一键套用；id 形如 t-1。
 // 只有支出 / 收入能存模板（转账没有分类）；模板引用的分类 / 账户之后被删掉也没关系，套用时按“已不存在”处理。
 // 周期规则（rules）：按 每天 / 每周几 / 每月几号 重复的一笔账；id 形如 r-1。applyDueRules(now) 把到期的日期补记成普通记录
 // （记录带 ruleId 指向规则；RECORD_FIELDS 不含 ruleId，updateRecord 改不到它），并把规则的 lastApplied 推到“今天”，所以同一天多次调用不会重复。
+// 回收站（trash）：[{ record, deletedAt }]。deleteRecord 是软删除（记录移到这里，保留 TRASH_KEEP_DAYS 天，期间可 restoreRecord 恢复），
+// 过期条目由 applyDueRules 顺带彻底清掉；purgeRecord / emptyTrash 立即彻底删除。回收站不进导出文件，也不随导入改变。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
 import { ACCOUNTS, createRecord, isValidDate, validateRecord } from './domain.js';
@@ -22,6 +24,8 @@ const FREQS = ['daily', 'weekly', 'monthly'];
 const RULE_DAY_MAX = { monthly: 28, weekly: 6 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
+// 回收站保留天数：删除时间早于“now − 30 天”的条目由 applyDueRules 彻底清掉
+const TRASH_KEEP_DAYS = 30;
 // 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
 const DEFAULT_ACCOUNTS = Object.freeze(ACCOUNTS.map((id, index) => Object.freeze({ id, name: id, initialCents: 0, order: index + 1 })));
 // 允许通过 updateRecord / updateCategory 的 patch 修改的字段（id、builtin、时间戳等不能被 patch 改动）
@@ -242,6 +246,20 @@ function normalizeTemplates(raw, now) {
   return templates;
 }
 
+// 从本地存储恢复回收站：[{ record, deletedAt }]；字段缺失 / 不是数组时为空表（旧版本的数据没有这个字段）；
+// 结构不完整的条目丢弃；同一 id 出现多次时先出现的优先。记录字段按 normalizeRecord 统一形状，deletedAt 落成 ISO 字符串
+function normalizeTrash(raw, now) {
+  if (!Array.isArray(raw)) return [];
+  const trash = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!isObject(item) || !isObject(item.record) || typeof item.record.id !== 'string' || !item.record.id || seen.has(item.record.id)) continue;
+    seen.add(item.record.id);
+    trash.push({ record: normalizeRecord(item.record, now), deletedAt: toIso(item.deletedAt, now) });
+  }
+  return trash;
+}
+
 // 统一周期规则的字段形状（只保证每个字段类型正确，业务合法性由 validateRule 负责）。
 // until / lastApplied 只接受真实存在的日历日期，否则按''（不限 / 从未补记）；day 不合法时取该频率的默认值
 function normalizeRule(raw, now) {
@@ -304,7 +322,7 @@ function normalizeRules(raw, now) {
 }
 
 function defaultState() {
-  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS }, templates: [], rules: [] };
+  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS }, templates: [], rules: [], trash: [] };
 }
 
 // ---------- 存储后端 ----------
@@ -368,6 +386,7 @@ function loadState(backend) {
     settings: normalizeSettings(parsed.settings),
     templates: normalizeTemplates(parsed.templates, now),
     rules: normalizeRules(parsed.rules, now),
+    trash: normalizeTrash(parsed.trash, now),
   };
 }
 
@@ -388,6 +407,7 @@ function csvCell(value) {
   *   getBudget: Function, setBudget: Function,
  *   listTemplates: Function, addTemplate: Function, deleteTemplate: Function,
  *   listRules: Function, addRule: Function, deleteRule: Function, applyDueRules: Function,
+ *   listTrash: Function, restoreRecord: Function, purgeRecord: Function, emptyTrash: Function,
  *   getSettings: Function, updateSettings: Function, exportJSON: Function, importJSON: Function,
  *   exportCSV: Function, clearAll: Function, subscribe: Function
  * }}
@@ -402,11 +422,12 @@ export function createStore(storage) {
   const findAccountIndex = (id) => state.accounts.findIndex((account) => account.id === id);
   const findTemplateIndex = (id) => state.templates.findIndex((template) => template.id === id);
   const findRuleIndex = (id) => state.rules.findIndex((rule) => rule.id === id);
+  const findTrashIndex = (id) => state.trash.findIndex((entry) => entry.record.id === id);
   const categoryIsUsed = (id) => state.records.some((record) => record.categoryId === id);
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates, rules: state.rules };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -505,9 +526,57 @@ export function createStore(storage) {
   function deleteRecord(id) {
     const index = findRecordIndex(id);
     if (index === -1) return false;
-    state.records.splice(index, 1);
+    // 软删除：记录移进回收站（保留 30 天，期间可恢复）。同一 id 不在回收站里出现两次
+    //（例如删除后通过导入又出现了同 id 的记录，再次删除时用新条目替换旧的）
+    const [record] = state.records.splice(index, 1);
+    const stale = findTrashIndex(id);
+    if (stale !== -1) state.trash.splice(stale, 1);
+    state.trash.push({ record, deletedAt: new Date().toISOString() });
     commit('records', 'delete');
     return true;
+  }
+
+  // ---------- 回收站 ----------
+
+  // 回收站列表：按删除时间倒序（同一时刻删除的，后删的在前），返回 [{ record, deletedAt }] 的浅拷贝
+  function listTrash() {
+    return state.trash
+      .map((entry, index) => ({ entry, index }))
+      .sort((a, b) => descend(a.entry.deletedAt, b.entry.deletedAt) || b.index - a.index)
+      .map(({ entry }) => ({ record: { ...entry.record }, deletedAt: entry.deletedAt }));
+  }
+
+  // 从回收站恢复：记录放回 records，并从回收站移除。
+  // id 冲突（例如导入带来了同 id 的记录）或记录已不合法（例如引用的分类被彻底删掉）时抛中文错误，回收站保持不变
+  function restoreRecord(id) {
+    const index = findTrashIndex(id);
+    if (index === -1) throw new Error('回收站里没有这条记录');
+    const { record } = state.trash[index];
+    if (findRecordIndex(id) !== -1) throw new Error('已有一条 id 相同的记录，无法恢复');
+    const error = validateRecord(record, state.categories);
+    if (error) throw new Error(`这条记录无法恢复：${error}`);
+    state.records.push({ ...record });
+    state.trash.splice(index, 1);
+    commit('records', 'restore');
+    return { ...record };
+  }
+
+  // 彻底删除回收站里的一条；返回是否真的删了
+  function purgeRecord(id) {
+    const index = findTrashIndex(id);
+    if (index === -1) return false;
+    state.trash.splice(index, 1);
+    commit('trash', 'purge');
+    return true;
+  }
+
+  // 清空回收站，返回清掉的条数（回收站本来就空时不写存储、不通知）
+  function emptyTrash() {
+    const count = state.trash.length;
+    if (!count) return 0;
+    state.trash = [];
+    commit('trash', 'empty');
+    return count;
   }
 
   // ---------- 分类 ----------
@@ -722,6 +791,14 @@ export function createStore(storage) {
     if (Number.isNaN(at.getTime())) throw new Error('时间不合法');
     const today = localDateISO(at);
     const stamp = at.toISOString();
+    // 回收站只保留 TRASH_KEEP_DAYS 天：删除时间早于“now − 30 天”的条目顺手彻底清掉。
+    // 放在规则处理之前，所以即使没有到期规则、规则 lastApplied 没变，过期条目也会被清理并写回
+    const trashCutoff = new Date(at.getTime() - TRASH_KEEP_DAYS * 86400000).toISOString();
+    let purged = false;
+    if (state.trash.some((entry) => entry.deletedAt < trashCutoff)) {
+      state.trash = state.trash.filter((entry) => entry.deletedAt >= trashCutoff);
+      purged = true;
+    }
     let created = 0;
     let touched = false;
     for (const rule of state.rules) {
@@ -745,8 +822,10 @@ export function createStore(storage) {
         touched = true;
       }
     }
-    if (created) commit('all', 'apply');
+    // 同时改了 records 与回收站时按 all 通知；只动了回收站按 trash 通知
+    if (created || (touched && purged)) commit('all', 'apply');
     else if (touched) commit('rules', 'apply');
+    else if (purged) commit('trash', 'purge');
     return created;
   }
 
@@ -971,10 +1050,12 @@ export function createStore(storage) {
     state.settings = fresh.settings;
     state.templates = fresh.templates;
     state.rules = fresh.rules;
+    state.trash = fresh.trash;
     commit('all', 'clear');
   }
 
-  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|rules|budgets|settings|all）
+  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|rules|trash|budgets|settings|all）
+  // trash 类型只在“仅回收站变化”时发出（purgeRecord / emptyTrash / applyDueRules 清理过期条目）；删除与恢复同时改变 records，按 records 类型通知
   function subscribe(listener) {
     if (typeof listener !== 'function') throw new Error('订阅者必须是函数');
     listeners.add(listener);
@@ -1006,6 +1087,10 @@ export function createStore(storage) {
     addRule,
     deleteRule,
     applyDueRules,
+    listTrash,
+    restoreRecord,
+    purgeRecord,
+    emptyTrash,
     getSettings,
     updateSettings,
     exportJSON,

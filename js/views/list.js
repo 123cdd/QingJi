@@ -11,9 +11,13 @@
 // 筛选：弹层（底部滑入，复用 openModal 的遮罩与历史栈：返回键只关弹层）内的修改只作用于草稿，点“应用”才生效；“重置”清空草稿；
 //       点遮罩 / 返回键 / Esc 放弃草稿。搜索与筛选叠加；按日期排序时按日分组，按金额排序时平铺并在行内显示日期。
 // 编辑：点行 → openModal 打开编辑框（data-testid="edit-dialog"）；保存 → store.updateRecord；
-//       删除 → ctx.confirm 二次确认（编辑框保持打开）后 store.deleteRecord。
+//       删除 → ctx.confirm 二次确认（编辑框保持打开）后 store.deleteRecord（软删除：进回收站，30 天内可在设置页恢复）。
 //       保存 / 删除成功后先关闭编辑框（走 history.back()），再在本页内重建列表并提示；不调用 ctx.refresh()，
 //       这样搜索框内容与滚动位置都保留，也不会在历史里遗留模态框的条目。
+// 编辑模式（批量操作）：标题栏 edit-mode 开关。进入后每行左侧出现复选框 record-check[data-id]（行内仍然只有一个 svg，
+//       勾选态用 CSS 画），点行或点复选框切换选中；选中至少一行时底部浮出 batch-bar（batch-count「已选 N 笔」、batch-category、batch-delete）。
+//       batch-category → batch-category-sheet（batch-category-option[data-id]，现有分类全部可选）→ 批量改分类；
+//       batch-delete → ctx.confirm 确认后逐条 deleteRecord（进回收站）。两种批量操作完成后都留在编辑模式并清空选中。
 // 安卓返回键：由 openModal 的历史栈负责（只关栈顶对话框，不离开 #/list）；unmount() 里 closeAllModals() 兜底。
 import { h, clear, mountView, setAmountText, openModal, closeAllModals, todayISO, formatMoney } from '../ui.js';
 import { formatAmount, parseAmount } from '../money.js';
@@ -172,6 +176,8 @@ export function mount(container, ctx) {
   // 打开中的筛选弹层（{ el, backdrop, close }），同一时刻最多一个
   let sheet = null;
   let sheetTimer = 0;
+  // 编辑模式（批量操作）：editing 为真时每行左侧出现复选框；selected 为选中的记录 id（只含当前列表里可见的记录）
+  const batch = { editing: false, selected: new Set() };
 
   // ---------- 元素 ----------
 
@@ -185,6 +191,21 @@ export function mount(container, ctx) {
     { class: 'icon-btn filter-btn', type: 'button', 'data-testid': 'filter-open', 'data-count': '0', 'aria-label': '筛选与排序', onclick: () => openFilterSheet() },
     iconEl('filter', { size: 22 }),
     filterCountEl,
+  );
+  // 编辑模式开关（data-testid="edit-mode"）：进入后每行左侧出现复选框，可批量改分类 / 删除
+  const editButton = h(
+    'button',
+    { class: 'icon-btn edit-btn', type: 'button', 'data-testid': 'edit-mode', 'aria-pressed': 'false', 'aria-label': '编辑', onclick: () => setEditing(!batch.editing) },
+    iconEl('pencil', { size: 22 }),
+  );
+  // 批量操作条：选中至少一行时浮在 Tab 栏上方（固定定位）；没有选中时隐藏
+  const batchCountEl = h('span', { class: 'batch-count', 'data-testid': 'batch-count', 'aria-live': 'polite' });
+  const batchBar = h(
+    'div',
+    { class: 'batch-bar', 'data-testid': 'batch-bar', role: 'group', 'aria-label': '批量操作', hidden: true },
+    batchCountEl,
+    h('button', { class: 'btn btn-ghost batch-btn', type: 'button', 'data-testid': 'batch-category', onclick: () => openBatchCategorySheet() }, iconEl('category', { size: 18 }), '改分类'),
+    h('button', { class: 'btn btn-danger batch-btn', type: 'button', 'data-testid': 'batch-delete', onclick: () => batchDelete() }, iconEl('trash', { size: 18 }), '删除'),
   );
 
   const currencyEl = h('span', { class: 'hero-currency', 'aria-hidden': 'true' });
@@ -339,6 +360,7 @@ export function mount(container, ctx) {
 
     renderSummary(visible.length);
     renderList(visible, currency, animate);
+    syncBatch();
 
     filterButton.setAttribute('data-count', String(conditions));
     filterCountEl.textContent = String(conditions);
@@ -447,6 +469,13 @@ export function mount(container, ctx) {
 
   function renderList(visible, currency, animate) {
     clear(listEl);
+    // 编辑模式下只保留仍在列表里的选中项（切换月份 / 改搜索词 / 删除后，不在眼前的记录不再参与批量操作）
+    if (batch.editing) {
+      const shown = new Set(visible.map((record) => record.id));
+      for (const id of batch.selected) {
+        if (!shown.has(id)) batch.selected.delete(id);
+      }
+    }
     if (!visible.length) {
       listEl.appendChild(emptyState());
       return;
@@ -514,32 +543,53 @@ export function mount(container, ctx) {
     iconWrap.innerHTML = icon(isTransfer ? TRANSFER_ICON : categoryIconName(category), { size: 22 });
     const index = seq.index;
     seq.index += 1;
+    // 编辑模式：行左侧多一个复选框；点行 / 回车 / 空格 改为切换选中，不再打开编辑框
+    const editing = batch.editing;
+    const selected = editing && batch.selected.has(record.id);
+    const activate = () => (editing ? toggleSelected(record.id) : openEditor(record.id));
     return h(
       'div',
       {
-        class: `record-row${animate ? ' is-in' : ''}`,
+        class: `record-row${animate ? ' is-in' : ''}${editing ? ' is-editing' : ''}${selected ? ' is-selected' : ''}`,
         style: animate ? { '--i': String(Math.min(index, STAGGER_LIMIT)) } : null,
         'data-testid': 'record-row',
         'data-kind': record.kind,
         'data-id': record.id,
         role: 'button',
         tabindex: '0',
+        'aria-pressed': editing ? String(selected) : null,
         'aria-label': `${isTransfer ? '转账' : isIncome ? '收入' : '支出'} ${title}${meta.length ? `，${meta.join('，')}` : ''}，${amountText}`,
         // 备注最多两行（见 .record-title），超长部分用 title 展示完整内容
         title,
-        onclick: () => openEditor(record.id),
+        onclick: activate,
         // 键盘可达：Enter / 空格 等同于点击
         onkeydown: (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            openEditor(record.id);
+            activate();
           }
         },
       },
+      editing ? recordCheck(record, selected, title) : null,
       iconWrap,
       h('div', { class: 'record-main' }, h('div', { class: 'record-title' }, title), meta.length ? h('div', { class: 'record-meta' }, meta.join(' · ')) : null),
       h('span', { class: `record-amount${isIncome ? ' income' : ''}${isTransfer ? ' transfer' : ''}`, 'data-testid': 'record-amount' }, amountText),
     );
+  }
+
+  // 编辑模式下每行左侧的复选框：46×46 的按钮（role = checkbox），勾选态由 CSS 画（.record-check）。
+  // 自己不挂点击处理：点它产生的 click 冒泡到所在行，由行的 onclick 统一切换选中，避免同一次点击切换两次
+  function recordCheck(record, checked, title) {
+    return h('button', {
+      class: 'record-check',
+      type: 'button',
+      role: 'checkbox',
+      'data-testid': 'record-check',
+      'data-id': record.id,
+      'aria-checked': String(checked),
+      'aria-label': `选择 ${title}`,
+      tabindex: '-1',
+    });
   }
 
   // 空状态：插画 + 说明 + “去记一笔”；
@@ -813,6 +863,187 @@ export function mount(container, ctx) {
     sync();
   }
 
+  // ---------- 编辑模式 / 批量操作 ----------
+
+  // 进入 / 退出编辑模式：总是清空选中；列表重建后每行左侧出现 / 消失复选框
+  function setEditing(on) {
+    batch.editing = Boolean(on);
+    batch.selected.clear();
+    editButton.setAttribute('aria-pressed', String(batch.editing));
+    editButton.setAttribute('aria-label', batch.editing ? '退出编辑' : '编辑');
+    refresh();
+  }
+
+  // 切换一行的选中态：只改这一行的样式与复选框状态，不重建列表
+  function toggleSelected(id) {
+    if (batch.selected.has(id)) batch.selected.delete(id);
+    else batch.selected.add(id);
+    const selected = batch.selected.has(id);
+    for (const row of listEl.querySelectorAll('[data-testid="record-row"]')) {
+      if (row.getAttribute('data-id') !== id) continue;
+      row.classList.toggle('is-selected', selected);
+      row.setAttribute('aria-pressed', String(selected));
+      const check = row.querySelector('[data-testid="record-check"]');
+      if (check) check.setAttribute('aria-checked', String(selected));
+    }
+    syncBatch();
+  }
+
+  // 批量操作条：编辑模式且至少选中一行时显示；body 上的 has-batch-bar 让 toast 抬到操作条上方
+  function syncBatch() {
+    const count = batch.selected.size;
+    const shown = batch.editing && count > 0;
+    batchBar.hidden = !shown;
+    batchCountEl.textContent = `已选 ${count} 笔`;
+    document.body.classList.toggle('has-batch-bar', shown);
+  }
+
+  // 批量改分类：底部弹层列出全部现有分类（按支出 / 收入分组，含已隐藏的分类）；点选后立即写回并关闭弹层
+  function openBatchCategorySheet() {
+    if (sheet) return;
+    const ids = Array.from(batch.selected);
+    if (!ids.length) return;
+    const titleId = `qingji-batch-category-title-${(dialogSeq += 1)}`;
+    let modal = null;
+    let closing = false;
+    let finished = false;
+    const groups = [
+      { kind: 'expense', label: '支出' },
+      { kind: 'income', label: '收入' },
+    ];
+    const sections = groups
+      .map((group) => {
+        const items = ctx.categories().filter((category) => category.kind === group.kind);
+        if (!items.length) return null;
+        return h(
+          'fieldset',
+          { class: 'sheet-section' },
+          h('legend', { class: 'sheet-legend' }, group.label),
+          h(
+            'div',
+            { class: 'chip-wrap' },
+            ...items.map((category) =>
+              h(
+                'button',
+                { class: 'chip sheet-chip', type: 'button', 'data-testid': 'batch-category-option', 'data-id': category.id, onclick: () => pick(category) },
+                iconEl(categoryIconName(category), { size: 18 }),
+                category.name,
+              ),
+            ),
+          ),
+        );
+      })
+      .filter(Boolean);
+
+    // 先同步改数据，再关弹层：弹层一消失，store 与列表就都已是新值
+    function pick(category) {
+      applyBatchCategory(ids, category);
+      closeSheet();
+    }
+
+    // 关闭弹层：先播放滑出动画，再走 modal.close()（history.back() → popstate → 移除 DOM），与筛选弹层一致
+    function closeSheet() {
+      if (closing) return;
+      closing = true;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(sheetTimer);
+        modal.close();
+      };
+      if (reducedMotion()) {
+        finish();
+        return;
+      }
+      modal.el.classList.add('is-closing');
+      modal.backdrop.classList.add('is-closing');
+      // animationend 会冒泡：只认面板自己的 sheet-out
+      modal.el.addEventListener('animationend', (event) => {
+        if (event.target === modal.el && event.animationName === 'sheet-out') finish();
+      });
+      sheetTimer = window.setTimeout(finish, SHEET_OUT_MS + 40);
+    }
+
+    const form = h(
+      'form',
+      {
+        class: 'sheet-form',
+        novalidate: true,
+        onsubmit: (event) => event.preventDefault(),
+      },
+      h('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h('div', { class: 'sheet-heading' }, h('h2', { class: 'sheet-title', id: titleId }, '改分类'), h('p', { class: 'sheet-sub' }, `已选 ${ids.length} 笔，选一个分类`)),
+        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'batch-category-close', 'aria-label': '关闭', onclick: () => closeSheet() }, iconEl('close', { size: 22 })),
+      ),
+      h('div', { class: 'sheet-scroll' }, ...sections),
+    );
+
+    modal = openModal(form, {
+      attrs: { class: 'sheet batch-sheet', 'data-testid': 'batch-category-sheet', 'aria-labelledby': titleId },
+      closeOnBackdrop: false,
+      onClose: () => {
+        sheet = null;
+        window.clearTimeout(sheetTimer);
+      },
+    });
+    sheet = modal;
+    modal.backdrop.classList.add('sheet-backdrop');
+    modal.backdrop.addEventListener('click', (event) => {
+      if (event.target === modal.backdrop) closeSheet();
+    });
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeSheet();
+      }
+    });
+  }
+
+  // 把选中的记录改为某个分类：转账没有分类、记录类型与分类类型不一致的记录改不了，这些跳过并在提示里说明。
+  // 完成后清空选中、重建列表，仍留在编辑模式
+  function applyBatchCategory(ids, category) {
+    let changed = 0;
+    let skipped = 0;
+    for (const id of ids) {
+      const record = store.getRecord(id);
+      if (!record || record.kind === 'transfer' || record.kind !== category.kind) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        store.updateRecord(id, { categoryId: category.id });
+        changed += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+    batch.selected.clear();
+    refresh();
+    ctx.toast(skipped ? `已把 ${changed} 笔改为“${category.name}”，${skipped} 笔类型不符未改` : `已把 ${changed} 笔改为“${category.name}”`);
+  }
+
+  // 批量删除：确认后逐条软删除（进回收站，可在设置页恢复）；完成后清空选中、重建列表，仍留在编辑模式
+  async function batchDelete() {
+    const ids = Array.from(batch.selected);
+    if (!ids.length) return;
+    const ok = await ctx.confirm({ title: `删除选中的 ${ids.length} 笔记录？`, message: '删除后进入回收站，30 天内可在设置页恢复', confirmText: '删除', danger: true });
+    if (!ok) return;
+    let deleted = 0;
+    for (const id of ids) {
+      try {
+        if (store.deleteRecord(id)) deleted += 1;
+      } catch {
+        // 单条失败不影响其余记录
+      }
+    }
+    batch.selected.clear();
+    refresh();
+    ctx.toast(deleted ? `已删除 ${deleted} 笔，可在回收站恢复` : '删除失败，请重试');
+  }
+
   // ---------- 编辑对话框 ----------
 
   const field = (label, id, control) => h('div', { class: 'field' }, h('label', { class: 'field-label', for: id }, label), control);
@@ -992,7 +1223,7 @@ export function mount(container, ctx) {
 
     // 删除：先在编辑框之上弹确认框；取消时编辑框保持打开，确认后才删除并关闭编辑框
     async function remove() {
-      const ok = await ctx.confirm({ title: '删除这笔记录？', message: '删除后无法恢复', confirmText: '删除', danger: true });
+      const ok = await ctx.confirm({ title: '删除这笔记录？', message: '删除后进入回收站，30 天内可在设置页恢复', confirmText: '删除', danger: true });
       if (!ok) return;
       try {
         store.deleteRecord(record.id);
@@ -1002,7 +1233,7 @@ export function mount(container, ctx) {
       }
       modal.close();
       refresh();
-      ctx.toast('已删除');
+      ctx.toast('已删除，可在回收站恢复');
     }
 
     // 分类 / 账户 / 转入账户三个字段：分类与转入账户按类型二选一显示，账户字段的标题在“账户 / 转出账户”之间切换
@@ -1052,12 +1283,13 @@ export function mount(container, ctx) {
     h(
       'section',
       { class: 'page list-page', 'data-testid': 'list-view' },
-      h('header', { class: 'header list-header' }, h('h1', { class: 'visually-hidden' }, '明细'), prevButton, labelEl, nextButton, filterButton),
+      h('header', { class: 'header list-header' }, h('h1', { class: 'visually-hidden' }, '明细'), prevButton, labelEl, nextButton, filterButton, editButton),
       heroEl,
       searchWrap,
       summaryEl,
       jumpEl,
       listEl,
+      batchBar,
     ),
   );
   refresh({ animate: true });
@@ -1067,6 +1299,7 @@ export function mount(container, ctx) {
     unmount() {
       window.clearTimeout(sheetTimer);
       closeAllModals();
+      document.body.classList.remove('has-batch-bar');
     },
   };
 }

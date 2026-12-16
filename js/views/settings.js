@@ -3,9 +3,11 @@
 //      点行弹出“初始余额”对话框）、分类管理（内联编辑器 + SVG 图标选择器 + 列表：按类型筛选 / 隐藏 / 删除）、
 //      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）、
 //      周期记账（底部弹层：规则列表 + 新增规则对话框；规则由 store.applyDueRules 在启动 / 回到前台时补记成普通记录）
+//      回收站（数据组入口行「回收站 · N 笔」+ 底部弹层：逐条恢复 / 彻底删除、清空；删除的记录保留 30 天，过期由 store.applyDueRules 清理）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }。
 // 测试契约：tests/t208.mjs（预算 / 分类 / 主题 / 货币 / 导入导出 / 清空）、tests/t216.mjs（头卡 / 分组行 / 账户弹层 / 图标选择器 / 关于）、
-//      tests/t222.mjs（周期记账：rules-open 行 / rules-sheet 弹层 / rule-add / rule-dialog 表单 / rule-row / rule-delete）。
+//      tests/t222.mjs（周期记账：rules-open 行 / rules-sheet 弹层 / rule-add / rule-dialog 表单 / rule-row / rule-delete）、
+//      tests/t223.mjs（回收站：trash-open 行 / trash-sheet 弹层 / trash-row / trash-restore / trash-delete / trash-empty）。
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
 //   - cat-name / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用。
 //   - 分类图标只能点选：没有手填图标名的输入框，选中的图标名只保存在编辑器内部变量里（pickedIcon）。
@@ -147,6 +149,11 @@ export function mount(container, ctx) {
   let accountsSheet = null;
   let rulesSheet = null;
   let rulesListEl = null;
+  // 回收站弹层（presentSheet 的返回值）及其中的列表 / 底部说明 / 「清空回收站」按钮；弹层关闭后 trashSheet 置回 null
+  let trashSheet = null;
+  let trashListEl = null;
+  let trashFootEl = null;
+  let trashEmptyBtn = null;
   // 对话框 / 弹层内标题的 id 序号：每次打开递增，避免页面上出现重复 id
   let dialogSeq = 0;
 
@@ -1215,6 +1222,140 @@ export function mount(container, ctx) {
     },
   });
 
+  // ---------- 回收站 ----------
+
+  // 删除的记录先进回收站（store.deleteRecord 为软删除），保留 30 天，过期条目由 store.applyDueRules 在启动 / 回到前台时清理。
+  // 入口行的副标题是条数；弹层里逐条恢复 / 彻底删除，或一键清空。恢复会把记录放回明细，所以要重新汇总（头卡、账户、预算）
+  const trashSubEl = h('span', { class: 'settings-row-sub' });
+  const trashRow = row({ iconName: 'trash', tone: 'amber', title: '回收站', subEl: trashSubEl, testid: 'trash-open', onClick: () => openTrashSheet() });
+
+  // 「删除于 M月D日」等日期文案：按本机时区显示；无效日期返回空串
+  function monthDayText(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${date.getMonth() + 1}月${date.getDate()}日`;
+  }
+
+  function openTrashSheet() {
+    if (trashSheet) return;
+    const titleId = `qingji-trash-title-${(dialogSeq += 1)}`;
+    trashListEl = h('div', { class: 'trash-list' });
+    trashFootEl = h('p', { class: 'sheet-foot' });
+    trashEmptyBtn = h('button', { class: 'btn btn-danger trash-empty-btn', type: 'button', 'data-testid': 'trash-empty', onclick: () => emptyTrash() }, iconEl('trash', { size: 18 }), '清空回收站');
+
+    const body = h(
+      'div',
+      { class: 'trash-body' },
+      h('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h('div', { class: 'sheet-heading' }, h('h2', { class: 'sheet-title', id: titleId }, '回收站'), h('p', { class: 'sheet-sub' }, '删除的记录保留 30 天，到期自动清除')),
+        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'trash-close', 'aria-label': '关闭回收站', onclick: () => trashSheet && trashSheet.dismiss() }, iconEl('close', { size: 22 })),
+      ),
+      h('div', { class: 'sheet-scroll' }, trashListEl),
+      trashFootEl,
+      h('div', { class: 'sheet-actions' }, trashEmptyBtn),
+    );
+
+    trashSheet = presentSheet(body, {
+      className: 'sheet trash-sheet',
+      testid: 'trash-sheet',
+      titleId,
+      onClose: () => {
+        trashSheet = null;
+      },
+    });
+    renderTrash();
+  }
+
+  // 回收站条目：分类图标圆 | 标题（备注，无备注时为分类名）/ 金额 · 分类 · 删除于 M月D日 | 恢复 / 彻底删除
+  // 行本身不是按钮：两个操作各占一个 ≥46px 的图标按钮（图标下带文字，避免与「彻底删除」点混）
+  function trashRowEl(entry, index) {
+    const record = entry.record;
+    const currency = ctx.settings().currency || '¥';
+    const isTransfer = record.kind === 'transfer';
+    const isIncome = record.kind === 'income';
+    const category = isTransfer ? null : store.getCategories().find((item) => item.id === record.categoryId) || { name: record.categoryId || '未分类', color: '' };
+    const note = typeof record.note === 'string' ? record.note.trim() : '';
+    const title = isTransfer ? note || '转账' : note || category.name;
+    // 副标题 = 金额 · 分类 · 删除于 M月D日；每一段（连同它前面的「 · 」）都不折行（.trash-nowrap），窄屏时只在段与段之间换行
+    const parts = [`${isIncome ? '+' : isTransfer ? '' : MINUS}${formatMoney(record.amountCents, currency)}`];
+    if (note && !isTransfer) parts.push(category.name);
+    if (isTransfer) parts.push(`${record.account || '未选账户'} → ${record.toAccount || '未选账户'}`);
+    const deleted = monthDayText(entry.deletedAt);
+    if (deleted) parts.push(`删除于 ${deleted}`);
+    const subNodes = parts.map((part, index) => h('span', { class: 'trash-nowrap' }, (index ? ' · ' : '') + part));
+
+    const tile = h('span', { class: 'trash-row-icon', 'aria-hidden': 'true' }, iconEl(isTransfer ? 'repeat' : categoryIconName(category), { size: 20 }));
+    vars(tile, { '--row-color': isTransfer ? RULE_KIND_COLORS.transfer : categoryColor(category) });
+    const restoreBtn = h(
+      'button',
+      { class: 'icon-btn trash-row-btn trash-restore', type: 'button', 'data-testid': 'trash-restore', 'aria-label': `恢复「${title}」`, title: '恢复', onclick: () => restoreFromTrash(record.id) },
+      iconEl('repeat', { size: 20 }),
+      h('span', { class: 'trash-row-btn-text' }, '恢复'),
+    );
+    const deleteBtn = h(
+      'button',
+      { class: 'icon-btn trash-row-btn trash-delete', type: 'button', 'data-testid': 'trash-delete', 'aria-label': `彻底删除「${title}」`, title: '彻底删除', onclick: () => purgeFromTrash(record.id, title) },
+      iconEl('trash', { size: 20 }),
+      h('span', { class: 'trash-row-btn-text' }, '彻底删除'),
+    );
+    const rowEl = h(
+      'li',
+      { class: 'trash-row', 'data-testid': 'trash-row', 'data-id': record.id },
+      tile,
+      h('div', { class: 'trash-row-main' }, h('span', { class: 'trash-row-title' }, title), h('span', { class: 'trash-row-sub' }, ...subNodes)),
+      h('div', { class: 'trash-row-actions' }, restoreBtn, deleteBtn),
+    );
+    vars(rowEl, { '--n': String(index) });
+    return rowEl;
+  }
+
+  // 刷新入口行的条数；弹层打开时同时重建列表、更新底部说明与「清空回收站」按钮（空回收站时按钮禁用）
+  function renderTrash() {
+    const entries = store.listTrash();
+    trashSubEl.textContent = `${entries.length} 笔`;
+    if (!trashSheet) return;
+    clear(trashListEl);
+    entries.forEach((entry, index) => trashListEl.appendChild(trashRowEl(entry, index)));
+    if (!entries.length) trashListEl.appendChild(h('div', { class: 'trash-empty-state' }, iconEl('empty-box', { size: 44 }), h('span', null, '回收站是空的')));
+    trashEmptyBtn.disabled = entries.length === 0;
+    // listTrash() 按删除时间倒序，最后一条最早删除、最先到期：提示它将在哪天被自动清除
+    const oldest = entries.length ? entries[entries.length - 1].deletedAt : '';
+    const expires = oldest ? monthDayText(new Date(new Date(oldest).getTime() + 30 * 86400000)) : '';
+    trashFootEl.textContent = !entries.length ? '' : expires ? `共 ${entries.length} 笔 · 最早删除的一笔将于 ${expires} 自动清除` : `共 ${entries.length} 笔`;
+  }
+
+  function restoreFromTrash(id) {
+    try {
+      store.restoreRecord(id);
+    } catch (error) {
+      ctx.toast(messageOf(error, '恢复失败，请重试'));
+      return;
+    }
+    sync();
+    ctx.toast('已恢复到明细');
+  }
+
+  async function purgeFromTrash(id, title) {
+    const ok = await ctx.confirm({ title: '彻底删除这笔记录？', message: `「${title}」将从回收站删除，之后无法恢复。`, confirmText: '彻底删除', danger: true });
+    if (!ok) return;
+    store.purgeRecord(id);
+    sync();
+    ctx.toast('已彻底删除');
+  }
+
+  async function emptyTrash() {
+    const count = store.listTrash().length;
+    if (!count) return;
+    const ok = await ctx.confirm({ title: '清空回收站？', message: `回收站里的 ${count} 笔记录将被彻底删除，之后无法恢复。`, confirmText: '清空', danger: true });
+    if (!ok) return;
+    store.emptyTrash();
+    sync();
+    ctx.toast('已清空回收站');
+  }
+
   // ---------- 关于 ----------
 
   const versionValueEl = h('span', { class: 'settings-row-value', 'data-testid': 'about-version' });
@@ -1314,6 +1455,7 @@ export function mount(container, ctx) {
     setStat(netWorthEl, signedMoney(netWorth, currency), netWorth < 0 ? 'negative' : 'positive');
     accountsSubEl.textContent = `${balances.length} 个账户 · 净资产 ${signedMoney(netWorth, currency)}`;
     renderBudget(currency, animate);
+    renderTrash();
     renderRules();
     renderCategories();
     renderAbout();
@@ -1336,7 +1478,7 @@ export function mount(container, ctx) {
         row({ iconName: 'moon', tone: 'violet', title: '外观', sub: '浅色 / 深色 / 跟随系统', end: themeSelect }),
         row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
       ),
-      group('data', '数据', 2, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), clearRow),
+      group('data', '数据', 2, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
       group('about', '关于轻记', 3, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
     ),
   );

@@ -2912,6 +2912,139 @@ body.has-keydock .toast-host {
   animation-delay: calc(var(--i, 0) * 32ms);
 }
 
+/* ---------- 编辑模式（批量操作）----------
+ * 月份栏右侧的 edit-mode 开关是 46×46 的 .icon-btn；进入后每行左侧出现复选框 .record-check（46×46 热区，
+ * 方框与对勾都用 CSS 画，行内仍然只有一个 <svg>）；选中至少一行时底部浮出 .batch-bar（固定在 Tab 栏上方）。 */
+.edit-btn {
+  color: var(--text-2);
+  transition: transform 0.12s var(--ease), background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.edit-btn[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* 编辑模式：行左侧给复选框腾位置 */
+.record-row.is-editing {
+  gap: 6px;
+  padding-left: 4px;
+}
+
+.record-row.is-editing .record-icon {
+  margin-left: 2px;
+}
+
+.record-row.is-selected {
+  background: var(--primary-soft);
+}
+
+.record-check {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 勾选框：22×22 的圆角方框，居中 */
+.record-check::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--text-3);
+  border-radius: 8px;
+  background: var(--surface);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+/* 对勾：底边 + 右边的 L 形旋转 45°（L 形偏在盒子的右下角，所以多往上、往左挪一点让它落在方框中央）；未选中时缩到 0 */
+.record-check::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 14px;
+  border: solid #ffffff;
+  border-width: 0 3px 3px 0;
+  transform: translate(calc(-50% + 1px), calc(-50% - 5px)) rotate(45deg) scale(0);
+  transform-origin: center;
+  transition: transform 0.15s var(--ease);
+}
+
+.record-check[aria-checked="true"]::before {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.record-check[aria-checked="true"]::after {
+  transform: translate(calc(-50% + 1px), calc(-50% - 5px)) rotate(45deg) scale(1);
+}
+
+/* 批量操作条：固定在 Tab 栏上方居中的卡片；.batch-bar 自带 display，会盖掉浏览器对 [hidden] 的 display: none，这里补上 */
+.batch-bar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(640px - 32px);
+  margin: 0 auto;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card), 0 2px 4px rgba(0, 0, 0, 0.08);
+  animation: batch-bar-in 0.24s var(--ease);
+}
+
+.batch-bar[hidden] {
+  display: none;
+}
+
+.batch-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.batch-btn {
+  flex: none;
+  padding: 0 14px;
+}
+
+/* 批量操作条浮在 Tab 栏上方时，提示抬到操作条上方 */
+body.has-batch-bar .toast-host {
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 76px);
+}
+
+@keyframes batch-bar-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 /* ---------- 空状态 ----------
  * 卡片里的插画 + 标题 + 说明 + 主按钮（搜索 / 筛选导致没有结果时再加一个“清除搜索和筛选”） */
 .list-empty {
@@ -6211,6 +6344,153 @@ button:active:not(:disabled),
   font-size: 12px;
   color: var(--muted);
   text-align: center;
+}
+
+/* ---------- 回收站弹层（与账户管理弹层同一个外壳，见 .accounts-sheet） ---------- */
+.trash-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.trash-sheet {
+  overflow: hidden;
+}
+
+/* 滑出：120ms 内完成（随后由 js/views/settings.js 调 modal.close() 移出 DOM） */
+.trash-sheet.is-closing {
+  animation: sheet-out 0.12s ease-in both;
+}
+
+.trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0 10px;
+  list-style: none;
+}
+
+/* 回收站条目：行本身不是按钮，恢复 / 彻底删除是右侧两个带文字的图标按钮 */
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 6px 10px 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--text);
+  animation: list-row-in 0.35s var(--ease) both;
+  animation-delay: calc(var(--n, 0) * 40ms);
+}
+
+.trash-row-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--row-color, var(--primary));
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 14%, transparent);
+}
+
+.trash-row-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.trash-row-main {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trash-row-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.trash-row-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* 回收站条目副标题里的金额 / 日期：不折行 */
+.trash-nowrap {
+  white-space: nowrap;
+}
+
+.trash-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 行内操作：图标在上、文字在下，仍是 46px 高（覆盖 .icon-btn 的圆形与固定宽度） */
+.trash-row-btn {
+  flex-direction: column;
+  gap: 1px;
+  width: auto;
+  min-width: 46px;
+  padding: 0 6px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.trash-row-btn-text {
+  white-space: nowrap;
+}
+
+.trash-restore {
+  color: var(--primary);
+}
+
+.trash-delete {
+  color: var(--danger);
+}
+
+/* 空态：插画 + 「回收站是空的」 */
+.trash-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 12px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.trash-empty-state .icon {
+  width: 44px;
+  height: 44px;
+  color: var(--text-3);
+}
+
+.trash-sheet .trash-empty-btn {
+  flex: 1 1 0;
+}
+
+[data-theme="dark"] .trash-row-icon {
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 24%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .trash-row-icon {
+    background: color-mix(in srgb, var(--row-color, var(--primary)) 24%, transparent);
+  }
 }
 
 /* ---------- 初始余额对话框 ---------- */
