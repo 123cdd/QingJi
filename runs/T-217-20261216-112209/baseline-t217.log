@@ -1,0 +1,18 @@
+﻿
+===== t217.mjs =====
+
+== T-217 收尾审计 2.0 ==
+  ok   T-217.1  五种视口 × 四页：无横向溢出，所有可点控件 ≥ 44×44
+  ok   T-217.2  深色模式四页：无溢出、可点尺寸达标、截图留证
+  FAIL T-217.3  返回键：编辑弹层 → 列表；设置子页 → 设置；设置 → 明细
+       back from settings lands on list: expected "#/list", got "#/settings"
+  ok   T-217.4  全站零 emoji：四页正文与 SVG 内都没有 emoji 字符
+  ok   T-217.5  导出 JSON/CSV 可用、导入与清空入口存在；无控制台错误
+  FAIL T-217.6  README 记录 2.0 功能与图标体系；DESIGN.md 存在并描述令牌/图标/组件
+       README mentions 2.0
+
+4/6 checks passed -- FAILED: T-217.3, T-217.6
+
+===== SUMMARY =====
+FAIL  t217.mjs  16.8s
+0/1 files passed

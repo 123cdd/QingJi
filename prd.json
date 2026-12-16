@@ -459,8 +459,8 @@
       "id": "T-217",
       "title": "收尾审计 2.0：多视口/深色/返回键/零 emoji/导入导出回归 + README 与 DESIGN.md",
       "priority": 11,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "README.md",
         "DESIGN.md",
@@ -475,7 +475,13 @@
         "四个页面正文与 SVG 内均无 emoji 字符",
         "导出 JSON/CSV 触发下载，导入/清空入口存在，全程无控制台错误",
         "README.md 记录 2.0 功能与图标体系、账户初始余额；DESIGN.md 存在并描述令牌/图标/组件"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T03:40:22.641Z",
+        "exitCode": 0,
+        "log": "runs/T-217-20261216-112209/verify.log",
+        "seconds": 14.8
+      }
     }
   ]
 }
