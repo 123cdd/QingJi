@@ -69,16 +69,20 @@ try {
     eq(barAnim, true, 'daily bars animate');
   });
 
-  await test('4', '本月报告：日均 8.76、最大单笔 89.00、较上月 ↓34%、结余率 98%、预计月末 271.56', async () => {
+  const daysInMonth = new Date(now.year, now.month, 0).getDate();
+  const money = (cents) => `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+  const expAvg = Math.round(13140 / now.day);
+  const expProjected = expAvg * daysInMonth;
+  await test('4', `本月报告：日均 ${money(expAvg)}、最大单笔 89.00、较上月 ↓34%、结余率 98%、预计月末 ${money(expProjected)}（按今天 ${now.day} 日动态计算）`, async () => {
     const report = page.locator('[data-testid="report"]');
     assert(await report.isVisible(), 'report visible in month mode');
     const avg = await text(page, 'report-avg');
-    assert(avg.includes('8.76'), `avg: ${avg}`);
+    assert(avg.includes(money(expAvg)), `avg: ${avg}`);
     assert((await text(page, 'report-max')).includes('89.00'), 'max');
     const mom = await text(page, 'report-mom');
     assert(mom.includes('34%') && (mom.includes('↓') || mom.includes('下降')), `mom: ${mom}`);
     assert((await text(page, 'report-rate')).includes('98%'), 'savings rate');
-    assert((await text(page, 'report-projected')).includes('271.56'), 'projected');
+    assert((await text(page, 'report-projected')).includes(money(expProjected)), 'projected');
   });
 
   await test('5', '切换收入：环图中心与图例按收入重算', async () => {

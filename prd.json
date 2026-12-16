@@ -418,7 +418,7 @@
         "月模式默认：环图中心显示合计 131.40 与笔数 4；图例按金额降序，每行含百分比与 [data-testid=legend-bar] 占比条（宽度≈百分比）",
         "每日支出柱：整月每天一根 [data-testid=bar][data-day]，今天 data-today，未来 data-future，带星期标签；点按显示“5日 89.00”",
         "趋势图为 SVG 折线，含 data-series=expense 与 income 两个系列及月份标签",
-        "本月报告：日均 8.76、最大单笔 89.00、较上月下降 34%、结余率 98%、预计月末 271.56",
+        "本月报告：日均（本月支出/今天日期，如 15 日时 8.76）、最大单笔 89.00、较上月下降 34%、结余率 98%、预计月末（日均×当月天数）",
         "年模式：[data-testid=year-chart] 12 根月柱、[data-testid=year-total] 年度支出/收入/月均支出；年模式隐藏报告卡",
         "图表动效：环图/趋势线用 stroke-dasharray/dashoffset 动画，每日柱 scaleY 逐根生长"
       ]
