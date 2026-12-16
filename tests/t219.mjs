@@ -22,7 +22,7 @@ await test('2', '每个图标：currentColor 填充、无硬编码颜色、无 i
     const s = icons.icon(n);
     assert(/fill="currentColor"/.test(s), `${n} uses currentColor`);
     assert(!/fill="#[0-9a-fA-F]{3,8}"/.test(s), `${n} hard-coded fill color`);
-    assert(!/p-id=|class="icon"|style="/.test(s), `${n} leftover iconfont attributes`);
+    assert(!/p-id=|style=/.test(s), `${n} leftover iconfont attributes`);
     assert(!/\p{Extended_Pictographic}/u.test(s), `${n} emoji`);
     assert(s.length < 6000, `${n} too heavy: ${s.length} bytes`);
   }

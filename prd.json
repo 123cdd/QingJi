@@ -522,7 +522,7 @@
         "icons/preview.html",
         "icons/icon-192.png",
         "icons/icon-512.png",
-        "icons/maskable-512.png",
+        "icons/icon-maskable-512.png",
         "DESIGN.md"
       ],
       "verify": "node tests/run-all.mjs t219 t211 t216 t217",
