@@ -487,8 +487,8 @@
       "id": "T-218",
       "title": "分类图标只能点选：去掉“手填图标名”输入框与重复的添加/保存按钮",
       "priority": 12,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/settings.js",
         "css/app.css",
@@ -500,7 +500,13 @@
         "新增分类只有一个提交按钮 cat-add-save；cat-add 只负责展开编辑器",
         "点选的图标带 aria-pressed=true 选中态，保存后分类数据 icon 为所选图标名",
         "t208 / t216 / t217 三份契约同时通过"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T06:12:39.902Z",
+        "exitCode": 0,
+        "log": "runs/T-218-20261216-134841/verify.log",
+        "seconds": 36
+      }
     }
   ]
 }
