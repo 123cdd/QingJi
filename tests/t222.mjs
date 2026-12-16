@@ -84,8 +84,13 @@ try {
     await fill(page, 'rule-day', '1');
     await tap(page, 'rule-save');
     await page.locator('[data-testid="rule-dialog"]').waitFor({ state: 'detached' });
-    const created = await storeEval(page, (s) => s.listRecords().filter((r) => r.ruleId));
-    const last = created[created.length - 1];
+    // 只看刚建的每周规则生成的记录（旧规则的遗留记录按日期降序会排在最后，不能取 last）
+    const created = await storeEval(page, (s) => {
+      const ruleId = s.listRules()[0].id;
+      return s.listRecords().filter((r) => r.ruleId === ruleId);
+    });
+    assert(created.length >= 1, 'weekly rule created a record');
+    const last = created[0];
     const dow = new Date(`${last.date}T12:00:00Z`).getUTCDay();
     eq(dow, 1, `monday: ${last.date}`);
   });

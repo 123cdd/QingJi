@@ -600,8 +600,8 @@
       "id": "T-222",
       "title": "周期记账：每日/每周/每月规则，启动时自动补记到期记录（带 ruleId、幂等），设置页可增删",
       "priority": 16,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/app.js",
         "js/views/settings.js",
@@ -615,7 +615,13 @@
         "启动与 visibilitychange 时调用 applyDueRules：为每个到期但尚未生成的日期创建普通记录（date=发生日、ruleId=规则 id）；同一发生日绝不重复；超过 until 的不再生成",
         "设置页「账本」组 rules-open 行（副标题 N 条）→ rules-sheet（rule-row[data-id]、rule-add、rule-delete、rules-close）→ rule-dialog（rule-kind-expense/income、rule-amount、rule-category、rule-account、rule-note、rule-freq、rule-day、rule-until、rule-save）",
         "删除规则不删除已生成的记录；rules 随 exportJSON/importJSON 往返"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T09:24:11.624Z",
+        "exitCode": 0,
+        "log": "runs/T-222-20261216-144200/verify.log",
+        "seconds": 30.6
+      }
     },
     {
       "id": "T-223",
