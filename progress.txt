@@ -52,3 +52,6 @@
 2026/12/16 17:58:12 | T-223 | PASS | 回收站 + 批量操作：删除先进回收站（可恢复/彻底删除/清空，30 天自动清理）；明细页编辑模式多选后批量改分类/删除
 2026/12/16 18:30:45 | T-224 | PASS | 多账本：默认账本「日常」，可新建/改名/切换/删除；所有页面只看当前账本，备份含全部账本
 2026-12-16 18:30 | T-224 | PASS | 测试错（lead 修 t224.mjs:71）：await storeEval(...).length 实为 await(promise.length) 恒 undefined，需写成 (await storeEval(...)).length。遗留：icons.js 缺 book 图标（设置页内联）、月预算全局不按账本、CSV 无账本列
+2026/12/16 19:02:04 | T-225 | FAIL | 越界文件: js/domain.js
+2026/12/16 19:08:17 | T-225 | PASS | 标签：记录可带多个标签（输入/建议/点 chip 移除），列表行显示，搜索可按标签找记录
+2026-12-16 19:08 | T-225 | PASS | 卡片错（lead 修 prd）：allowed_paths 把 store.js 列两次、漏了 js/domain.js → verify OOB；已补。测试错（lead 修 t225.mjs:48）：先清空搜索框再点 search-clear 必然超时。CSV 加 tags 列后 t202/t208 表头期望同步更新

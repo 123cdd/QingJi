@@ -685,13 +685,13 @@
       "id": "T-225",
       "title": "标签：记录可带多个标签（输入/建议/点 chip 移除），列表行显示，搜索可按标签找记录",
       "priority": 19,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 2,
       "allowed_paths": [
         "js/store.js",
+        "js/domain.js",
         "js/views/add.js",
         "js/views/list.js",
-        "js/store.js",
         "css/app.css",
         "DESIGN.md"
       ],
@@ -701,7 +701,13 @@
         "记一笔页 tags 区：tag-input + tag-add → tag-chip[data-tag]（再点一次移除）；tag-suggest[data-tag] 列出已有标签",
         "列表行 record-tags 显示标签；搜索框匹配标签文字；编辑框 edit-tags（空格/逗号分隔）",
         "exportJSON / exportCSV / importJSON 带 tags（CSV 追加 tags 列，旧文件无此列仍可导入）"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-16T11:08:17.574Z",
+        "exitCode": 0,
+        "log": "runs/T-225-20261216-144400/verify.log",
+        "seconds": 21.8
+      }
     },
     {
       "id": "T-226",

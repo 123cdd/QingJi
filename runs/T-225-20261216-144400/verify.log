@@ -1,0 +1,72 @@
+
+===== t204.mjs =====
+
+== T-204 应用外壳：index.html / css/app.css / js/app.js / js/ui.js ==
+  ok   T-204.1  index.html: lang=zh-CN、viewport 含 viewport-fit=cover、theme-color、标题含“轻记/记账”、#view 容器、四个底部 Tab、引入 css/app.css 与 js/app.js
+  ok   T-204.2  css/app.css: 主题变量、深色模式、安全区 env()、100dvh、touch-action、Tab ≥44px、表单控件字号 ≥16px
+  ok   T-204.3  js/app.js: hash 路由（location.hash + hashchange）并挂载四个视图；js/ui.js 导出 h/toast/confirmDialog 且顶层不访问 document
+  ok   T-204.4  server.mjs: 首页/CSS/JS 200 且 MIME 正确，未知路径 404，目录穿越被拒绝
+  ok   T-204.5  E2E(安卓模拟): 应用启动无报错，四个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由
+  ok   T-204.6  E2E: 页面脚本可通过 /js/store.js 使用 createStore(localStorage)，默认 20 个分类；视图占位模块在四个路由下均能挂载
+
+6/6 checks passed
+
+===== t206.mjs =====
+
+== T-206 明细页 js/views/list.js ==
+  ok   T-206.1  默认显示本月：月份标签、按日分组（组头含日期与当日支出）、每行显示分类/备注/金额、收入行 data-kind=income、月汇总
+  ok   T-206.2  月份切换：上一月 / 下一月
+  ok   T-206.3  搜索：按备注或分类名过滤；无结果显示空状态
+  ok   T-206.4  编辑：点行打开编辑对话框（预填金额/分类/备注），修改金额与分类保存后列表与 store 同步
+  ok   T-206.5  删除：需二次确认；取消不删（回到编辑框），确认后从列表与 store 移除
+  ok   T-206.6  安卓适配：列表页与编辑对话框均无横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+6/6 checks passed
+
+===== t207.mjs =====
+
+== T-207 统计页 js/views/stats.js + js/charts.js ==
+  ok   T-207.1  当月汇总卡片：支出 239.50 / 收入 8000.00 / 结余 7760.50
+  ok   T-207.2  支出分类占比：SVG 环图每个分段 data-cat=分类 id，图例显示金额与百分比
+  ok   T-207.3  切换收入/支出：收入环图只含 salary，切回支出恢复 3 段
+  ok   T-207.4  每日支出柱状图：当月每天一根柱（data-day/data-total），有消费的柱子高度 > 0
+  ok   T-207.5  近 6 个月趋势：g[data-month] 6 组，当月支出/收入柱 data-total 正确
+  ok   T-207.6  月份切换：上一月汇总更新为 10.00 / 5000.00
+  ok   T-207.7  安卓适配：图表不横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+7/7 checks passed
+
+===== t213.mjs =====
+
+== T-213 记一笔页 2.0 ==
+  ok   T-213.1  无记录时不渲染“常用”和“最近”；hero 存在，金额字号 ≥ 32px，整数部分千分位
+  ok   T-213.2  hero 渐变随支出/收入切换；分类网格选中环随常用 chip 点击变化
+  ok   T-213.3  常用分类：最近记录里按笔数排序的 chip（餐饮 2 次排第一），点击 chip 选中对应分类
+  ok   T-213.4  最近记录：最多 3 条、最新在前；点一条把金额/分类/账户/备注填入，再保存生成今天的新记录
+  ok   T-213.5  “再记一笔”：保存后金额清零，但分类/账户/备注保留
+  ok   T-213.6  账户 chip 显示余额：现金初始 100.00 − 本账户支出（300 + 8900 + 2500）= -17.00；微信无初始余额、支出 1250 → -12.50
+  ok   T-213.7  视觉检查：无横向溢出、可点控件 ≥44、深色模式截图
+  ok   T-213.8  动效与质感：CSS 含 ≥3 个 @keyframes、hero 叠加径向高光、按键有 :active 缩放、视图进入有动画、保存后金额 pop
+
+8/8 checks passed
+
+===== t225.mjs =====
+
+== T-225 标签 ==
+  ok   T-225.1  记一笔页有标签区：输入「出差」点添加 → 出现标签 chip；再输入「 报销 」→ 两个标签（首尾空格已去掉）；重复添加不增加
+  ok   T-225.2  保存 25.00 → 记录 tags 为 ["出差","报销"]；列表行显示标签文字；搜索「报销」只找到这一条
+  ok   T-225.3  编辑框可改标签：把 a1 的标签改为「通勤」，保存后 a1.tags=["通勤"]
+  ok   T-225.4  记一笔页显示已有标签的建议 chip（点即添加）；点已添加的 chip 可移除；超过 6 个或单个超过 10 字时 store 报中文错误
+  ok   T-225.5  无 JS 错误
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t204.mjs  4.7s
+PASS  t206.mjs  3.9s
+PASS  t207.mjs  3.5s
+PASS  t213.mjs  5.2s
+PASS  t225.mjs  4.5s
+5/5 files passed
+
+[exit code: 0]

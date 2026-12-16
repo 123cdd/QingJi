@@ -45,8 +45,9 @@ try {
     await fill(page, 'search', '报销');
     await page.locator('[data-testid="record-row"]').first().waitFor();
     eq(await page.locator('[data-testid="record-row"]').count(), 1, 'search by tag');
-    await fill(page, 'search', '');
+    // 输入框非空时清除按钮才可见：直接点它清空（不能先 fill('') 再点，否则按钮已隐藏）
     await tap(page, 'search-clear');
+    await page.locator('[data-testid="record-row"][data-id="a1"]').waitFor();
   });
 
   await test('3', '编辑框可改标签：把 a1 的标签改为「通勤」，保存后 a1.tags=["通勤"]', async () => {

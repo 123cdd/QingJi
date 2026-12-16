@@ -88,7 +88,7 @@ try {
     eq(json.records.length, 3);
     const [dl2] = await Promise.all([page.waitForEvent('download'), tap(page, 'export-csv')]);
     const csv = await readFile(await dl2.path(), 'utf8');
-    eq(csv.trim().split(/\r?\n/)[0], 'id,kind,amount,date,category,account,note,createdAt');
+    eq(csv.trim().split(/\r?\n/)[0], 'id,kind,amount,date,category,account,note,createdAt,tags');
     assert(csv.includes('12.50'));
   });
 

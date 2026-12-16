@@ -178,7 +178,7 @@ await test('11', 'exportCSV：表头 + 金额两位小数 + 分类名 + 逗号/�
   const s = storeMod.createStore();
   s.addRecord(R('expense', 1250, 'food', '2026-12-15', { note: '午饭, "好吃"' }));
   const lines = s.exportCSV().trim().split(/\r?\n/);
-  eq(lines[0], 'id,kind,amount,date,category,account,note,createdAt');
+  eq(lines[0], 'id,kind,amount,date,category,account,note,createdAt,tags');
   assert(lines[1].includes(',12.50,2026-12-15,餐饮,'), lines[1]);
   assert(lines[1].includes('"午饭, ""好吃"""'), lines[1]);
 });
