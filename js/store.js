@@ -1,7 +1,10 @@
 // js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
-// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules, trash }，每次变更整体写回。
+// 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules, trash, books, activeBookId }，每次变更整体写回。
 // 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
+// 账本（books）：[{ id, name, createdAt, updatedAt }]，id 形如 b-1；默认账本 id 固定为 'default'（名字默认为「日常」，可改名）。每条记录属于一个账本（bookId），
+// listRecords 默认只返回当前账本（activeBookId）的记录，{ book: 'all' } 返回全部。分类 / 账户 / 预算 / 模板为所有账本共用；
+// 周期规则也带 bookId（补记的记录归创建规则时所在的账本）。旧数据没有 books 字段：读取时补建默认账本，记录的 bookId 一律按 'default' 处理。
 // 模板（templates）：把一类常记的账（类型 / 金额 / 分类 / 账户 / 备注）存起来，之后在“记一笔”页一键套用；id 形如 t-1。
 // 只有支出 / 收入能存模板（转账没有分类）；模板引用的分类 / 账户之后被删掉也没关系，套用时按“已不存在”处理。
 // 周期规则（rules）：按 每天 / 每周几 / 每月几号 重复的一笔账；id 形如 r-1。applyDueRules(now) 把到期的日期补记成普通记录
@@ -24,6 +27,9 @@ const FREQS = ['daily', 'weekly', 'monthly'];
 const RULE_DAY_MAX = { monthly: 28, weekly: 6 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
+export const DEFAULT_BOOK_ID = 'default';
+const DEFAULT_BOOK_NAME = '日常';
+const BOOK_NAME_MAX_LENGTH = 12; // 账本名称最多 12 个字（按字符数计）
 // 回收站保留天数：删除时间早于“now − 30 天”的条目由 applyDueRules 彻底清掉
 const TRASH_KEEP_DAYS = 30;
 // 默认账户：现金 / 微信 / 支付宝 / 银行卡（名字来自 domain.js 的 ACCOUNTS），id 与 name 相同；顺序即 order（从 1 递增）
@@ -146,6 +152,7 @@ function normalizeBudgets(raw) {
 // 统一记录的字段形状（不校验业务合法性，那由 validateRecord 负责）；
 // 转账没有分类（categoryId 置空），非转账记录没有转入账户（toAccount 置空），与 createRecord 一致
 // ruleId：由周期规则补记的记录指向它的规则（普通记录没有这个字段）；updateRecord 的 patch 改不到它
+// bookId：所属账本；旧数据没有这个字段，按默认账本处理。RECORD_FIELDS 不含它，updateRecord 的 patch 改不到它
 function normalizeRecord(raw, now) {
   const transfer = raw.kind === 'transfer';
   return {
@@ -157,6 +164,7 @@ function normalizeRecord(raw, now) {
     note: typeof raw.note === 'string' ? raw.note : '',
     account: typeof raw.account === 'string' ? raw.account : '',
     toAccount: transfer && typeof raw.toAccount === 'string' ? raw.toAccount : '',
+    bookId: typeof raw.bookId === 'string' && raw.bookId ? raw.bookId : DEFAULT_BOOK_ID,
     createdAt: toIso(raw.createdAt, now),
     updatedAt: toIso(raw.updatedAt, now),
     ...(typeof raw.ruleId === 'string' && raw.ruleId ? { ruleId: raw.ruleId } : {}),
@@ -202,6 +210,47 @@ function normalizeAccounts(raw) {
     accounts.push(normalizeAccount(item, index + 1));
   });
   return accounts.length ? accounts : defaultAccounts();
+}
+
+// 统一账本的字段形状：名称去掉首尾空白，缺失时用 id 顶替（默认账本顶替为「日常」）；时间戳缺失 / 不合法时取 now
+function normalizeBook(raw, now) {
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  return {
+    id: raw.id,
+    name: name || (raw.id === DEFAULT_BOOK_ID ? DEFAULT_BOOK_NAME : raw.id),
+    createdAt: toIso(raw.createdAt, now),
+    updatedAt: toIso(raw.updatedAt, now),
+  };
+}
+
+// 新建一个默认账本：id 固定为 'default'，名字「日常」
+function defaultBook(now) {
+  return normalizeBook({ id: DEFAULT_BOOK_ID, name: DEFAULT_BOOK_NAME }, now);
+}
+
+// 校验账本名称：不能为空、最多 12 个字（重名由 addBook / renameBook 结合现有账本判断）；返回 null 表示合法，否则返回中文错误文案
+function validateBookName(name) {
+  const text = typeof name === 'string' ? name.trim() : '';
+  if (!text) return '请输入账本名称';
+  if ([...text].length > BOOK_NAME_MAX_LENGTH) return `账本名称最多 ${BOOK_NAME_MAX_LENGTH} 个字`;
+  return null;
+}
+
+// 从本地存储恢复账本表：字段缺失 / 不是数组 / 一条有效账本都没有时只剩默认账本；id 重复时先出现的优先；
+// 默认账本缺失（数据被手工改过）时补在最后，保证它一定存在
+function normalizeBooks(raw, now) {
+  const books = [];
+  const seen = new Set();
+  if (Array.isArray(raw)) {
+    raw.forEach((item) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id || seen.has(item.id)) return;
+      seen.add(item.id);
+      books.push(normalizeBook(item, now));
+    });
+  }
+  if (!books.length) return [defaultBook(now)];
+  if (!seen.has(DEFAULT_BOOK_ID)) books.push(defaultBook(now));
+  return books;
 }
 
 // 统一模板的字段形状（只保证每个字段类型正确，业务合法性由 validateTemplate 负责）
@@ -262,6 +311,7 @@ function normalizeTrash(raw, now) {
 
 // 统一周期规则的字段形状（只保证每个字段类型正确，业务合法性由 validateRule 负责）。
 // until / lastApplied 只接受真实存在的日历日期，否则按''（不限 / 从未补记）；day 不合法时取该频率的默认值
+// bookId：规则所在的账本（补记的记录归这个账本）；旧数据没有这个字段，按默认账本处理
 function normalizeRule(raw, now) {
   const transfer = raw.kind === 'transfer';
   const kind = RULE_KINDS.includes(raw.kind) ? raw.kind : 'expense';
@@ -276,6 +326,7 @@ function normalizeRule(raw, now) {
     note: typeof raw.note === 'string' ? raw.note : '',
     account: typeof raw.account === 'string' ? raw.account : '',
     toAccount: transfer && typeof raw.toAccount === 'string' ? raw.toAccount : '',
+    bookId: typeof raw.bookId === 'string' && raw.bookId ? raw.bookId : DEFAULT_BOOK_ID,
     freq,
     day,
     until: isValidDate(raw.until) ? raw.until : '',
@@ -322,7 +373,19 @@ function normalizeRules(raw, now) {
 }
 
 function defaultState() {
-  return { records: [], categories: defaultCategories(), accounts: defaultAccounts(), budgets: {}, settings: { ...DEFAULT_SETTINGS }, templates: [], rules: [], trash: [] };
+  const now = new Date().toISOString();
+  return {
+    records: [],
+    categories: defaultCategories(),
+    accounts: defaultAccounts(),
+    budgets: {},
+    settings: { ...DEFAULT_SETTINGS },
+    templates: [],
+    rules: [],
+    trash: [],
+    books: normalizeBooks(null, now),
+    activeBookId: DEFAULT_BOOK_ID,
+  };
 }
 
 // ---------- 存储后端 ----------
@@ -372,20 +435,29 @@ function loadState(backend) {
     return defaultState();
   }
   const now = new Date().toISOString();
+  const books = normalizeBooks(parsed.books, now);
+  const bookIds = new Set(books.map((book) => book.id));
   const records = parsed.records
     .filter((item) => isObject(item) && typeof item.id === 'string' && item.id)
-    .map((item) => normalizeRecord(item, now));
+    .map((item) => normalizeRecord(item, now))
+    // 记录指向的账本已不存在（数据被手工改过）时归入默认账本
+    .map((record) => (bookIds.has(record.bookId) ? record : { ...record, bookId: DEFAULT_BOOK_ID }));
   const categories = parsed.categories
     .filter((item) => isObject(item) && typeof item.id === 'string' && item.id)
     .map((item, index) => normalizeCategory(item, index + 1));
+  // 当前账本已不存在时回到默认账本
+  const activeBookId = typeof parsed.activeBookId === 'string' && bookIds.has(parsed.activeBookId) ? parsed.activeBookId : DEFAULT_BOOK_ID;
+  const rules = normalizeRules(parsed.rules, now).map((rule) => (bookIds.has(rule.bookId) ? rule : { ...rule, bookId: DEFAULT_BOOK_ID }));
   return {
     records,
+    books,
+    activeBookId,
     categories: categories.length ? categories : defaultCategories(),
     accounts: normalizeAccounts(parsed.accounts),
     budgets: normalizeBudgets(parsed.budgets),
     settings: normalizeSettings(parsed.settings),
     templates: normalizeTemplates(parsed.templates, now),
-    rules: normalizeRules(parsed.rules, now),
+    rules,
     trash: normalizeTrash(parsed.trash, now),
   };
 }
@@ -423,11 +495,15 @@ export function createStore(storage) {
   const findTemplateIndex = (id) => state.templates.findIndex((template) => template.id === id);
   const findRuleIndex = (id) => state.rules.findIndex((rule) => rule.id === id);
   const findTrashIndex = (id) => state.trash.findIndex((entry) => entry.record.id === id);
+  const findBookIndex = (id) => state.books.findIndex((book) => book.id === id);
+  const bookExists = (id) => findBookIndex(id) !== -1;
+  // 记录 / 规则归属的账本：给定的账本存在就用它，否则（没给、或已被删掉）用当前账本
+  const resolveBookId = (id) => (bookExists(id) ? id : state.activeBookId);
   const categoryIsUsed = (id) => state.records.some((record) => record.categoryId === id);
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash, books: state.books, activeBookId: state.activeBookId };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -460,6 +536,8 @@ export function createStore(storage) {
         if (f.categoryId != null && record.categoryId !== f.categoryId) return false;
         if (f.from != null && record.date < String(f.from)) return false;
         if (f.to != null && record.date > String(f.to)) return false;
+        // book: 'all' → 全部账本的记录；其余情况（含没有 book 字段）只看当前账本
+        if (f.book !== 'all' && record.bookId !== state.activeBookId) return false;
         if (keyword) {
           const haystack = `${record.note} ${names.get(record.categoryId) ?? ''}`.toLowerCase();
           if (!haystack.includes(keyword)) return false;
@@ -492,6 +570,8 @@ export function createStore(storage) {
     record.updatedAt = toIso(input.updatedAt, record.updatedAt);
     // 由周期规则补记的记录：记下规则的 id（普通记录不带这个字段）
     if (typeof input.ruleId === 'string' && input.ruleId) record.ruleId = input.ruleId;
+    // 所属账本：调用方显式给出（且账本存在）时沿用，否则记到当前账本
+    record.bookId = resolveBookId(input.bookId);
     const error = validateRecord(record, state.categories);
     if (error) throw new Error(error);
     return record;
@@ -555,10 +635,12 @@ export function createStore(storage) {
     if (findRecordIndex(id) !== -1) throw new Error('已有一条 id 相同的记录，无法恢复');
     const error = validateRecord(record, state.categories);
     if (error) throw new Error(`这条记录无法恢复：${error}`);
-    state.records.push({ ...record });
+    // 记录回到它原来所在的账本；那个账本已经被删掉时回到默认账本
+    const restored = { ...record, bookId: bookExists(record.bookId) ? record.bookId : DEFAULT_BOOK_ID };
+    state.records.push(restored);
     state.trash.splice(index, 1);
     commit('records', 'restore');
-    return { ...record };
+    return { ...restored };
   }
 
   // 彻底删除回收站里的一条；返回是否真的删了
@@ -667,6 +749,96 @@ export function createStore(storage) {
     return { ...next };
   }
 
+  // ---------- 账本 ----------
+
+  // 账本列表（浅拷贝）：按创建时间升序，创建时间相同的按存储顺序（先建的排前面）
+  function listBooks() {
+    return state.books
+      .map((book, index) => ({ book, index }))
+      .sort((a, b) => ascend(a.book.createdAt, b.book.createdAt) || a.index - b.index)
+      .map(({ book }) => ({ ...book }));
+  }
+
+  function getBook(id) {
+    const index = findBookIndex(id);
+    return index === -1 ? null : { ...state.books[index] };
+  }
+
+  function getActiveBookId() {
+    return state.activeBookId;
+  }
+
+  // 这个名称是否已被别的账本占用（比较去掉首尾空白后的名称）
+  function bookNameTaken(name, exceptId) {
+    const text = name.trim();
+    return state.books.some((book) => book.id !== exceptId && book.name === text);
+  }
+
+  // 新账本的 id：b-1、b-2 …（现有最大序号 + 1，删除后不复用旧序号）
+  function nextBookId() {
+    let max = 0;
+    for (const book of state.books) {
+      const match = /^b-(\d+)$/.exec(book.id);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    return `b-${max + 1}`;
+  }
+
+  // 新建账本：name 为 1～12 个字，且不能与现有账本重名，否则抛中文 Error。
+  // 调用方显式给出 id / 时间戳（测试造数、数据恢复）时沿用；id 与现有账本冲突视为错误
+  function addBook(input) {
+    if (!isObject(input)) throw new Error('账本数据不合法');
+    const error = validateBookName(input.name) || (bookNameTaken(input.name) ? `已有名为「${input.name.trim()}」的账本` : null);
+    if (error) throw new Error(error);
+    const book = normalizeBook({ ...input, name: input.name.trim() }, new Date().toISOString());
+    if (input.id != null) {
+      if (typeof input.id !== 'string' || !input.id) throw new Error('账本 id 不合法');
+      if (findBookIndex(input.id) !== -1) throw new Error(`已存在 id 为「${input.id}」的账本`);
+    } else {
+      book.id = nextBookId();
+    }
+    state.books.push(book);
+    commit('books', 'add');
+    return { ...book };
+  }
+
+  // 修改账本名称：规则同 addBook（1～12 个字，不能与别的账本重名）；id 不存在时抛中文 Error
+  function renameBook(id, name) {
+    const index = findBookIndex(id);
+    if (index === -1) throw new Error(`找不到要修改的账本（id：${String(id)}）`);
+    const error = validateBookName(name) || (bookNameTaken(name, id) ? `已有名为「${name.trim()}」的账本` : null);
+    if (error) throw new Error(error);
+    state.books[index] = { ...state.books[index], name: name.trim(), updatedAt: new Date().toISOString() };
+    commit('books', 'rename');
+    return { ...state.books[index] };
+  }
+
+  // 删除账本；id 不存在时返回 false（不抛错）。默认账本、还有记录的账本不能删（抛中文 Error）：先把里面的记录删掉
+  // 回收站里属于这个账本的记录不动（之后恢复时归入默认账本）；指向这个账本的周期规则改归默认账本
+  function deleteBook(id) {
+    const index = findBookIndex(id);
+    if (index === -1) return false;
+    if (id === DEFAULT_BOOK_ID) throw new Error('默认账本不能删除');
+    const count = state.records.filter((record) => record.bookId === id).length;
+    if (count) throw new Error(`账本「${state.books[index].name}」里还有 ${count} 笔记录，请先删除这些记录`);
+    for (const rule of state.rules) {
+      if (rule.bookId === id) rule.bookId = DEFAULT_BOOK_ID;
+    }
+    state.books.splice(index, 1);
+    commit('books', 'delete');
+    return true;
+  }
+
+  // 切换当前账本；id 不存在时抛中文 Error。之后新记的记录都归这个账本，列表 / 统计也只看它。
+  // 切到当前账本时不写存储、不通知
+  function setActiveBook(id) {
+    if (!bookExists(id)) throw new Error('找不到这个账本');
+    if (id === state.activeBookId) return state.activeBookId;
+    state.activeBookId = id;
+    commit('books', 'switch');
+    return state.activeBookId;
+  }
+
   // ---------- 预算 / 设置 ----------
 
   function getBudget(month) {
@@ -758,7 +930,9 @@ export function createStore(storage) {
     const error = validateRule(input, state.categories);
     if (error) throw new Error(error);
     const now = new Date().toISOString();
-    const rule = normalizeRule({ ...input, day: input.freq === 'daily' ? 0 : input.day, until: input.until ?? '' }, now);
+    // 规则所在的账本：调用方指定（且账本存在）时沿用，否则用当前账本
+    const rule = normalizeRule({ ...input, day: input.freq === 'daily' ? 0 : input.day, until: input.until ?? '', bookId: input.bookId ?? state.activeBookId }, now);
+    rule.bookId = resolveBookId(rule.bookId);
     if (input.id != null) {
       if (typeof input.id !== 'string' || !input.id) throw new Error('规则 id 不合法');
       if (findRuleIndex(input.id) !== -1) throw new Error(`已存在 id 为「${input.id}」的规则`);
@@ -785,8 +959,8 @@ export function createStore(storage) {
   // 隔了几天再打开时会补齐中间漏掉的日期，until 之后不再生成。
   // “首次从创建时所在周期的起点开始”的含义：新加的“每月 1 日 · 房租”会补记本月 1 日那一笔，但不会一路补到规则出现之前。
   // now 可注入（默认当前时间）：“今天”取它在设备本地时区的日历日期，新建记录的 createdAt / updatedAt 取它的时间戳。
-  // 规则引用的分类 / 账户已不存在时这条规则无法生成记录：跳过它（不抛错、lastApplied 不变），其余规则照常处理
-  function applyDueRules(now = new Date()) {
+    // 规则引用的分类 / 账户已不存在时这条规则无法生成记录：跳过它（不抛错、lastApplied 不变），其余规则照常处理
+    function applyDueRules(now = new Date()) {
     const at = now instanceof Date ? now : new Date(now);
     if (Number.isNaN(at.getTime())) throw new Error('时间不合法');
     const today = localDateISO(at);
@@ -807,7 +981,8 @@ export function createStore(storage) {
       const to = rule.until && rule.until < today ? rule.until : today;
       const dates = from <= to ? dueDates(rule.freq, rule.day, from, to) : [];
       if (dates.length) {
-        const fields = { kind: rule.kind, amountCents: rule.amountCents, categoryId: rule.categoryId, note: rule.note, account: rule.account, toAccount: rule.toAccount, ruleId: rule.id, createdAt: stamp, updatedAt: stamp };
+        // 补记的记录归规则所在的账本
+        const fields = { kind: rule.kind, amountCents: rule.amountCents, categoryId: rule.categoryId, note: rule.note, account: rule.account, toAccount: rule.toAccount, bookId: rule.bookId, ruleId: rule.id, createdAt: stamp, updatedAt: stamp };
         try {
           for (const date of dates) {
             state.records.push(buildRecord({ ...fields, date }));
@@ -851,7 +1026,10 @@ export function createStore(storage) {
         app: 'qingji',
         version: DATA_VERSION,
         exportedAt: new Date().toISOString(),
-        records: listRecords(),
+        // 备份含全部账本与全部账本的记录（listRecords 默认只看当前账本）
+        books: listBooks(),
+        activeBookId: state.activeBookId,
+        records: listRecords({ book: 'all' }),
         categories: getCategories(),
         accounts: getAccounts(),
         budgets: { ...state.budgets },
@@ -865,7 +1043,8 @@ export function createStore(storage) {
   function exportCSV() {
     const names = categoryNames();
     const lines = [CSV_HEADER];
-    for (const record of listRecords()) {
+    // 与 JSON 备份一致：导出全部账本的记录（CSV 里没有账本一列，表头保持不变）
+    for (const record of listRecords({ book: 'all' })) {
       const cells = [record.id, record.kind, formatAmount(record.amountCents), record.date, names.get(record.categoryId) ?? record.categoryId, record.account, record.note, record.createdAt];
       lines.push(cells.map(csvCell).join(','));
     }
@@ -887,13 +1066,34 @@ export function createStore(storage) {
     });
   }
 
-  // 校验并整理导入文件里的记录；categories 为记录可以引用的全部分类
-  function parseFileRecords(raw, categories, now) {
+  // 校验并整理导入文件里的账本；文件里没有 books 字段（旧版备份）时返回 []（由调用方补默认账本）；任何问题都抛中文 Error
+  function parseFileBooks(raw, now) {
+    if (raw == null) return [];
+    if (!Array.isArray(raw)) throw new Error('导入失败：文件里的账本数据不合法');
+    const seen = new Set();
+    const names = new Set();
+    return raw.map((item) => {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的账本数据不合法');
+      if (seen.has(item.id)) throw new Error(`导入失败：账本 id「${item.id}」重复`);
+      const error = validateBookName(item.name);
+      if (error) throw new Error(`导入失败：账本「${typeof item.name === 'string' && item.name ? item.name : item.id}」不合法（${error}）`);
+      const name = item.name.trim();
+      if (names.has(name)) throw new Error(`导入失败：账本名称「${name}」重复`);
+      seen.add(item.id);
+      names.add(name);
+      return normalizeBook({ ...item, name }, now);
+    });
+  }
+
+  // 校验并整理导入文件里的记录；categories 为记录可以引用的全部分类，bookIds 为记录可以归属的全部账本
+  //（都不在其中时归入默认账本，例如手工改过的文件）
+  function parseFileRecords(raw, categories, now, bookIds) {
     const seen = new Set();
     return raw.map((item) => {
       if (!isObject(item) || typeof item.id !== 'string' || !item.id) throw new Error('导入失败：文件里的记录数据不合法');
       if (seen.has(item.id)) throw new Error(`导入失败：记录 id「${item.id}」重复`);
       const record = normalizeRecord(item, now);
+      if (!bookIds.has(record.bookId)) record.bookId = DEFAULT_BOOK_ID;
       const error = validateRecord(record, categories);
       if (error) throw new Error(`导入失败：记录不合法（${error}）`);
       seen.add(item.id);
@@ -961,6 +1161,10 @@ export function createStore(storage) {
       throw new Error('导入失败：文件格式不正确，需要轻记导出的 JSON 文件');
     }
     const now = new Date().toISOString();
+    const fileBooks = parseFileBooks(data.books, now);
+    const fileBookIds = new Set(fileBooks.map((book) => book.id));
+    // 文件里的记录可以归属的账本：文件里的账本，合并时再加上现有的账本
+    const knownBookIds = new Set(mode === 'merge' ? [...state.books, ...fileBooks].map((book) => book.id) : fileBookIds);
     const fileCategories = parseFileCategories(data.categories);
     const replaceCategories = fileCategories.length ? fileCategories : defaultCategories();
     // 文件里没有账户（旧版备份）时用默认四账户
@@ -970,7 +1174,7 @@ export function createStore(storage) {
     // 记录校验时允许引用：现有分类 + 文件里的分类（merge），或替换后的分类（replace）
     const lookup = new Map(baseCategories.map((category) => [category.id, category]));
     for (const category of fileCategories) lookup.set(category.id, category);
-    const fileRecords = parseFileRecords(data.records, [...lookup.values()], now);
+    const fileRecords = parseFileRecords(data.records, [...lookup.values()], now, knownBookIds);
     const fileBudgets = normalizeBudgets(data.budgets);
     const fileTemplates = parseFileTemplates(data.templates, now);
     const fileRules = parseFileRules(data.rules, [...lookup.values()], now);
@@ -983,6 +1187,9 @@ export function createStore(storage) {
         else updated += 1;
       }
       state.records = fileRecords;
+      // 账本以文件为准；旧版备份没有 books 字段时只剩默认账本（文件里的记录都已归入它）。当前账本优先沿用文件里的
+      state.books = fileBooks.length ? normalizeBooks(fileBooks, now) : normalizeBooks(null, now);
+      state.activeBookId = fileBookIds.has(data.activeBookId) ? data.activeBookId : DEFAULT_BOOK_ID;
       state.categories = replaceCategories;
       state.accounts = replaceAccounts;
       state.budgets = fileBudgets;
@@ -1013,6 +1220,12 @@ export function createStore(storage) {
       }
       Object.assign(state.budgets, fileBudgets);
       state.settings = normalizeSettings(data.settings, state.settings);
+      // 合并：文件里的账本按 id 合并，没有的追加；两边都有时保留较新改动的那一份（避免导入旧备份把改过的名字改回去）
+      for (const book of fileBooks) {
+        const index = findBookIndex(book.id);
+        if (index === -1) state.books.push(book);
+        else if (book.updatedAt > state.books[index].updatedAt) state.books[index] = book;
+      }
       // 合并：文件里的模板按 id 覆盖，没有的追加；旧版备份没有 templates 字段时不动现有模板
       for (const template of fileTemplates ?? []) {
         const index = findTemplateIndex(template.id);
@@ -1035,6 +1248,10 @@ export function createStore(storage) {
         };
       }
     }
+    // 规则指向的账本在合并后已不存在时（例如替换成了不含该账本的备份）归入默认账本
+    for (const rule of state.rules) {
+      if (!bookExists(rule.bookId)) rule.bookId = DEFAULT_BOOK_ID;
+    }
     commit('all', 'import');
     return { added, updated };
   }
@@ -1051,10 +1268,13 @@ export function createStore(storage) {
     state.templates = fresh.templates;
     state.rules = fresh.rules;
     state.trash = fresh.trash;
+    state.books = fresh.books;
+    state.activeBookId = fresh.activeBookId;
     commit('all', 'clear');
   }
 
   // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|rules|trash|budgets|settings|all）
+  // books 类型：账本的增删改与切换当前账本（books / activeBookId 变化；导入、清空这类整体变更按 all 通知）
   // trash 类型只在“仅回收站变化”时发出（purgeRecord / emptyTrash / applyDueRules 清理过期条目）；删除与恢复同时改变 records，按 records 类型通知
   function subscribe(listener) {
     if (typeof listener !== 'function') throw new Error('订阅者必须是函数');
@@ -1078,6 +1298,13 @@ export function createStore(storage) {
     deleteCategory,
     getAccounts,
     setAccountInitial,
+    listBooks,
+    getBook,
+    getActiveBookId,
+    addBook,
+    renameBook,
+    deleteBook,
+    setActiveBook,
     getBudget,
     setBudget,
     listTemplates,

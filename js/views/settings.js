@@ -4,10 +4,13 @@
 //      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）、
 //      周期记账（底部弹层：规则列表 + 新增规则对话框；规则由 store.applyDueRules 在启动 / 回到前台时补记成普通记录）
 //      回收站（数据组入口行「回收站 · N 笔」+ 底部弹层：逐条恢复 / 彻底删除、清空；删除的记录保留 30 天，过期由 store.applyDueRules 清理）
+//      多账本（账本组入口行「账本 · 当前账本」+ 底部弹层：点行切换当前账本、每行改名 / 删除、新建账本对话框）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }。
 // 测试契约：tests/t208.mjs（预算 / 分类 / 主题 / 货币 / 导入导出 / 清空）、tests/t216.mjs（头卡 / 分组行 / 账户弹层 / 图标选择器 / 关于）、
 //      tests/t222.mjs（周期记账：rules-open 行 / rules-sheet 弹层 / rule-add / rule-dialog 表单 / rule-row / rule-delete）、
-//      tests/t223.mjs（回收站：trash-open 行 / trash-sheet 弹层 / trash-row / trash-restore / trash-delete / trash-empty）。
+//      tests/t223.mjs（回收站：trash-open 行 / trash-sheet 弹层 / trash-row / trash-restore / trash-delete / trash-empty）、
+//      tests/t224.mjs（多账本：book-open 行 / book-sheet 弹层 / book-row（data-name）/ book-add / book-dialog 表单（book-name / book-save）/
+//      book-rename / book-delete（拒绝时提示中文原因））。
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
 //   - cat-name / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用。
 //   - 分类图标只能点选：没有手填图标名的输入框，选中的图标名只保存在编辑器内部变量里（pickedIcon）。
@@ -22,6 +25,7 @@ import { h, clear, mountView, openModal, openHistoryLayer, closeAllModals, today
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
+import { DEFAULT_BOOK_ID } from '../store.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
 // 展示在“关于”里的版本号（与 manifest 一致，由实现者同步维护）
@@ -117,6 +121,17 @@ function logoSvg() {
   );
 }
 
+// 账本图标：icons.js 里没有账本图标（且不在本卡可改范围），这里内联一个 24 网格的线描笔记本。
+// class 同时带 icon（沿用各处对 .icon 的尺寸规则）和 icon-stroke（css/app.css：描边、不填充）
+function bookIconEl(size) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML =
+    `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="icon icon-stroke" aria-hidden="true" focusable="false">` +
+    '<rect x="4.5" y="3" width="15" height="18" rx="2.5"/><path d="M8.5 3v18"/><path d="M12.5 8.5h4M12.5 12.5h4"/>' +
+    '</svg>';
+  return tpl.content.firstElementChild;
+}
+
 // 把文件保存为下载（JSON / CSV 导出）
 function download(filename, content, type) {
   const blob = new Blob([content], { type });
@@ -156,6 +171,9 @@ export function mount(container, ctx) {
   let trashEmptyBtn = null;
   // 对话框 / 弹层内标题的 id 序号：每次打开递增，避免页面上出现重复 id
   let dialogSeq = 0;
+  // 账本弹层（presentSheet 的返回值）与其中的列表；弹层关闭后 bookSheet / bookListEl 置回 null
+  let bookSheet = null;
+  let bookListEl = null;
 
   // ---------- 头卡 ----------
 
@@ -200,9 +218,10 @@ export function mount(container, ctx) {
 
   // 一行：图标方块 | 标题 / 副标题 | 右侧值 / 控件 / 箭头。onClick 存在时整行是一个按钮（testid 放在按钮上），
   // 否则 testidInner 放在行内容上；block 是行下方的功能面板（不含在行内容的 svg 计数里也不会多出 svg）
-  function row({ iconName, tone, title, subEl, sub, valueEl, value, end, block, testid, testidInner, onClick }) {
+  // iconNode：行首图标不是 icons.js 里的图标时，直接传入一个 <svg> 节点（账本行）
+  function row({ iconName, iconNode, tone, title, subEl, sub, valueEl, value, end, block, testid, testidInner, onClick }) {
     const color = TONES[tone] || TONES.primary;
-    const tile = h('span', { class: 'settings-row-icon', 'aria-hidden': 'true' }, iconEl(iconName, { size: 20 }));
+    const tile = h('span', { class: 'settings-row-icon', 'aria-hidden': 'true' }, iconNode || iconEl(iconName, { size: 20 }));
     vars(tile, { '--row-color': color });
     const main = h(
       'div',
@@ -281,6 +300,182 @@ export function mount(container, ctx) {
       }
     });
     return { ...modal, dismiss };
+  }
+
+  // ---------- 账本 ----------
+
+  // 多账本：「账本」组第一行打开底部弹层；弹层里点一行切换到这个账本，每行右侧「改名 / 删除」是独立的图标按钮。
+  // 记录按 bookId 归属账本，明细 / 统计 / 记一笔都只看当前账本（store.listRecords() 默认只返回当前账本的记录），
+  // 切换后各页面在进入时重新读取，这里只需刷新设置页自己的汇总
+  const booksSubEl = h('span', { class: 'settings-row-sub' });
+  const bookRow = row({ iconNode: bookIconEl(20), tone: 'indigo', title: '账本', subEl: booksSubEl, testid: 'book-open', onClick: () => openBooksSheet() });
+
+  // 入口行副标题：当前账本名 · 账本数
+  function booksSubText() {
+    const books = store.listBooks();
+    const activeId = store.getActiveBookId();
+    const active = books.find((book) => book.id === activeId);
+    return `当前「${active ? active.name : '日常'}」 · 共 ${books.length} 本`;
+  }
+
+  // 账本行：[点这一块切换] 图标 | 名称 / N 笔记录 · 当前账本 | 对勾 …… 改名 / 删除
+  // 行本身不是按钮：切换区域与两个操作各占一个 ≥ 46px 的按钮（测试点行中央 = 切换）；默认账本不能删除，所以没有删除按钮
+  function bookRowEl(book, count, index) {
+    const active = book.id === store.getActiveBookId();
+    const tile = h('span', { class: 'book-row-icon', 'aria-hidden': 'true' }, bookIconEl(20));
+    vars(tile, { '--row-color': active ? TONES.primary : TONES.slate });
+    const main = h(
+      'button',
+      { class: 'book-row-main', type: 'button', 'aria-pressed': active ? 'true' : 'false', onclick: () => switchBook(book.id) },
+      tile,
+      h('span', { class: 'book-row-text' }, h('span', { class: 'book-row-name' }, book.name), h('span', { class: 'book-row-sub' }, `${count} 笔记录${active ? ' · 当前账本' : ''}`)),
+      h('span', { class: 'book-row-check', 'aria-hidden': 'true' }),
+    );
+    const rowEl = h(
+      'li',
+      { class: `book-row${active ? ' is-active' : ''}`, 'data-testid': 'book-row', 'data-id': book.id, 'data-name': book.name },
+      main,
+      h(
+        'button',
+        { class: 'icon-btn book-row-btn', type: 'button', 'data-testid': 'book-rename', 'aria-label': `修改账本「${book.name}」的名称`, title: '改名', onclick: () => openBookDialog(book) },
+        iconEl('pencil', { size: 20 }),
+      ),
+      book.id === DEFAULT_BOOK_ID
+        ? null
+        : h('button', { class: 'icon-btn book-row-btn book-row-delete', type: 'button', 'data-testid': 'book-delete', 'aria-label': `删除账本「${book.name}」`, title: '删除', onclick: () => removeBook(book) }, iconEl('trash', { size: 20 })),
+    );
+    vars(rowEl, { '--n': String(index) });
+    return rowEl;
+  }
+
+  // 刷新入口行副标题；弹层打开时同时重建列表（每行的记录数按全部账本统计）
+  function renderBooks() {
+    booksSubEl.textContent = booksSubText();
+    if (!bookSheet) return;
+    const counts = new Map();
+    for (const record of store.listRecords({ book: 'all' })) counts.set(record.bookId, (counts.get(record.bookId) || 0) + 1);
+    clear(bookListEl);
+    store.listBooks().forEach((book, index) => bookListEl.appendChild(bookRowEl(book, counts.get(book.id) || 0, index)));
+  }
+
+  // 账本弹层：标题 / 关闭 | 账本列表 | 底部「新建账本」。外壳与账户管理共用 presentSheet（点遮罩 / 返回键 / 关闭按钮都带滑出动画）
+  function openBooksSheet() {
+    if (bookSheet) return;
+    const titleId = `qingji-books-title-${(dialogSeq += 1)}`;
+    bookListEl = h('ul', { class: 'book-list' });
+    const body = h(
+      'div',
+      { class: 'books-body' },
+      h('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h('div', { class: 'sheet-heading' }, h('h2', { class: 'sheet-title', id: titleId }, '账本'), h('p', { class: 'sheet-sub' }, '点账本切换到它，各账本的记录分开记、分开统计')),
+        h('button', { class: 'icon-btn', type: 'button', 'data-testid': 'book-close', 'aria-label': '关闭账本列表', onclick: () => bookSheet && bookSheet.dismiss() }, iconEl('close', { size: 22 })),
+      ),
+      h('div', { class: 'sheet-scroll' }, bookListEl),
+      h('div', { class: 'sheet-actions' }, h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'book-add', onclick: () => openBookDialog() }, bookIconEl(18), '新建账本')),
+    );
+
+    bookSheet = presentSheet(body, {
+      className: 'sheet books-sheet',
+      testid: 'book-sheet',
+      titleId,
+      onClose: () => {
+        bookSheet = null;
+        bookListEl = null;
+      },
+    });
+    renderBooks();
+  }
+
+  // 切换当前账本：关掉弹层、提示、刷新本页汇总；明细 / 统计页在进入时按新的当前账本重新读取
+  function switchBook(id) {
+    if (bookSheet) bookSheet.dismiss();
+    if (id === store.getActiveBookId()) return;
+    try {
+      store.setActiveBook(id);
+    } catch (error) {
+      ctx.toast(messageOf(error, '切换账本失败，请重试'));
+      sync({ animate: false });
+      return;
+    }
+    const book = store.getBook(id);
+    ctx.toast(`已切换到「${book ? book.name : '日常'}」`);
+    sync({ animate: false });
+  }
+
+  // 新建 / 改名共用的对话框（openModal，点遮罩不关闭）：传入 book 是改名，否则是新建。
+  // 名称校验（非空、最多 12 个字、不重名）由 store 负责，失败时在表单内显示中文错误；成功后关闭对话框并刷新列表
+  function openBookDialog(book) {
+    const renaming = Boolean(book);
+    const seq = (dialogSeq += 1);
+    const ids = { title: `qingji-book-title-${seq}`, name: `qingji-book-name-${seq}`, error: `qingji-book-error-${seq}` };
+    const inputEl = h('input', {
+      type: 'text',
+      id: ids.name,
+      'data-testid': 'book-name',
+      maxlength: '24',
+      value: renaming ? book.name : '',
+      autocomplete: 'off',
+      enterkeyhint: 'done',
+      // openModal 会在 rAF 里聚焦带 [autofocus] 的控件
+      autofocus: true,
+      placeholder: '例如：旅行、出差',
+      'aria-describedby': ids.error,
+    });
+    const errorEl = h('p', { class: 'book-error', id: ids.error, 'data-testid': 'book-error', role: 'alert' });
+
+    function save() {
+      const name = inputEl.value.trim();
+      try {
+        if (renaming) store.renameBook(book.id, name);
+        else store.addBook({ name });
+      } catch (error) {
+        errorEl.textContent = messageOf(error, '保存失败，请重试');
+        inputEl.focus();
+        return;
+      }
+      modal.close();
+      renderBooks();
+    }
+
+    const tile = h('span', { class: 'account-dialog-icon', 'aria-hidden': 'true' }, bookIconEl(22));
+    vars(tile, { '--row-color': TONES.indigo });
+    const form = h(
+      'form',
+      {
+        class: 'book-dialog',
+        novalidate: true,
+        onsubmit: (event) => {
+          event.preventDefault();
+          save();
+        },
+      },
+      h('div', { class: 'account-dialog-head' }, tile, h('div', { class: 'account-dialog-text' }, h('h2', { class: 'dialog-title', id: ids.title }, renaming ? '修改账本名称' : '新建账本'), h('p', { class: 'dialog-message' }, renaming ? `账本「${book.name}」里的记录不受影响` : '新账本从空开始记，随时可以切换'))),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.name }, '账本名称'), inputEl, errorEl),
+      h(
+        'div',
+        { class: 'dialog-actions' },
+        h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'book-cancel', onclick: () => modal.close() }, '取消'),
+        h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'book-save' }, renaming ? '保存' : '新建'),
+      ),
+    );
+    const modal = openModal(form, { attrs: { 'data-testid': 'book-dialog', 'aria-labelledby': ids.title }, closeOnBackdrop: false });
+  }
+
+  // 删除账本：先确认；账本里还有记录时 store 会拒绝（提示里带记录数），只有空账本能删
+  async function removeBook(book) {
+    const ok = await ctx.confirm({ title: `删除账本「${book.name}」？`, message: '只有空账本才能删除；账本里的周期规则会移到默认账本。', confirmText: '删除', danger: true });
+    if (!ok) return;
+    try {
+      store.deleteBook(book.id);
+    } catch (error) {
+      ctx.toast(messageOf(error, '删除失败，请重试'));
+      return;
+    }
+    ctx.toast(`已删除账本「${book.name}」`);
+    renderBooks();
   }
 
   // ---------- 本月预算 ----------
@@ -1456,6 +1651,7 @@ export function mount(container, ctx) {
     accountsSubEl.textContent = `${balances.length} 个账户 · 净资产 ${signedMoney(netWorth, currency)}`;
     renderBudget(currency, animate);
     renderTrash();
+    renderBooks();
     renderRules();
     renderCategories();
     renderAbout();
@@ -1470,7 +1666,7 @@ export function mount(container, ctx) {
       { class: 'page settings-page', 'data-testid': 'settings-view' },
       h('h1', { class: 'visually-hidden' }, '设置'),
       heroEl,
-      group('ledger', '账本', 0, budgetRow, accountsRow, catRow, catBlock, rulesRow),
+      group('ledger', '账本', 0, bookRow, budgetRow, accountsRow, catRow, catBlock, rulesRow),
       group(
         'prefs',
         '偏好',
@@ -1494,6 +1690,8 @@ export function mount(container, ctx) {
     // 展开着的分类编辑器 / 打开着的弹层还占着历史记录，要一并回退，否则会留下“按返回键没反应”的脏记录
     unmount() {
       editorLayer = null;
+      bookSheet = null;
+      bookListEl = null;
       const staleEntries = closeAllModals();
       if (staleEntries > 0) history.go(-staleEntries);
     },

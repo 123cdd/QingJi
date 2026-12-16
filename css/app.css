@@ -6725,14 +6725,16 @@ button:active:not(:disabled),
   text-align: center;
 }
 
-/* 新增规则对话框：纵向表单；分类 / 账户、重复 / 几号 各占一行两列 */
-.rule-dialog {
+/* 新增规则 / 新建账本对话框：纵向表单；分类 / 账户、重复 / 几号 各占一行两列 */
+.rule-dialog,
+.book-dialog {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.rule-dialog .field {
+.rule-dialog .field,
+.book-dialog .field {
   margin-bottom: 0;
 }
 
@@ -6761,16 +6763,168 @@ button:active:not(:disabled),
   color: var(--muted);
 }
 
-.rule-error {
+.rule-error,
+.book-error {
   margin: 0;
   font-size: 13px;
   color: var(--danger);
 }
 
-.rule-error:empty {
+.rule-error:empty,
+.book-error:empty {
   display: none;
 }
 
-.rule-dialog .dialog-actions {
+.rule-dialog .dialog-actions,
+.book-dialog .dialog-actions {
   margin-top: 0;
+}
+
+/* ---------- 账本（多账本，js/views/settings.js 的「账本」弹层与对话框） ---------- */
+
+/* 账本图标（settings.js 内联的线描 <svg class="icon icon-stroke">）：描边、不填充，颜色跟随文字色；
+ * 写在 .icon 之后，覆盖它的 fill: currentColor */
+.icon-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.books-sheet {
+  overflow: hidden;
+}
+
+/* 滑出 120ms，与 js/views/settings.js 的 SHEET_OUT_MS 一致 */
+.books-sheet.is-closing {
+  animation: sheet-out 0.12s ease-in both;
+}
+
+.book-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0 10px;
+  list-style: none;
+}
+
+/* 账本行：行本身不是按钮 —— 左侧大按钮（点它切换到这个账本）| 改名 | 删除（默认账本没有删除按钮） */
+.book-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 64px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  animation: list-row-in 0.35s var(--ease) both;
+  animation-delay: calc(var(--n, 0) * 40ms);
+}
+
+/* 当前账本：细描边 + 淡淡的主题色底 */
+.book-row.is-active {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface-2));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+/* 切换按钮：占满名称区域，高度 ≥ 46px（点行中央即切换） */
+.book-row-main {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 4px 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.book-row-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--row-color, var(--primary));
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 14%, transparent);
+}
+
+[data-theme="dark"] .book-row-icon {
+  background: color-mix(in srgb, var(--row-color, var(--primary)) 24%, transparent);
+}
+
+.book-row-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.book-row-text {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.book-row-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.book-row-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* 当前账本的对勾用 CSS 画（不用 <svg>）：圆形底 + 两条边；非当前账本时隐藏但仍占位，名称不会左右跳动 */
+.book-row-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
+}
+
+.book-row-check::after {
+  content: '';
+  width: 10px;
+  height: 5px;
+  border-left: 2px solid var(--on-primary);
+  border-bottom: 2px solid var(--on-primary);
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.book-row.is-active .book-row-check {
+  opacity: 1;
+  transform: none;
+}
+
+/* 改名 / 删除：46px 的圆形图标按钮，颜色比名称淡一档；删除用危险色 */
+.book-row-btn {
+  flex: none;
+  color: var(--muted);
+}
+
+.book-row-delete {
+  color: var(--danger);
 }

@@ -330,6 +330,12 @@ export function mount(container, ctx) {
     el.classList.add('pop');
   }
 
+  // 当前账本的名称（找不到时返回空串，说明文字里就不带账本名）
+  function activeBookName() {
+    const book = store.getBook(store.getActiveBookId());
+    return book ? book.name : '';
+  }
+
   // 重建月份标签、头卡（含预算进度）、筛选摘要与记录列表
   function refresh({ animate = false } = {}) {
     const ym = { year: state.year, month: state.month };
@@ -342,7 +348,9 @@ export function mount(container, ctx) {
 
     labelEl.textContent = monthLabel(ym.year, ym.month);
     currencyEl.textContent = currency;
-    heroLabelEl.textContent = isCurrentMonth() ? '本月支出' : `${ym.month}月支出`;
+    // 多账本：不止一个账本时，大数字上方的说明带上当前账本名（只有一个账本时保持原文案）
+    const bookName = store.listBooks().length > 1 ? activeBookName() : '';
+    heroLabelEl.textContent = (isCurrentMonth() ? '本月支出' : `${ym.month}月支出`) + (bookName ? ` · ${bookName}` : '');
     countEl.textContent = `共 ${summary.count} 笔`;
     // 货币符号单独放在左侧的小号 .hero-currency 里，大数字本身不再带符号
     setAmount(amountEl, formatAmount(summary.expense));
