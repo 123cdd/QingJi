@@ -1,10 +1,12 @@
 // js/ui.js — 界面工具库
-// 导出：h, clear, mountView, setAmountText, toast, openModal, confirmDialog, closeAllModals, todayISO, formatMoney（转发自 money.js）
+// 导出：h, clear, mountView, setAmountText, toast, openModal, openHistoryLayer, confirmDialog, closeAllModals, todayISO, formatMoney（转发自 money.js）
 // 约定：模块顶层不访问 document / window（Node 可直接 import），所有 DOM 操作都在函数调用时进行。
 //
 // 模态框与安卓返回键：每个模态框打开时 pushState 一条 { modal: true } 历史记录，因此返回键只会关闭栈顶的模态框，
 // 不会离开当前路由；按钮、遮罩、返回键三种关闭方式最终都走同一个清理函数 finishModal()（移除 DOM、恢复焦点、
 // 调用 onClose(result)）。模态框可以嵌套（例如编辑框上再弹确认框），关闭下层模态框时会连同上层的一起关闭。
+// 页面内的展开面板（如设置页的分类编辑器）用 openHistoryLayer() 走同一套机制：同样压入一条历史记录，
+// 返回键 / 路由切换时的处理与模态框一致，只是没有遮罩和 DOM，收起与否由 onClose 回调决定。
 
 export { formatMoney } from './money.js';
 
@@ -183,8 +185,9 @@ function finishModal(entry, result) {
   if (index === -1) return;
   modals.splice(index, 1);
   entry.closed = true;
-  entry.backdrop.remove();
-  document.documentElement.classList.toggle('has-modal', modals.length > 0);
+  if (entry.backdrop) entry.backdrop.remove();
+  // 只有带遮罩的模态框才锁定页面滚动；openHistoryLayer 登记的面板不占遮罩
+  document.documentElement.classList.toggle('has-modal', modals.some((item) => !item.virtual));
   const previous = entry.previousFocus;
   if (previous && previous !== document.body && previous.isConnected && typeof previous.focus === 'function') {
     try {
@@ -194,6 +197,32 @@ function finishModal(entry, result) {
     }
   }
   if (typeof entry.onClose === 'function') entry.onClose(result);
+}
+
+// 模态框 / 历史层共用的 close(result)：回退它占用的历史条目；真正的清理由 popstate 监听器调用 finishModal 完成，
+// 这样按钮关闭与返回键关闭走的是同一条路，不会出现“点关闭后再按返回连退两页”。
+function historyCloser(entry) {
+  return (result) => {
+    if (entry.closed) return;
+    entry.pendingResult = result;
+    const index = modals.indexOf(entry);
+    if (index === -1) {
+      finishModal(entry, result);
+      return;
+    }
+    const depth = modals.length - index; // 本模态框及其上方模态框占用的历史条目数
+    if (depth > 1) {
+      // 关闭的不是栈顶：连同上层的一起关闭，并一次性回退对应数量的历史条目（随后的 popstate 由本模块消化）
+      ignoredPops += 1;
+      for (let i = modals.length - 1; i >= index; i -= 1) finishModal(modals[i], modals[i].pendingResult);
+      history.go(-depth);
+    } else {
+      // 栈顶：history.back() 触发 popstate，由 popstate 监听器调用 finishModal，避免残留历史条目
+      // 回退尚未完成前该条目仍留在栈中，标记 closing 让 closeAllModals 不要把它再算一遍
+      entry.closing = true;
+      history.back();
+    }
+  };
 }
 
 // 返回键（popstate）只关闭栈顶的模态框。
@@ -278,27 +307,7 @@ export function openModal(content, { onClose, attrs, testId, closeOnBackdrop = t
   backdrop.style.zIndex = String(100 + modals.length);
   entry.backdrop = backdrop;
   entry.panel = panel;
-  entry.close = (result) => {
-    if (entry.closed) return;
-    entry.pendingResult = result;
-    const index = modals.indexOf(entry);
-    if (index === -1) {
-      finishModal(entry, result);
-      return;
-    }
-    const depth = modals.length - index; // 本模态框及其上方模态框占用的历史条目数
-    if (depth > 1) {
-      // 关闭的不是栈顶：连同上层的一起关闭，并一次性回退对应数量的历史条目（随后的 popstate 由本模块消化）
-      ignoredPops += 1;
-      for (let i = modals.length - 1; i >= index; i -= 1) finishModal(modals[i], modals[i].pendingResult);
-      history.go(-depth);
-    } else {
-      // 栈顶：history.back() 触发 popstate，由 popstate 监听器调用 finishModal，避免残留历史条目
-      // 回退尚未完成前该条目仍留在栈中，标记 closing 让 closeAllModals 不要把它再算一遍
-      entry.closing = true;
-      history.back();
-    }
-  };
+  entry.close = historyCloser(entry);
   modals.push(entry);
   history.pushState({ modal: true, id: entry.id }, '');
   entry.hash = location.hash; // 打开对话框时所在的路由：popstate 时 hash 不同即说明是导航而不是“返回”
@@ -314,6 +323,24 @@ export function openModal(content, { onClose, attrs, testId, closeOnBackdrop = t
     }
   });
   return { el: panel, backdrop, close: entry.close };
+}
+
+/**
+ * 登记一个占用历史记录的页面内面板（不是模态框：没有遮罩，也不锁定滚动）。
+ * 与 openModal 一样 pushState 一条记录并进入同一个栈：安卓返回键只收起面板（popstate → onClose），
+ * 路由切换时 app.js 通过 closeAllModals() 也能把它占用的记录一起回退。可在它之上再打开模态框。
+ * @param {object} [options]
+ * @param {Function} [options.onClose] 返回键、close()、路由切换时调用；应立即收起面板，且必须可重复调用
+ * @returns {{ close: Function }} close()：面板自行收起后调用它，回退占用的历史记录
+ */
+export function openHistoryLayer({ onClose } = {}) {
+  ensurePopListener();
+  const entry = { closed: false, pendingResult: undefined, onClose, previousFocus: null, id: (modalSeq += 1), virtual: true };
+  entry.close = historyCloser(entry);
+  modals.push(entry);
+  history.pushState({ modal: true, id: entry.id }, '');
+  entry.hash = location.hash; // 与 openModal 相同：popstate 时 hash 不同即说明是导航而不是“返回”
+  return { close: entry.close };
 }
 
 /**

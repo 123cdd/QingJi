@@ -5467,10 +5467,16 @@ button:active:not(:disabled),
 
 .cat-picker-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 0 2px;
+}
+
+/* 展开区标题行右侧的收起按钮：与安卓返回键等效（都回退编辑器占用的历史记录） */
+.cat-editor-close {
+  flex: none;
+  color: var(--muted);
 }
 
 .cat-picker-title {

@@ -1,108 +1,145 @@
 # 轻记 v2 · 视觉与体验规范（lead 维护，实现者必须遵守）
 
 目标：像一款“拿得出手”的安卓记账 App —— 干净、有层次、有品牌感；不再是“骨架 + emoji”。
-原则：**所有既有测试选择器与文案不变**（`tests/t204–t210.mjs` 必须继续全绿）；新选择器见各卡测试。
+原则：**所有既有测试选择器与文案不变**（`tests/t204–t210.mjs` 必须继续全绿）；新选择器见各卡测试；本文与 `css/app.css` / `js/icons.js` 保持一致，改代码时同步改这里。
 
-## 1. 设计令牌（css/app.css 顶部，浅色 `:root`/`[data-theme="light"]`，深色 `[data-theme="dark"]`）
+## 1. 设计令牌（css/app.css 顶部，浅色 `:root` / `[data-theme="light"]`，深色 `[data-theme="dark"]`）
+
+主题为 `auto` 时由 `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {…} }` 跟随系统深色，取值与 `[data-theme="dark"]` 完全相同。
 
 | 令牌 | 浅色 | 深色 | 用途 |
 |---|---|---|---|
-| `--bg` | `#f3f5f9` | `#0f1115` | 页面背景 |
-| `--surface` | `#ffffff` | `#1a1d24` | 卡片 / 列表行 |
-| `--surface-2` | `#f1f3f8` | `#242933` | 键盘按键、chip 底色 |
-| `--text` | `#161a23` | `#f3f4f6` | 主文字 |
+| `--bg` | `#f3f5f9` | `#0f1115` | 页面背景、键盘区毛玻璃底 |
+| `--surface` | `#ffffff` | `#1a1d24` | 卡片 / 列表行 / 弹层 / segmented 选中项 |
+| `--surface-2` | `#f1f3f8` | `#242933` | 键盘按键、chip 底色、segmented 底、按压态底色 |
+| `--text` | `#161a23` | `#f3f4f6` | 主文字（也是 toast 的底色，toast 文字用 `--bg`） |
 | `--text-2` | `#6b7280` | `#a3a9b6` | 次级文字 |
-| `--text-3` | `#9aa0ad` | `#6f7684` | 三级文字 / 占位 |
-| `--border` | `#e6e9f0` | `#2a2f3a` | 分隔线 |
-| `--primary` | `#4f46e5` | `#8b8cf8` | 主色（选中态、链接、图标） |
-| `--primary-soft` | `rgba(79,70,229,.12)` | `rgba(139,140,248,.18)` | 选中态底色 |
-| `--grad-primary` | `linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)` | `linear-gradient(135deg,#3f38c9 0%,#5b21b6 100%)` | 中性 hero 卡 |
-| `--expense` | `#f0555a` | `#ff6b70` | 支出色（图表、金额、渐变） |
+| `--text-3` | `#9aa0ad` | `#6f7684` | 三级文字 / 未选中 Tab |
+| `--border` | `#e6e9f0` | `#2a2f3a` | 分隔线、输入框边框、sheet 把手 |
+| `--primary` | `#4f46e5` | `#8b8cf8` | 主色（选中态、链接、图标、进度条） |
+| `--primary-soft` | `rgba(79,70,229,.12)` | `rgba(139,140,248,.18)` | 选中态底色、图标圆默认底 |
+| `--grad-primary` | `linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)` | `linear-gradient(135deg,#3f38c9 0%,#5b21b6 100%)` | 主按钮、明细 / 统计 / 设置头卡 |
+| `--expense` | `#f0555a` | `#ff6b70` | 支出色（图表、金额） |
 | `--income` | `#16a34a` | `#34d399` | 收入色 |
-| `--grad-expense` | `linear-gradient(135deg,#ff8a7a 0%,#f0555a 100%)` | 同（略暗） | 记一笔·支出 hero |
-| `--grad-income` | `linear-gradient(135deg,#34d399 0%,#16a34a 100%)` | 同（略暗） | 记一笔·收入 hero |
-| `--radius-card` | `20px` | | 卡片圆角 |
-| `--radius-tile` | `14px` | | 按键 / chip 圆角 |
+| `--grad-expense` | `linear-gradient(135deg,#ff8a7a 0%,#f0555a 100%)` | `linear-gradient(135deg,#ff8a7a 0%,#ef4f55 100%)` | 记一笔 · 支出头卡 |
+| `--grad-income` | `linear-gradient(135deg,#34d399 0%,#16a34a 100%)` | `linear-gradient(135deg,#34d399 0%,#159a44 100%)` | 记一笔 · 收入头卡 |
+| `--radius-card` | `20px` | 同 | 卡片圆角 |
+| `--radius-tile` | `14px` | 同 | 按键 / chip / 按钮圆角 |
 | `--shadow-card` | `0 6px 20px rgba(20,24,40,.06)` | `0 6px 20px rgba(0,0,0,.35)` | 卡片阴影 |
-| `--shadow-hero` | `0 10px 30px rgba(79,70,229,.28)` | 同 | hero 阴影 |
-| `--danger` / `--on-danger` | 保留既有 | | 删除按钮 |
+| `--shadow-hero` | `0 10px 30px rgba(79,70,229,.28)` | `0 10px 30px rgba(79,70,229,.45)` | 头卡阴影（各页面头卡可局部覆盖为对应色） |
+| `--ease` | `cubic-bezier(.2,.8,.2,1)` | 同 | 全部过渡的缓动 |
+| `--dur` | `.25s` | 同 | 全部过渡的默认时长 |
+| `--tabbar-bg` | `#ffffff` | `rgba(26,29,36,.86)` | 底部 Tab 栏底色 |
+| `--glass` | `none` | `blur(18px)` | 底部 Tab 栏毛玻璃（`backdrop-filter`） |
+| `--danger` / `--on-danger` | `#dc2626` / `#ffffff` | `#f87171` / `#2a0a0a` | 删除按钮、超预算 |
+| `--success` | `#16a34a` | `#4ade80` | 正向余额 / 结余 |
 
-- 字体：`-apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif`；数字一律 `font-variant-numeric: tabular-nums`；标题 600，金额 600–700。
-- 间距刻度：4 / 8 / 12 / 16 / 20 / 24；页面左右留白 16px；卡片间距 12px。
-- 动效：视图切换淡入 200ms；底部弹层滑入 240ms；`@media (prefers-reduced-motion: reduce)` 下全部关闭。
-- 按压反馈：只有高度 ≥ 48px 的元素可用 `transform: scale(.97)`；按钮用底色变化，**不得让可点控件在 `:active` 时小于 44×44**。
+旧变量名保留为别名，现有样式继续使用：`--muted`（= `--text-2`）、`--on-primary`、`--radius` `12px` / `--radius-sm` `8px` / `--radius-lg` `16px`、`--shadow`（对话框 / toast）、`--tabbar-h` `56px`。
+
+组件局部变量（只在对应选择器内有效）：`--hero-grad`（记一笔头卡按支出 / 收入切换）、`--shadow-hero`（各头卡按颜色覆盖）、`--i`（卡片 / 图标选项错峰动画的序号）、`--tile` / `--tile-tint`（本月报告四宫格的主题色与淡底）、`--keydock-h`（记一笔页吸底键盘区高度，178px，矮屏 172px）。
+
+- 字体：`-apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif`，正文 16px / 行高 1.5；数字一律 `font-variant-numeric: tabular-nums`；标题 600，金额 600–700。
+- 间距刻度：4 / 8 / 12 / 16 / 20 / 24；页面左右留白 16px；卡片间距 12px；页面内容最大宽度 640px（`.page`）。
+- 可点尺寸：所有可点控件（含 `select`、`input`）**最小 46×46**，而不是 44——因为按压缩放 `scale(.96)`，46 × .96 ≈ 44.2，保证按下的一瞬间仍不小于 44×44；`input, select, textarea` 字号 16px（防安卓聚焦自动缩放）。
+- 动效：视图进入 `.view` 200–250ms；底部弹层滑入 280ms、滑出 240ms；`@media (prefers-reduced-motion: reduce)` 下全部 animation / transition 关闭。
 
 ## 2. 图标（js/icons.js）
 
-- 全部为 24×24 viewBox 的**线性 SVG**（`stroke="currentColor"`、`stroke-width="1.8"`、圆角端点），由代码字符串拼接，不用 emoji、不引外部文件。
-- API：`icon(name, { size = 24, className = '' } = {})` → `<svg … aria-hidden="true" class="icon …">…</svg>`；`ICON_NAMES`（数组）；`hasIcon(name)`；`categoryIconName(category)`：内置分类返回其 id，自定义分类的 `icon` 若是图标名则返回它，否则支出 → `other`、收入 → `other-income`。
-- 分类图标（20）：food 面碗、transport 公交、shopping 购物袋、house 房子、fun 手柄、medical 药丸、edu 书本、phone 手机、gift 礼物、pet 爪印、travel 飞机、digital 笔记本、clothes T 恤、other 箱子、salary 钱袋、bonus 奖杯、invest 折线上升、redpacket 红包、parttime 扳手、other-income 加号圆。
-- 功能图标：add 记一笔（带 + 的账单）、list 明细（三行列表）、stats 统计（柱状）、settings 设置（齿轮）、backspace、calendar、search、filter、chevron-left/right/down、close、check、trash、pencil、download、upload、moon、sun、wallet、cash、wechat、alipay、card、plus、minus、info、budget、category、palette、database、sparkles、receipt、chart、sort、exclamation、empty-box、repeat、arrow-up、arrow-down。
-- 分类图标圆：40px 圆，底色为分类颜色的 14% 透明（`color-mix(in srgb, <cat color> 14%, transparent)` 或 rgba 换算），图标 22px 描边用分类颜色本身。
+- 全部为 24×24 viewBox 的**线性 SVG**（`stroke="currentColor"`、`stroke-width="1.8"`、圆角端点与拐角、`fill="none"`），由代码字符串拼接（`PATHS` 表，每项 1～5 个 `path` / `circle` / `rect` / `ellipse`），不用 emoji、不引外部文件；模块顶层不访问 `document`，Node 可直接 import。
+- 共 **60 个**：4 个底部 Tab + 20 个分类 + 36 个功能图标。
+- API：`icon(name, { size = 24, className = '' } = {})` → `<svg … aria-hidden="true" class="icon …">…</svg>` 字符串；`iconEl(name, options)` → `SVGSVGElement`；`ICON_NAMES`（数组）；`hasIcon(name)`；`categoryIconName(category)`：内置分类返回其 id，自定义分类的 `icon` 若是图标名则返回它，否则支出 → `other`、收入 → `other-income`；未知图标名一律回退 `other`。
+- 分类图标（20）：food 面碗、transport 公交、shopping 购物袋、house 房子、fun 手柄、medical 胶囊、edu 书本、phone 手机、gift 礼物、pet 爪印、travel 飞机、digital 笔记本、clothes T 恤、other 箱子、salary 钱袋、bonus 奖杯、invest 折线上升、redpacket 红包、parttime 扳手、other-income 加号圆。
+- 功能图标（36）：add 记一笔（带 + 的账单）、list 明细（三行列表）、stats 统计（柱状）、settings 设置（齿轮）、backspace、calendar、search、filter、chevron-left/right/down、close、check、trash、pencil、download、upload、moon、sun、wallet、cash、wechat、alipay、card、plus、minus、info、budget、category、palette、database、sparkles、receipt、chart、sort、exclamation、empty-box、repeat、arrow-up、arrow-down。
+- 图标基础样式 `.icon`：24×24、`color: inherit`（颜色跟随文字，可用 `color` / `--tile` 调色）。
+- 图标圆 `.icon-circle`：40px 圆，默认底 `--primary-soft`，图标 22px；分类图标圆的底色与图标颜色由视图按分类颜色写入行内样式（底色为分类颜色的 14% 透明）。明细行图标圆 `.record-icon` 42px / 图标 22px。
+- 设置页分类图标选择器（`.icon-picker` / `.icon-option`）：5 列网格，每项是 ≥ 44 的正方形按钮，选中项 `--primary-soft` 底 + `--primary` 描边 + 右上角圆点对勾（纯 CSS）。
+- 新增图标：在 `PATHS` 加一行即可（24×24 网格、四周留 2～3 单位、不写 `fill` 颜色），`ICON_NAMES` / `hasIcon()` 自动包含；要出现在选择器里还需加进 `js/views/settings.js` 的 `PICKER_ICONS` 与 `ICON_LABELS`。
 
 ## 3. 应用图标（icons/）
 
 - 192 / 512 / maskable-512，PNG，用 **Python Pillow 4 倍超采样后缩小**生成，抗锯齿；禁止“纯色方块 + 一个字符”。
 - 构图：圆角方形（半径 22%）底色 `--grad-primary`，中央一张白色圆角“账页”卡片，卡片上有两行短横线和一个橙色小圆点；右下角叠一枚金色圆币，币面白色“¥”。maskable 版本底色铺满、图形缩进安全区（中心 66%）。
 
-## 4. 通用组件
+## 4. 通用组件（css/app.css）
 
-- `.card`：surface + `--radius-card` + `--shadow-card`，内边距 16。
-- `.hero`：渐变底、白字、圆角 24、内边距 20、`--shadow-hero`；主数字 40px/700；副信息两列 13px。
-- `.segmented`：底 `--surface-2` 圆角 pill，选中项白底 + 阴影（滑块动画），`aria-pressed`。
-- `.chip`：pill，高 ≥ 36，选中态 `--primary-soft` 底 + `--primary` 字 + 1px 边框。
-- `.list-row`：高 ≥ 56，左 40px 图标圆，中间标题/副标题，右侧金额。
-- `.sheet`（对话框/弹层）：从底部滑入，圆角 24 顶边，顶部 36×4 的把手，遮罩 `rgba(10,12,20,.45)` + `backdrop-filter: blur(4px)`。
-- `.toast`：深色 pill，底部悬浮在 Tab 栏之上 16px，淡入淡出。
-- `.empty`：居中线性插画（SVG，复用 icons）+ 标题 + 说明 + 一个主按钮。
-- 底部 Tab 栏：4 个 Tab，图标 24px + 10px 文字；选中 Tab 图标外有 48×32 的 `--primary-soft` 胶囊底，图标与文字 `--primary`；未选中 `--text-3`；保留 `env(safe-area-inset-bottom)`。
+布局：`.app` 为 `#view` 容器，底部留出 `--tabbar-h + safe-area`；`.page` 最大宽 640px 居中；所有容器 `min-width: 0` + `overflow-wrap: anywhere`，任何视口都不出现横向滚动。
+
+| 组件 | 选择器 | 规格 |
+|---|---|---|
+| 卡片 | `.card` | `--surface` + `--radius-card` + `--shadow-card`，内边距 16，外边距 `12px 16px`；`.card-title` 16px / 600；`.list-card` 无内边距（包住记录行列表） |
+| 按钮 | `.btn` | 最小 46×46、`--radius-tile`、16px / 500、`--surface-2` 底；`.btn-primary`（`--grad-primary` + `--on-primary` + 主色光晕）、`.btn-ghost`（透明底 + `--border`）、`.btn-danger`（`--danger` + `--on-danger`）、`.btn-block`（宽 100%）；`aria-disabled="true"` 时半透明且不可点 |
+| 圆形图标按钮 | `.icon-btn` | 46×46 圆形、透明底、`--text`，用于月份切换、弹层关闭、编辑器收起 |
+| 分段切换 | `.segmented` | `--surface-2` 底 + 4px 内边距 + pill 圆角；子项最小高 46；`aria-pressed="true"` 的项 `--surface` 白底 + 阴影 + `--primary` 字 + 600；记一笔头卡内的版本改为半透明白底 |
+| chip | `.chip` | pill，最小高 36（`button` / `a` / `[role=button]` 为 46），`--surface-2` 底 + `--text-2` 字；`aria-pressed` / `aria-selected` / `aria-checked` / `.is-active` → `--primary-soft` 底 + `--primary` 字 + 1px `--primary` 边框；chip 内图标 18px |
+| 图标 / 图标圆 | `.icon` / `.icon-circle` | 见 §2 |
+| 列表行 | `.list-row` | 最小高 56，左 40px 图标圆、中间标题 / 副标题、右侧金额；`:active` 底 `--surface-2` |
+| 记录行 | `.record-row`（明细页） | 最小高 64，`分类图标圆 42px｜备注 / 分类 · 账户｜金额` 三列，金额不换行、长备注在中间列折行，底边 `--border` |
+| 对话框 | `.dialog-backdrop` + `.dialog` | 居中模态：遮罩 `rgba(0,0,0,.45)` + 150ms 淡入；面板 `--surface`、`--radius-lg`、最大宽 `min(420px, 100%)`、最大高 `100dvh - 48px`、内部滚动、180ms 上浮淡入（只位移不缩放，避免面板内按钮短暂小于 44px）；`.dialog-title` 18px / 600、`.dialog-message` `--muted`、`.dialog-actions` 右对齐且按钮等分 |
+| 底部弹层 | `.dialog.sheet` | 贴底：圆角 `24px 24px 0 0`、最大高 `100dvh - 56px`、顶部 36×4 把手 `.sheet-handle`（`--border`）；结构 `.sheet-head`（`.sheet-title` 18px / 700、`.sheet-sub` 13px）→ `.sheet-scroll`（内部滚动，标题与底部按钮始终可见）→ `.sheet-section`（底部 `--border` 分隔，`.sheet-legend` 13px / 600 小标题）→ `.sheet-actions`；滑入 `sheet-in` 280ms `--ease`、滑出 `.is-closing` `sheet-out` 240ms；深色模式下 sheet 与 Tab 栏半透明 + `backdrop-filter: blur` |
+| 提示 | `.toast-host` + `.toast` | 固定在 Tab 栏上方 12px（记一笔页抬到键盘区上方）、`pointer-events: none` 不拦截点击；深色 pill（底 `--text`、字 `--bg`）、14px、180ms 上滑淡入、200ms 淡出 |
+| 空状态 | `.empty` | 居中线性插画（SVG，复用 icons，如 `empty-box`）+ 标题 + 说明 + 一个主按钮；最小高 160 |
+| 设置页分组 | `.card.settings-group` | 每组一张卡：`.settings-group-title`（12px / 700、字距 .14em、`--muted`、左侧 3×12 主色竖条）；组内行之间 `--border` 分隔线；进场 `stats-rise-in` 500ms，按 `--i` 错峰 70ms |
+| 设置页行 | `.settings-row` > `.settings-row-inner`（可点时为 `button.settings-row-btn`） | 最小高 60；`.settings-row-icon` 40px 圆角（14px）着色图标方块（颜色 `--row-color` 14% 透明底，深色 24%；图标 20px）｜ `.settings-row-main`（`.settings-row-title` / `.settings-row-sub`）｜ `.settings-row-end`（`.settings-row-value` 含 `.is-strong` / `.is-muted` / `.is-danger`、`.settings-row-select` 原生下拉、CSS 画的箭头 / 对勾，每行只有一个 `<svg>`）；行下方的功能面板放 `.settings-row-block`（预算 `.budget-editor`、分类 `.cat-panel`、导入 `.import-panel`、关于 `.about-brand`） |
+| 分类编辑器 | `form.cat-editor`（设置页） | `grid 1fr auto`、`--surface-2` 底、`--radius-lg`；折叠时只露出名称输入 + 类型下拉 + “添加”，展开后 `.cat-editor-more`（`grid-template-rows 0fr → 1fr` 过渡 300ms）显示图标选择器与说明；“保存”`.cat-add-save` 只在展开时存在于 DOM；右上角 `.cat-editor-close`（46×46）收起；`cat-icon` 输入框 `.is-stealth` 时视觉隐藏 |
+| 金额键盘区 | `.keydock` > `.keypad` + `.dock-actions` | `position: sticky` 贴在 Tab 栏上方、`--bg` 86% 半透明 + `blur(18px)` 毛玻璃；键盘 4 列、键高 50、`--radius-tile`、`surface → surface-2` 渐变底、22px / 600；退格键用 backspace 图标；右侧 `.dock-actions` 上下叠放“再记一笔”（`.add-save-again`，`--primary-soft` 底）与“保存”（`.add-save`，`--grad-primary`） |
+| 底部 Tab 栏 | `.tabbar` > `.tab` | 固定底部，高 `--tabbar-h + safe-area`，`--tabbar-bg` + `--glass` + 顶部 `--border`；4 个 Tab（最小 56×46）：`.tab-icon` 48×32 胶囊 + 10px 文字；选中项胶囊 `--primary-soft` 底、图标与文字 `--primary`，未选中 `--text-3` |
+| 头卡 | `.add-hero` / `.list-hero` / `.stats-hero` / `.settings-hero` | 渐变底、白字、圆角 24、内边距 18–20、`--shadow-hero`；叠加径向高光（左上 `rgba(255,255,255,.3)`、右下 `.14`）与底部 14% 暗角；右下角半透明大水印图标缓慢漂浮；主数字 40px / 700 + 千分位（记一笔 ≥ 32px），过长时 `.is-long` / `.is-very-long` 逐级缩小；副信息两到三列 12–13px（明细 `.hero-stats`、设置 `.settings-hero-stats` 三栏毛玻璃数字条） |
 
 ### 4.1 动效与质感（用户要求“好看、炫酷”，这一节是硬要求）
 
 - 令牌：`--ease: cubic-bezier(.2,.8,.2,1)`、`--dur: .25s`；所有过渡都用它们。
-- 页面进入：`.view` 挂 `animation: view-in var(--dur) var(--ease)`（translateY 12px→0、opacity 0→1）。切换 Tab 时旧视图不闪烁。
-- 按压反馈：所有可点元素（按钮、chip、行、tab、 keypad 键）`:active { transform: scale(.96) }`，并有 `transition: transform .12s, box-shadow .2s, background-color .2s`。
-- 渐变与光晕：hero 叠加径向高光 `radial-gradient(circle at 20% 0%, rgba(255,255,255,.28), transparent 60%)`；主按钮/hero 阴影带主色光晕（如 `0 10px 30px rgba(79,70,229,.35)`）；支出/收入分别用 `--grad-expense`/`--grad-income`。
-- 玻璃拟态：sheet 遮罩 `backdrop-filter: blur(6px)`；sheet 本体与底部 Tab 栏在深色模式下 `backdrop-filter: blur(18px)` + 半透明 surface。
-- 数字动效：金额/合计变化时加 `.pop` 类（scale 1→1.08→1，240ms）；保存成功后 hero 数字必须 pop 一次。
-- 图表动效：环图扇区用 `stroke-dasharray/stroke-dashoffset` 过渡（600ms）；每日柱 `transform-origin: bottom` + `scaleY` 0→1，逐根 `animation-delay: 18ms`；趋势线 `stroke-dashoffset` 描边动画 800ms；图例占比条 `width` 过渡 500ms。
-- 微交互：segmented 滑块位移过渡；toast 从下方滑入 + 淡出；chips 选中弹性（scale 1.05→1）；骨架屏不需要。
-- 无障碍：`@media (prefers-reduced-motion: reduce)` 下关闭所有 animation/transition。
-- 深色模式：背景更深（#0f1115）、渐变更亮、光晕更明显，文字对比度 ≥ 4.5。
+- 页面进入：`js/app.js` 在路由切换时给新视图根元素加 `.view` → `animation: view-in var(--dur) var(--ease)`（translateY 12px→0、opacity 0→1）；同一路由内的刷新不加、不重播。
+- 按压反馈：按钮、chip、行、Tab、键盘键等可点元素 `:active { transform: scale(.96) }`，并有 `transition: transform .12s, box-shadow .2s, background-color .2s`；因此可点控件最小尺寸统一为 46px（见 §1）。
+- 渐变与光晕：头卡叠加径向高光；主按钮 / 头卡阴影带主色光晕；支出 / 收入分别用 `--grad-expense` / `--grad-income`（记一笔头卡切换时 `--hero-grad` 过渡）。
+- 玻璃拟态：弹层遮罩带模糊；底部 Tab 栏、记一笔键盘区、设置页三栏数字条在深色模式下 `backdrop-filter: blur` + 半透明底。
+- 数字动效：金额 / 合计变化时加 `.pop` 类（记一笔 `add-pop`、明细 `list-pop`、统计 `stats-pop`，scale 1→1.08→1，约 240–460ms）；保存成功后头卡数字必须 pop 一次。
+- 图表动效：环图扇区 `stroke-dasharray / stroke-dashoffset` 过渡（`stats-donut-grow`）；每日柱 `transform-origin: bottom` + `scaleY` 0→1，逐根错峰；趋势线 `stroke-dashoffset` 描边动画（`stats-draw`）；图例占比条 `width` 过渡（`stats-legend-grow`）；预算进度条 / 数据条从 0 增长。
+- 头卡微交互：进场后扫过一道高光（`*-sheen`）、水印漂浮（`*-mark-float`）、月份切换时数字 `is-next / is-prev` 滑动淡入、明细行逐条 `list-row-in` 上浮。
+- 微交互：segmented 滑块位移过渡；toast 从下方滑入 + 淡出；chips 选中弹性（`add-bounce`）；图标选项错峰弹入；不需要骨架屏。
+- 无障碍：`@media (prefers-reduced-motion: reduce)` 下关闭所有 animation / transition。
+- 深色模式：背景更深（`#0f1115`）、渐变更亮、光晕更明显，文字对比度 ≥ 4.5。
 - 克制：同屏渐变不超过两种（hero + 一个强调），不要彩虹堆砌，不要外链字体。
 
-## 5. 页面布局
+## 5. 返回键与历史记录（js/ui.js）
+
+- `openModal(content, { onClose, attrs, testId, closeOnBackdrop })`：对话框 / 底部弹层 / 确认框统一入口。打开时 `history.pushState({ modal: true, id })` 压入一条记录并把当前 hash 记在 entry 上；`modals` 是一个栈，支持弹层之上再开对话框（初始余额、删除确认）。
+- 关闭只有一条路径 `entry.close(result)`：先 `history.back()`，由 `popstate` 监听调用 `finishModal()` 移除遮罩、恢复焦点、触发 `onClose(result)`；遮罩点击、“关闭 / 取消 / 确定”按钮与安卓返回键都走它，因此不会出现“点关闭后再按返回连退两页”。多层弹层同时关闭时用 `ignoredPops` 抵消多余的 popstate。
+- `openHistoryLayer({ onClose })`：没有遮罩的“虚拟层”，用于设置页分类编辑器这类展开面板——同样压入一条历史记录，返回键只收起面板而不离开页面。
+- 路由切换时 `js/app.js` 先 `closeAllModals()`；若有尚未回退的记录（`staleEntries > 0`），用 `history.go(-(staleEntries + 1))` 一次回退到位再导航，保证历史栈里不残留弹层记录。
+- 模态框打开时 `html.has-modal { overflow: hidden }` 锁定页面滚动。
+
+## 6. 页面布局
 
 ### 记一笔 `#/add`
-1. 顶部 `.segmented`：支出 / 收入（`kind-expense` / `kind-income` 保留）。
-2. `.hero`（支出用 `--grad-expense`，收入用 `--grad-income`）：小标签“支出金额 / 收入金额”，大号金额 `¥1,280.00`（`amount` 保留，**数字用千分位**），下方一行“餐饮 · 微信 · 今天”。
-3. “常用”横滑 chip 行（`frequent`）：最多 8 个，图标 + 名称；无记录时整块不渲染。
-4. “最近”横滑卡片行（`recent`）：最多 3 条，图标圆 + 金额 + 备注；点一下把金额/分类/账户/备注填入（日期仍为今天）；无记录时不渲染。
-5. 分类网格 5 列（`category` 保留）：图标圆 + 名称，选中时图标圆外圈 2px `--primary` 环 + 名称变色。
-6. 备注（`note`，带 pencil 图标的 pill 输入）、账户 chip（`account` 保留，chip 内两行：名称 / 余额，余额 `account-balance`）、日期（`date` 保留，pill 样式，显示“今天 / 12月3日 周三”）。
-7. 键盘：4 列，按键高 52、`--radius-tile`、数字 22px/600；退格键是 backspace 图标；第 4 列最下面两格合并为“保存”按钮（`save`，渐变主色），其上一格为“再记一笔”（`save-again`：保存后保留分类/账户/备注，清空金额）。
+1. 头卡 `.add-hero` 内：顶部 `.segmented` 支出 / 收入（`kind-expense` / `kind-income` 保留），支出用 `--grad-expense`，收入用 `--grad-income`。
+2. 头卡主数字 `.add-amount`（`amount` 保留，**千分位**，字号 ≥ 32px），上方小标签“支出金额 / 收入金额”，下方 `.hero-summary` 一行“餐饮 · 微信 · 今天”。
+3. “常用”横滑 chip 行（`frequent`）：按笔数排序、最多 8 个，图标 + 名称；无记录时整块不渲染。
+4. “最近”横滑卡片行（`recent`）：最多 3 条，图标圆 + 金额 + 备注；点一下把金额 / 分类 / 账户 / 备注填入（日期仍为今天）；无记录时不渲染。
+5. 分类网格 5 列（`category` 保留）：`.category-btn` 图标圆 + 名称，选中时图标圆外圈 2px `--primary` 环 + 名称变色。
+6. 备注（`note`，带 pencil 图标的 `.add-pill` 输入）、账户 chip（`account` 保留，`.add-account` 两行：名称 / 余额，余额 `account-balance`，负数为 `--expense`）、日期（`date` 保留，pill 样式，显示“今天 / 12月3日 周三”）。
+7. `.keydock`：左侧键盘 4 列、键高 50、数字 22px / 600，退格键是 backspace 图标；右侧 `.dock-actions` 上下叠放“再记一笔”（`save-again`：保存后保留分类 / 账户 / 备注并清零金额）与“保存”（`save`，渐变主色）。
 
 ### 明细 `#/list`
-1. 月份导航（`month-prev` / `month-label` / `month-next` 保留）+ 右侧筛选按钮（`filter-open`，有生效筛选时显示数量角标）。
-2. `.hero`（`--grad-primary`）：“本月支出”大数字；两列“收入 / 结余”；设置了预算时显示进度条 + “剩余 ¥x · 还可用 N 天”（`list-budget`）。
-3. 搜索栏（`search` 保留，带 search 图标）。
+1. `.list-header`：月份导航（`month-prev` / `month-label` / `month-next` 保留，`.month-label` 切换时左右滑动）+ 右侧筛选按钮（`filter-open`，有生效筛选时显示数量角标 `.filter-count`）。
+2. `.list-hero`（`--grad-primary`）：“本月支出”大数字；`.hero-stats` 两列“收入 / 结余”；设置了预算时 `.list-budget` 显示进度条 + “剩余 ¥x · 还可用 N 天”，超预算 `.is-over` 变 `--danger`。
+3. 搜索栏（`search` 保留，带 search 图标与清空按钮）；下方可出现 `.filter-summary`（“筛选：支出 · 餐饮 · 共 2 笔” + 一键清除 `filter-clear`）与 `.month-jump`（不在本月且无记录时“回到本月”）。
 4. 按日分组（`day-group` 保留，组头仍含“15日”与当日支出金额）：左侧“今天 · 12月15日 周三”，右侧“支 ¥12.00 收 ¥50.00”。
-5. 行（`record-row` 保留，`data-kind`）：图标圆（分类色）+ 标题（备注，无备注则分类名）+ 副标题“分类 · 账户”+ 右侧金额（支出 `−¥12.50`，收入 `+¥8,000.00` 用 `--income`）；**注意既有断言要求文本包含 `12.50`、`8000.00` 等**。
-6. 筛选弹层（`filter-sheet`）：类型 / 分类 / 账户 / 金额区间（`filter-min`、`filter-max`）/ 排序（日期↓ 金额↓ 金额↑）；`filter-reset`、`filter-apply`；应用后 `filter-summary` 显示“筛选：支出 · 餐饮 · 共 2 笔”。
+5. 行 `.record-row`（`record-row` 保留，`data-kind`）：图标圆（分类色）+ 标题（备注，无备注则分类名）+ 副标题“分类 · 账户”+ 右侧金额（支出 `−¥12.50` 用 `−` U+2212，收入 `+¥8,000.00` 用 `--income`）；**注意既有断言要求文本包含 `12.50`、`8000.00` 等**。
+6. 筛选弹层 `.sheet`（`filter-sheet`）：类型 / 分类 / 账户 / 金额区间（`filter-min`、`filter-max`）/ 排序（日期↓ 金额↓ 金额↑）；`filter-reset`、`filter-apply`；应用后 `filter-summary` 显示摘要，搜索与筛选可叠加。
 7. 空状态（`empty` 保留）：插画 + “本月还没有记录” + “去记一笔”按钮。
+8. 点行打开编辑对话框 `edit-dialog`（`openModal`，占一条历史记录，返回键关闭），可修改或删除（删除需确认 `confirm-dialog`）。
 
 ### 统计 `#/stats`
-1. 月份导航 + 模式切换 `.segmented`（`stat-mode-month` 月 / `stat-mode-year` 年）。
-2. `.hero`（同明细）。
-3. 分类占比卡：`stat-kind-expense` / `stat-kind-income` 保留；环图（`donut` 保留）中心显示合计与“共 N 笔”；图例（`legend` 保留）每行：色点 + 名称 + 金额 + 百分比 + 细进度条（按占比）。
-4. 每日支出卡：`daily-bars` 保留；柱子圆角、今天/最大值高亮；柱下有星期标注；点柱子显示 `bar-value`“12月15日 · ¥12.00”。
-5. 趋势卡（`trend` 保留）：折线 + 面积渐变（支出珊瑚、收入绿），月份标签、节点。
-6. 本月报告卡（`report`）：四宫格 —— 日均支出、最大单笔、较上月（↑/↓ 百分比，无上月数据显示“—”）、结余率；下方一行“预计月末支出 ¥x”。
-7. 年视图：12 个月分组柱状图（`year-chart`，支出/收入双色）+ 年度合计三列（`year-total`）+“月均支出”。
+1. `.stats-hero`（`--grad-primary`）：月份导航（`month-prev` / `month-label` / `month-next`）+ 模式切换 `.segmented`（`stat-mode-month` 月 / `stat-mode-year` 年）+ 支出 / 收入切换（`stat-kind-expense` / `stat-kind-income` 保留）+ 合计与笔数。
+2. 分类占比卡：环图（`donut` 保留）中心显示合计与“共 N 笔”（`.donut-center`）；图例（`legend` 保留）每行：色点 + 名称 + 笔数 + 金额 + 百分比 + 细进度条 `.legend-bar`（按占比）。
+3. 每日支出卡：`daily-bars` 保留；柱子圆角、今天 / 最大值高亮、未来日期低柱；柱下有星期标注；点柱子显示 `bar-value`“12月15日 · ¥12.00”。
+4. 趋势卡（`trend` 保留）：折线 + 面积渐变（支出珊瑚、收入绿），月份标签、节点。
+5. 本月报告卡（`report`）：`.report-grid` 四宫格 —— 日均支出、最大单笔、较上月（↑/↓ 百分比，无上月数据显示“—”，`.down` / `.up` 着色）、结余率；下方 `.report-projected` 一行“预计月末支出 ¥x”+ 进度条。
+6. 年视图：12 个月分组柱状图（`year-chart`，支出 / 收入双色）+ 年度合计三列（`year-total`）+ “月均支出”；年模式下隐藏本月报告。
 
 ### 设置 `#/settings`
-1. 头部卡：产品名“轻记” + 一句话 + 使用概览（记账 N 天 · 共 M 笔 · 累计支出）。
-2. 分组列表（`.group`）：**账本**（预算 `budget-*`、账户管理 `accounts-open`、分类管理 `cat-*`）、**偏好**（外观 `theme-select`、货币 `currency-select`）、**数据**（`export-json`、`export-csv`、`import-*`、`clear-all`）、**关于**（版本、存储占用）。
-3. 每行：36px 着色图标方块 + 标题 + 右侧当前值/箭头；行高 ≥ 56。
-4. 账户管理弹层（`accounts-sheet`）：每个账户一行 —— 图标、名称、余额；点击行弹出“初始余额”输入（`account-initial`）+ 保存（`account-save`）。
-5. 分类管理：保留全部既有 testid；新增分类时图标为**图标网格选择器**（`icon-picker`，点击某项把图标名写入 `cat-icon` 输入框）。
+1. 品牌头卡 `.settings-hero`（`profile`）：logo + “轻记” + 一句话、`.settings-hero-chip`（记账 N 天 · 共 M 笔 · 累计支出）、`.settings-hero-stats` 三栏（今日支出 / 本月支出 / 净资产，净资产为负时 `is-negative`）。
+2. 分组卡片 `.card.settings-group`（`group`，`data-name`）：**账本** `ledger`（预算 `budget-*`、账户管理 `accounts-open`、分类管理 `cat-open`）、**偏好** `prefs`（外观 `theme-select`、货币 `currency-select`）、**数据** `data`（`export-json`、`export-csv`、`import-*`、`clear-all`）、**关于** `about`（版本、存储占用、数据构成）。
+3. 每行 `.settings-row`：40px 圆角着色图标方块 `.settings-row-icon` + 标题 / 副标题 + 右侧当前值 / 原生下拉 / 箭头；行高 ≥ 60。
+4. 账户管理弹层 `.sheet.accounts-sheet`（`accounts-sheet`）：每个账户一行 `.account-row` —— 图标、名称、余额（初始余额 + 收入 − 支出）；点击行弹出“初始余额”对话框 `account-dialog`（输入 `account-initial` + 保存 `account-save` / 取消 `account-cancel`）。
+5. 分类管理 `.cat-panel`：筛选 chip（`cat-filter`：全部 / 支出 / 收入）、内联编辑器 `.cat-editor`（名称 `cat-name`、类型 `cat-kind`、图标名 `cat-icon`、图标网格选择器 `icon-picker` / `icon-option`、添加 `cat-add`、保存 `cat-add-save`、收起 `cat-editor-close`）；列表 `cat-item` 每行：图标圆 + 名称 + 隐藏开关 `cat-toggle`（`role="switch"`）+ 删除 `cat-delete`（仅自定义分类）。展开编辑器时占一条历史记录（`openHistoryLayer`），返回键收起而不离开设置页。

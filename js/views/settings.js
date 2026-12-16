@@ -7,8 +7,10 @@
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
 //   - cat-name / cat-icon / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用：
 //     cat-icon 在编辑器收起时透明 1×1（仍可填写），展开后显示在“保存”左侧。
+//   - 分类编辑器展开时压入一条历史记录（ui.openHistoryLayer）：安卓返回键只收起编辑器、不离开设置页；
+//     “保存”（cat-add-save）与收起按钮只在展开时存在于 DOM，收起后 cat-add-save 不在 DOM 里（tests/t217.mjs）。
 //   - 账户弹层 [data-testid="accounts-sheet"] 关闭后约 120ms 内移出 DOM；每个 account-row 内恰好一个 <svg>。
-import { h, clear, mountView, openModal, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
+import { h, clear, mountView, openModal, openHistoryLayer, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
@@ -124,6 +126,8 @@ export function mount(container, ctx) {
   const monthKeyText = `${ym.year}-${pad2(ym.month)}`;
   // 本页状态：分类列表的类型筛选、编辑器是否展开、最近一次新增的分类（用于高亮）
   const page = { catFilter: 'all', expanded: false };
+  // 展开中的分类编辑器占用的历史记录（openHistoryLayer）；null 表示编辑器没有占用记录
+  let editorLayer = null;
   // 打开中的账户弹层（{ el, backdrop, close }），同一时刻最多一个
   let sheet = null;
   let sheetTimer = 0;
@@ -551,13 +555,21 @@ export function mount(container, ctx) {
   });
   const iconPicker = h('div', { class: 'icon-picker', 'data-testid': 'icon-picker', role: 'group', 'aria-label': '选择分类图标' }, ...iconOptions);
   const pickerHintEl = h('p', { class: 'cat-picker-hint', 'aria-live': 'polite' }, PICKER_DEFAULT_HINT);
+  // 收起按钮：与安卓返回键走同一条路（collapseEditor → 回退编辑器占用的历史记录）
+  const catEditorClose = h(
+    'button',
+    { class: 'icon-btn cat-editor-close', type: 'button', 'data-testid': 'cat-editor-close', 'aria-label': '收起分类编辑器', onclick: () => collapseEditor() },
+    iconEl('close', { size: 18 }),
+  );
   const catAddSave = h('button', { class: 'btn btn-primary cat-add-save', type: 'submit', 'data-testid': 'cat-add-save' }, '保存');
   const catAdd = h('button', { class: 'btn btn-primary cat-add', type: 'submit', 'data-testid': 'cat-add' }, iconEl('plus', { size: 18 }), '添加');
-  // 编辑器是一个表单：名称 | 类型 | 添加（收起）；展开后多出图标选择器，图标名 + 保存 占第三行
+  // 编辑器是一个表单：名称 | 类型 | 添加（收起）；展开后多出图标选择器（标题行右侧是收起按钮），图标名 + 保存 占第三行。
+  // “保存”不常驻表单：展开时才插到“添加”前面（见 setExpanded）
   const catForm = h(
     'form',
     {
       class: 'cat-editor',
+      id: 'settings-cat-editor',
       novalidate: true,
       onsubmit: (event) => {
         event.preventDefault();
@@ -566,18 +578,49 @@ export function mount(container, ctx) {
     },
     catName,
     catKind,
-    h('div', { class: 'cat-editor-more' }, h('div', { class: 'cat-editor-more-inner' }, h('div', { class: 'cat-picker-head' }, h('span', { class: 'cat-picker-title' }, '图标'), pickerHintEl), iconPicker)),
+    h('div', { class: 'cat-editor-more' }, h('div', { class: 'cat-editor-more-inner' }, h('div', { class: 'cat-picker-head' }, h('span', { class: 'cat-picker-title' }, '图标'), pickerHintEl, catEditorClose), iconPicker)),
     // 展开后图标名输入框与“保存”之间的小标题：说明这一行是手动填写图标名的备用方式
     h('div', { class: 'cat-editor-caption' }, '上面没选图标时，也可以手动填图标名'),
     catIcon,
-    catAddSave,
     catAdd,
   );
+
+  // “分类管理”行按钮（由下方 catRow 创建后在这里绑定 aria 状态）
+  let catOpenBtn = null;
 
   function setExpanded(expanded) {
     page.expanded = expanded;
     catForm.classList.toggle('is-expanded', expanded);
     catIcon.classList.toggle('is-stealth', !expanded);
+    // “保存”只在展开时存在：收起后从 DOM 移除（测试契约用 cat-add-save 的有无判断编辑器是否打开）
+    if (expanded) {
+      if (catAddSave.parentNode !== catForm) catForm.insertBefore(catAddSave, catAdd);
+    } else {
+      catAddSave.remove();
+    }
+    if (catOpenBtn) catOpenBtn.setAttribute('aria-expanded', String(expanded));
+  }
+
+  // 展开编辑器：压入一条历史记录，安卓返回键（popstate → onClose）只收起编辑器，不离开设置页
+  function expandEditor() {
+    setExpanded(true);
+    if (!editorLayer) {
+      editorLayer = openHistoryLayer({
+        onClose: () => {
+          editorLayer = null;
+          setExpanded(false);
+        },
+      });
+    }
+  }
+
+  // 收起编辑器：DOM 立即收起，再回退它占用的历史记录；随后到达的 popstate 只会再做一次 setExpanded(false)（幂等）
+  function collapseEditor() {
+    setExpanded(false);
+    if (!editorLayer) return;
+    const layer = editorLayer;
+    editorLayer = null;
+    layer.close();
   }
 
   function pickIcon(name) {
@@ -596,7 +639,7 @@ export function mount(container, ctx) {
   function addCategory() {
     const name = catName.value.trim();
     if (!name) {
-      if (!page.expanded) setExpanded(true);
+      expandEditor();
       ctx.toast('请输入分类名称');
       catName.focus();
       return;
@@ -615,7 +658,7 @@ export function mount(container, ctx) {
     catIcon.value = '';
     for (const option of iconOptions) option.setAttribute('aria-pressed', 'false');
     pickerHintEl.textContent = PICKER_DEFAULT_HINT;
-    setExpanded(false);
+    collapseEditor();
     // 切到新增分类所在的类型，保证它在列表里可见
     page.catFilter = kind;
     renderCategories({ highlightId: added ? added.id : '' });
@@ -728,10 +771,14 @@ export function mount(container, ctx) {
     subEl: catSubEl,
     testid: 'cat-open',
     onClick: () => {
-      setExpanded(true);
+      expandEditor();
       catName.focus();
     },
   });
+  // 行按钮的 aria 状态随编辑器展开 / 收起同步（aria-controls 指向编辑器表单）
+  catOpenBtn = catRow.querySelector('[data-testid="cat-open"]');
+  catOpenBtn.setAttribute('aria-controls', 'settings-cat-editor');
+  catOpenBtn.setAttribute('aria-expanded', 'false');
   const catBlock = h('div', { class: 'cat-panel' }, catForm, h('div', { class: 'cat-toolbar' }, ...filterChips, catCountEl), h('div', { class: 'cat-list-panel' }, catListEl));
 
   // ---------- 外观 / 货币 ----------
@@ -1003,10 +1050,13 @@ export function mount(container, ctx) {
   requestAnimationFrame(() => renderBudget(ctx.settings().currency || '¥', true));
 
   return {
-    // 路由切换时 app.js 已先关闭所有模态框；这里是兜底（例如 ctx.refresh() 重新挂载本页时）
+    // 路由切换时 app.js 已先关闭所有模态框；这里是同一路由内重新挂载（ctx.refresh()）时的兜底：
+    // 展开着的分类编辑器 / 打开着的弹层还占着历史记录，要一并回退，否则会留下“按返回键没反应”的脏记录
     unmount() {
       window.clearTimeout(sheetTimer);
-      closeAllModals();
+      editorLayer = null;
+      const staleEntries = closeAllModals();
+      if (staleEntries > 0) history.go(-staleEntries);
     },
   };
 }
