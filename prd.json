@@ -739,8 +739,8 @@
       "id": "T-227",
       "title": "资产走势 + 分类预算：统计页新增净资产卡片（近 12 个月月末折线）与分类预算卡片（可设置/清除）",
       "priority": 21,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/stats.js",
         "js/store.js",
@@ -755,7 +755,13 @@
         "store：getCategoryBudgets / setCategoryBudget(id, cents|null)；持久化 categoryBudgets；随导出/导入往返",
         "统计页月视图 net-worth 卡片：net-worth-chart（12 个点）+ net-worth-latest；cat-budgets 卡片：cat-budget-row[data-category][data-spent][data-limit] + cat-budget-bar（aria-valuenow 百分比）",
         "cat-budget-open → cat-budget-dialog（cat-budget-category、cat-budget-amount、cat-budget-save）；金额留空保存=清除该分类预算"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-17T01:35:17.080Z",
+        "exitCode": 0,
+        "log": "runs/T-227-20261216-144400/verify.log",
+        "seconds": 18.1
+      }
     },
     {
       "id": "T-228",

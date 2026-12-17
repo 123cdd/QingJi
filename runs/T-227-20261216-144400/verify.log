@@ -1,0 +1,56 @@
+
+===== t203.mjs =====
+
+== T-203 统计层 js/stats.js ==
+  ok   T-203.1  monthKey / monthRange / daysInMonth / monthLabel / shiftMonth
+  ok   T-203.2  summarize(records, {year, month}) -> { expense, income, balance, count }（只统计当月）
+  ok   T-203.3  breakdownByCategory(records, categories, {year, month, kind})：按金额降序，带 name/icon/color/total/count/ratio，不含零
+  ok   T-203.4  dailySeries(records, {year, month, kind})：长度=当月天数，每项 {day, date, total}
+  ok   T-203.5  monthlyTrend(records, endDate, months=6)：最近 N 个月（含 endDate 所在月），旧→新
+  ok   T-203.6  budgetProgress(records, {year, month, budgetCents, today})：已花/剩余/比例/剩余天数/日均可用
+
+6/6 checks passed
+
+===== t215.mjs =====
+
+== T-215 统计页 2.0 ==
+  ok   T-215.1  月模式默认：环图中心显示合计与笔数；图例每行带占比条（宽度 ≈ 百分比）
+  ok   T-215.2  每日支出柱：整月天数、今天高亮、未来日期低柱、点按柱子显示“日 · 金额”
+  ok   T-215.3  趋势图：SVG 折线（含曲线/折线 path），支出与收入两个系列节点，月份标签
+  ok   T-215.4  本月报告：日均 7.73、最大单笔 89.00、较上月 ↓34%、结余率 98%、预计月末 239.63（按今天 17 日动态计算）
+  ok   T-215.5  切换收入：环图中心与图例按收入重算
+  ok   T-215.6  年模式：12 个月的分组柱状图 + 年度合计（支出 330.40 / 收入 8000.00 / 结余）+ 月均支出；报告卡在年模式隐藏
+  ok   T-215.7  视觉检查：无横向溢出、可点控件 ≥44、深色模式截图
+
+7/7 checks passed
+
+===== t216.mjs =====
+
+== T-216 设置页 2.0 ==
+  ok   T-216.1  概览头卡：含“轻记”、记账笔数（2 笔）与累计支出（15.50）
+  ok   T-216.2  分组列表：≥4 个分组（账本/偏好/数据/关于），每行有 SVG 图标；预算行显示本月预算 200.00；关于组显示版本与存储占用
+  ok   T-216.3  账户管理：四个账户各显示余额（现金 -3.00）；点行设置初始余额 500 → 余额 497.00 并持久化；非法输入提示
+  ok   T-216.4  分类图标选择器：新增分类时从 ≥20 个 SVG 图标中点选（选中态 aria-pressed），图标名写入分类数据，保存后新分类在记一笔页显示为 SVG 图标；页面上没有“手填图标名”的输入框
+  ok   T-216.5  视觉检查：无横向溢出、可点控件 ≥44、深色模式截图
+
+5/5 checks passed
+
+===== t227.mjs =====
+
+== T-227 资产走势 + 分类预算 ==
+  ok   T-227.1  netWorthSeries(records, accounts, today, 12) 返回 12 个月；两个月前月末 -3000.00；上月末 2000.00；本月 2000.00 - 67.50
+  ok   T-227.2  统计页月视图有「净资产」卡片：SVG 折线含 12 个数据点、最新值显示 1932.50
+  ok   T-227.3  分类预算：没有设置时卡片显示空态；设置 餐饮 100.00、交通 50.00 后两行进度（餐饮已用 60.50 / 100.00，交通 7.00 / 50.00），data-spent/data-limit 正确
+  ok   T-227.4  分类预算随月份生效：上月餐饮无支出 → 上月行 spent 0；清除餐饮预算（金额留空保存）后只剩交通一行
+  ok   T-227.5  无 JS 错误
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t203.mjs  0.1s
+PASS  t215.mjs  6.0s
+PASS  t216.mjs  8.1s
+PASS  t227.mjs  3.9s
+4/4 files passed
+
+[exit code: 0]

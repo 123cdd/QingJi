@@ -20,22 +20,22 @@ try {
   const { page, noErrors } = app;
   await seedRecords(page, SEED);
 
-  await test('1', 'netWorthSeries(records, accounts, today, 12) 返回 12 个月；三个月前月末 -3000.00；两个月前月末 2000.00；本月 2000.00 - 60.50', async () => {
+  await test('1', 'netWorthSeries(records, accounts, today, 12) 返回 12 个月；两个月前月末 -3000.00；上月末 2000.00；本月 2000.00 - 67.50', async () => {
     const series = await page.evaluate(async ({ today }) => { const { createStore } = await import('/js/store.js'); const { netWorthSeries } = await import('/js/stats.js'); const s = createStore(window.localStorage); return netWorthSeries(s.listRecords(), s.getAccounts(), today, 12); }, { today: now.date });
     eq(series.length, 12, '12 points');
     eq(series[8].ym, ym(-3), 'index 8 month');
     eq(series[9].cents, -300000, 'two months ago end');
     eq(series[10].cents, 200000, 'last month end');
-    eq(series[11].cents, 200000 - 6050, 'this month');
+    eq(series[11].cents, 200000 - 6750, 'this month');
     eq(series[7].cents, 0, 'before any record');
   });
 
-  await test('2', '统计页月视图有「净资产」卡片：SVG 折线含 12 个数据点、最新值显示 1939.50', async () => {
+  await test('2', '统计页月视图有「净资产」卡片：SVG 折线含 12 个数据点、最新值显示 1932.50', async () => {
     await tap(page, 'tab-stats');
     await page.locator('[data-testid="net-worth"]').waitFor();
     const svg = page.locator('[data-testid="net-worth-chart"]');
     eq(await svg.locator('circle').count(), 12, 'points');
-    assert((await text(page, 'net-worth-latest')).includes('1939.50'), `latest ${await text(page, 'net-worth-latest')}`);
+    assert((await text(page, 'net-worth-latest')).includes('1932.50'), `latest ${await text(page, 'net-worth-latest')}`);
     await tapTargets(page, 'net worth');
     await noOverflow(page, 'net worth');
     await shot(page, 't227-net-worth');
