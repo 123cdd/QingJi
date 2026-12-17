@@ -767,8 +767,8 @@
       "id": "T-228",
       "title": "安全锁 + 记账提醒 + 桌面快捷记账：PIN 锁（盐+SHA-256）启动锁屏；每日提醒设置；manifest shortcuts 与 ?shortcut= 直达",
       "priority": 22,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/store.js",
         "js/app.js",
@@ -788,7 +788,13 @@
         "reminder-toggle / reminder-time → settings.reminder = { enabled, time }；开启时请求通知权限并 best-effort 注册 periodicSync（失败不报错）",
         "manifest.shortcuts 两条（记一笔支出 ?shortcut=expense、记一笔收入 ?shortcut=income）；app 读到 shortcut 参数后直接进入记一笔页并选中类型",
         "sw.js 监听 periodicsync（tag daily-reminder）并在提醒时间 showNotification"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-17T02:02:20.967Z",
+        "exitCode": 0,
+        "log": "runs/T-228-20261216-144400/verify.log",
+        "seconds": 46
+      }
     }
   ]
 }
