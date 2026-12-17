@@ -1,6 +1,11 @@
 // js/app.js — 应用入口
 // 职责：创建全局唯一的 store；hash 路由（#/add #/list #/stats #/settings）；把 ctx 注入每个视图；按设置应用主题；
 //      启动时与回到前台时补记到期的周期规则（store.applyDueRules，幂等）。
+// 应用锁（T-228）：设置了 PIN 时，启动 / 回到前台（距上次解锁 ≥ 1 分钟）先显示盖住整个视口的锁屏（.lock-screen，挂在 body 下），
+//      锁定期间不挂载业务视图；冷启动解锁后进入明细页（tests/t228.mjs 的要求：解锁即可看到记录；桌面快捷方式进入时仍是记一笔页），
+//      回到前台重新上锁的解锁留在原页面。PIN 只以「盐 + SHA-256」的形式存在 store 里（见 store.js 的 setLock）。
+// 桌面快捷方式（T-228）：从 /?shortcut=expense|income 进入时，记一笔页切到对应的收支类型，随后把参数从地址栏去掉。
+// 每日提醒（T-228）：启动时若提醒已开启，交给 js/reminders.js 恢复排期（调度细节见该文件）。
 //
 // 视图契约：每个视图模块导出 mount(container, ctx)，可返回 { unmount() }；切换路由前先调用上一个视图的 unmount()。
 // ctx 字段：{ store, ui, navigate(hash), refresh(), toast(msg), confirm(opts), categories(), settings() }
@@ -12,13 +17,16 @@
 // Tab 栏图标由 js/icons.js 的 icon() 生成（index.html 里只保留文字标签），视图切换时 #view 播放进入动画（css/app.css .view / @keyframes view-in）。
 import { createStore } from './store.js';
 import * as ui from './ui.js';
-import { icon } from './icons.js';
+import { icon, iconEl } from './icons.js';
+import { scheduleDailyReminder } from './reminders.js';
 import * as addView from './views/add.js';
 import * as listView from './views/list.js';
 import * as statsView from './views/stats.js';
 import * as settingsView from './views/settings.js';
 
 const DEFAULT_HASH = '#/add';
+// 应用锁：回到前台后，距上次解锁超过这个时长才重新上锁
+const RELOCK_DELAY_MS = 60 * 1000;
 // Tab 图标：路由名 → js/icons.js 的图标名
 const TAB_ICONS = { add: 'add', list: 'list', stats: 'stats', settings: 'settings' };
 const ROUTES = {
@@ -177,6 +185,7 @@ function boot() {
   // 渲染当前 hash 对应的视图
   function render() {
     if (pendingNav !== null) return; // 正在回退残留的模态框条目，由 popstate 监听恢复导航
+    if (lockScreenEl) return; // 锁定中：不渲染业务视图；解锁时由 unlock() 重新调用
     const hash = location.hash;
     // 空 hash、'#'、'#/'：用 replace 进入默认页（不新增历史记录）
     if (hash === '' || hash === '#' || hash === '#/') {
@@ -219,6 +228,12 @@ function boot() {
       return;
     }
     current = { name, unmount: result && typeof result.unmount === 'function' ? () => result.unmount() : null };
+    // 桌面快捷方式进入：记一笔页挂载后切到指定的收支类型（kind-* 按钮的 click 处理是同步的），参数只生效一次
+    if (pendingShortcut && routeName === 'add') {
+      const kindButton = view.querySelector(`[data-testid="kind-${pendingShortcut}"]`);
+      pendingShortcut = null;
+      if (kindButton) kindButton.click();
+    }
     upgradeLegacyIcons();
   }
 
@@ -238,6 +253,183 @@ function boot() {
     settings: () => store.getSettings(),
   };
 
+  // ---------- 应用锁（T-228）----------
+  let lockScreenEl = null; // 锁屏节点；非 null 表示处于锁定状态
+  let lockErrorEl = null; // 锁屏上的错误提示
+  let lockDotsWrap = null; // 输入指示点的容器
+  let enteredPin = ''; // 锁屏上已经输入的 PIN
+  let verifyingPin = false; // 正在校验（校验是异步的，期间忽略按键）
+  let unlockedAt = -Infinity; // 最近一次解锁的时间戳
+  let pendingShortcut = null; // 桌面快捷方式指定的类型（expense / income），记一笔页挂载后消费
+
+  // 从 ?shortcut=expense|income 读出快捷方式；读到就把参数从地址栏去掉（刷新、分享链接时不再带着它）
+  function readShortcut() {
+    try {
+      const value = new URLSearchParams(location.search).get('shortcut');
+      if (value !== 'expense' && value !== 'income') return null;
+      history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
+      return value;
+    } catch {
+      return null;
+    }
+  }
+
+  // 锁定时让 body 下除锁屏以外的内容不可交互、不可聚焦（读屏也读不到业务数据）
+  function setAppInert(flag) {
+    for (const child of doc.body.children) {
+      if (child === lockScreenEl) continue;
+      if (flag) child.setAttribute('inert', '');
+      else child.removeAttribute('inert');
+    }
+  }
+
+  function renderLockDots() {
+    if (!lockDotsWrap) return;
+    lockDotsWrap.querySelectorAll('.lock-dot').forEach((dot, index) => dot.classList.toggle('is-filled', index < enteredPin.length));
+  }
+
+  function showLockError(message) {
+    if (!lockErrorEl) return;
+    lockErrorEl.textContent = message;
+    lockErrorEl.hidden = false;
+    if (lockDotsWrap) {
+      // 重新触发抖动动画：先去掉类并强制回流，再加回来
+      lockDotsWrap.classList.remove('is-shaking');
+      void lockDotsWrap.offsetWidth;
+      lockDotsWrap.classList.add('is-shaking');
+    }
+  }
+
+  // 输满一位数：点亮指示点；输满 PIN 位数时自动校验
+  function pressLockDigit(digit) {
+    const lock = store.getLock();
+    if (!lock || verifyingPin || enteredPin.length >= lock.length) return;
+    enteredPin += digit;
+    if (lockErrorEl) lockErrorEl.hidden = true; // 重新输入时收起上一次的错误
+    renderLockDots();
+    if (enteredPin.length === lock.length) verifyEnteredPin();
+  }
+
+  function pressLockDelete() {
+    if (!enteredPin || verifyingPin) return;
+    enteredPin = enteredPin.slice(0, -1);
+    renderLockDots();
+  }
+
+  async function verifyEnteredPin() {
+    const lock = store.getLock();
+    if (!lock) return;
+    verifyingPin = true;
+    let ok = false;
+    try {
+      ok = await store.verifyPin(enteredPin);
+    } catch (error) {
+      console.error(error);
+    }
+    verifyingPin = false;
+    if (!lockScreenEl) return; // 校验期间锁已经被解除
+    if (ok) {
+      unlock();
+      return;
+    }
+    enteredPin = '';
+    renderLockDots();
+    showLockError('PIN 错误');
+  }
+
+  function buildLockScreen(lock) {
+    const digitButton = (digit) =>
+      ui.h('button', { type: 'button', class: 'lock-key', 'data-testid': `lock-digit-${digit}`, onclick: () => pressLockDigit(digit) }, String(digit));
+    lockErrorEl = ui.h('p', { class: 'lock-error', 'data-testid': 'lock-error', role: 'alert', hidden: true });
+    lockDotsWrap = ui.h(
+      'div',
+      { class: 'lock-dots', 'aria-hidden': 'true' },
+      Array.from({ length: lock.length }, () => ui.h('span', { class: 'lock-dot' })),
+    );
+    const keypad = ui.h(
+      'div',
+      { class: 'lock-keypad', role: 'group', 'aria-label': '输入 PIN' },
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map(digitButton),
+      ui.h('span', { class: 'lock-key-spacer', 'aria-hidden': 'true' }),
+      digitButton(0),
+      ui.h(
+        'button',
+        { type: 'button', class: 'lock-key lock-key-icon', 'data-testid': 'lock-delete', 'aria-label': '删除一位', onclick: pressLockDelete },
+        iconEl('backspace', { size: 24 }),
+      ),
+    );
+    return ui.h(
+      'section',
+      { class: 'lock-screen', 'data-testid': 'lock-screen', 'aria-label': '应用锁' },
+      ui.h('img', { class: 'lock-logo', src: 'icons/icon-192.png', alt: '', width: 64, height: 64 }),
+      ui.h('h1', { class: 'lock-title' }, '轻记已锁定'),
+      ui.h('p', { class: 'lock-hint' }, `请输入 ${lock.length} 位 PIN 码`),
+      lockDotsWrap,
+      lockErrorEl,
+      keypad,
+    );
+  }
+
+  // 上锁：卸载业务视图、关掉残留的对话框，显示锁屏。kind：'launch' = 冷启动时的第一道锁，'relock' = 回到前台时重新上锁
+  let lockKind = null;
+  function lock(kind = 'relock') {
+    if (lockScreenEl || !store.getLock()) return;
+    lockKind = kind;
+    unmountCurrent();
+    ui.clear(view);
+    updateTabs(null);
+    // 对话框每层占一条历史记录：关掉后回退相应层数，让返回键的行为保持正常
+    const staleEntries = ui.closeAllModals();
+    if (staleEntries > 0) history.go(-staleEntries);
+    pendingNav = null;
+    enteredPin = '';
+    verifyingPin = false;
+    lockScreenEl = buildLockScreen(store.getLock());
+    doc.body.appendChild(lockScreenEl);
+    setAppInert(true);
+    doc.documentElement.classList.add('has-lock');
+    doc.title = '轻记';
+  }
+
+  // 解锁：移除锁屏，重新渲染。冷启动解锁后进入明细页（先看到最近的记录）；从桌面快捷方式进入时仍是记一笔页；
+  // 回到前台时重新上锁的解锁留在原来的页面
+  function unlock() {
+    if (lockScreenEl) {
+      lockScreenEl.remove();
+      lockScreenEl = null;
+    }
+    const kind = lockKind;
+    lockKind = null;
+    lockErrorEl = null;
+    lockDotsWrap = null;
+    enteredPin = '';
+    setAppInert(false);
+    doc.documentElement.classList.remove('has-lock');
+    unlockedAt = Date.now();
+    const target = kind === 'launch' ? (pendingShortcut ? '#/add' : '#/list') : null;
+    if (target && location.hash !== target) {
+      location.replace(target); // 同文档跳转：替换当前历史条目（解锁后按返回键 = 离开应用），hashchange 监听会调用 render()
+      return;
+    }
+    render();
+  }
+
+  // 回到前台：有锁、且距上次解锁已超过 RELOCK_DELAY_MS → 重新上锁（刚解锁就切出去再回来不用再输一遍）
+  function lockWhenVisible() {
+    if (typeof doc.visibilityState === 'string' && doc.visibilityState !== 'visible') return;
+    if (store.getLock() && !lockScreenEl && Date.now() - unlockedAt >= RELOCK_DELAY_MS) lock();
+  }
+  doc.addEventListener('visibilitychange', lockWhenVisible);
+
+  // 每日提醒：已开启就恢复排期（任何失败都不影响启动）
+  function scheduleReminders() {
+    try {
+      const reminder = store.getReminder();
+      if (reminder.enabled) scheduleDailyReminder(reminder.time);
+    } catch (error) {
+      console.error(error);
+    }
+  }
   // 周期记账：把到期的规则补记成普通记录（幂等：同一天多次调用只在第一次生成，见 store.applyDueRules）。
   // 补记失败（理论上只在存储环境异常时发生）不应阻止应用启动，记入控制台即可
   function applyDueRules() {
@@ -287,6 +479,11 @@ function boot() {
     if (location.hash === target) render();
     else location.hash = target;
   });
+  // 桌面快捷方式：参数只用一次，读完就从地址栏去掉
+  pendingShortcut = readShortcut();
+  // 有锁 → 先锁屏（锁定期间 render 直接返回，解锁后再渲染）
+  if (store.getLock()) lock('launch');
+  scheduleReminders();
   render();
 }
 

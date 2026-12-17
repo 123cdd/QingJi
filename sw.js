@@ -8,9 +8,17 @@
 //              · 导航请求（打开 / 刷新页面）：网络优先，离线时回退到缓存的页面
 //              · 其他请求（js/css/图标等）：缓存优先；命中后在后台重新拉取并更新缓存，下次打开就是最新版本；
 //                未命中走网络，成功响应写入缓存
+// 每日提醒（T-228）：提醒设置由页面（js/reminders.js）写进 Cache REMINDER_CACHE，这里在 periodicsync（Periodic Background Sync，
+//              最小间隔 12 小时，只有已安装的 PWA 才会触发）事件里按设定的时间判断要不要 showNotification；
+//              同一天只提醒一次（提醒过的日期也记在那个 Cache 里）。点通知 → 聚焦已打开的页面，没有则打开「记一笔」。
+// 快捷方式：manifest 的 shortcuts（/?shortcut=expense|income）只是带参数打开应用，由 js/app.js 解析，Service Worker 不做特殊处理。
 const CACHE = 'qingji-v1';
 // 只清理本应用的缓存（同一源下可能还托管着别的站点）
 const CACHE_PREFIX = 'qingji-';
+// 与页面共享的提醒记录（设置 + 最近一次提醒的日期）；升级时不清理
+const REMINDER_CACHE = 'qingji-reminder';
+const REMINDER_SYNC_TAG = 'daily-reminder';
+const REMINDER_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 // 预缓存清单：应用运行所需的全部文件（新增 js/views 模块或图标时要同步补充）
 const PRECACHE = [
   './',
@@ -23,6 +31,7 @@ const PRECACHE = [
   './js/domain.js',
   './js/keypad.js',
   './js/money.js',
+  './js/reminders.js',
   './js/stats.js',
   './js/store.js',
   './js/ui.js',
@@ -85,7 +94,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key.startsWith(CACHE_PREFIX)).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys.filter((key) => key !== CACHE && key !== REMINDER_CACHE && key.startsWith(CACHE_PREFIX)).map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -102,4 +115,84 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(lookup.then((result) => result.response));
   // 命中缓存时在后台刷新，不阻塞响应；waitUntil 保证刷新完成前 Service Worker 不被终止
   event.waitUntil(lookup.then((result) => (result.fromCache ? refresh(request) : null)));
+});
+
+// ---------- 每日提醒（与 js/reminders.js 共用 Cache 'qingji-reminder'）----------
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function localHHMM(date) {
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+function localDateKey(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function reminderUrl(name) {
+  return new URL(name, self.registration.scope).href;
+}
+
+async function readReminderJson(name) {
+  try {
+    const cache = await caches.open(REMINDER_CACHE);
+    const response = await cache.match(reminderUrl(name));
+    return response ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeReminderJson(name, value) {
+  try {
+    const cache = await caches.open(REMINDER_CACHE);
+    await cache.put(reminderUrl(name), new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } }));
+  } catch {
+    // 写不进去就算了
+  }
+}
+
+// 到点了（且今天还没提醒过）就弹一条「记账提醒」
+async function showDailyReminder() {
+  const config = await readReminderJson('reminder-config');
+  if (!config || config.enabled !== true || typeof config.time !== 'string' || !REMINDER_TIME_RE.test(config.time)) return;
+  const now = new Date();
+  if (localHHMM(now) < config.time) return; // 还没到设定的时间
+  const today = localDateKey(now);
+  const last = await readReminderJson('reminder-last-fired');
+  if (last && last.date === today) return; // 今天已经提醒过
+  const scope = self.registration.scope;
+  try {
+    await self.registration.showNotification('轻记 · 记账提醒', {
+      tag: 'qingji-reminder',
+      icon: new URL('icons/icon-192.png', scope).href,
+      badge: new URL('icons/icon-192.png', scope).href,
+      body: '今天的账记了吗？花一分钟把今天的收支记下来吧。',
+      data: { url: new URL('./#/add', scope).href },
+    });
+  } catch {
+    return; // 通知权限被收回等情况：静默
+  }
+  await writeReminderJson('reminder-last-fired', { date: today });
+}
+
+// 周期同步：浏览器大约每 12 小时（或更久）给一次机会，具体几点由浏览器决定，所以这里要自己判断时间
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag !== REMINDER_SYNC_TAG) return;
+  event.waitUntil(showDailyReminder());
+});
+
+// 点通知：聚焦已打开的页面；没有打开的页面就打开「记一笔」
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || new URL('./', self.registration.scope).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const focusable = windows.find((client) => typeof client.focus === 'function');
+      if (focusable) return focusable.focus();
+      return self.clients.openWindow(target);
+    }),
+  );
 });

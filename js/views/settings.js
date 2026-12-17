@@ -11,6 +11,9 @@
 //      tests/t223.mjs（回收站：trash-open 行 / trash-sheet 弹层 / trash-row / trash-restore / trash-delete / trash-empty）、
 //      tests/t224.mjs（多账本：book-open 行 / book-sheet 弹层 / book-row（data-name）/ book-add / book-dialog 表单（book-name / book-save）/
 //      book-rename / book-delete（拒绝时提示中文原因））。
+//      安全与提醒（T-228：security 组 / lock-open 行「应用锁」/ lock-dialog 表单（lock-pin / lock-confirm / lock-save，
+//      已开启时 lock-disable → lock-pin → lock-disable-confirm）/ reminder-toggle 开关 / reminder-time）；
+//      PIN 的加盐哈希在 store.setLock 里，页面只负责收集输入；锁屏本身在 js/app.js）
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
 //   - cat-name / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用。
 //   - 分类图标只能点选：没有手填图标名的输入框，选中的图标名只保存在编辑器内部变量里（pickedIcon）。
@@ -26,6 +29,7 @@ import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
 import { DEFAULT_BOOK_ID } from '../store.js';
+import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder } from '../reminders.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
 // 展示在“关于”里的版本号（与 manifest 一致，由实现者同步维护）
@@ -101,6 +105,32 @@ function reducedMotion() {
 // 批量设置 CSS 自定义属性（h() 的 style 对象不一定支持 --xxx）
 function vars(el, map) {
   for (const key of Object.keys(map)) el.style.setProperty(key, map[key]);
+}
+
+// 挂锁图标（icons.js 里没有 lock：行首需要一个且只需要一个 <svg>，这里直接画一个）
+function lockIconNode(size = 20) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const shackle = document.createElementNS(NS, 'path');
+  shackle.setAttribute('d', 'M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10');
+  shackle.setAttribute('fill', 'none');
+  shackle.setAttribute('stroke', 'currentColor');
+  shackle.setAttribute('stroke-width', '2.2');
+  shackle.setAttribute('stroke-linecap', 'round');
+  const body = document.createElementNS(NS, 'path');
+  body.setAttribute('d', 'M6 9.5h12A2.5 2.5 0 0 1 20.5 12v8A2.5 2.5 0 0 1 18 22.5H6A2.5 2.5 0 0 1 3.5 20v-8A2.5 2.5 0 0 1 6 9.5Z');
+  const keyhole = document.createElementNS(NS, 'path');
+  keyhole.setAttribute('d', 'M12 13.2a1.7 1.7 0 0 0-.85 3.17V18a.85.85 0 0 0 1.7 0v-1.63A1.7 1.7 0 0 0 12 13.2Z');
+  keyhole.setAttribute('fill', '#ffffff');
+  svg.append(shackle, body, keyhole);
+  return svg;
 }
 
 // 应用图标：白色圆角方块 + 渐变小票图形（渐变 id 在页面内唯一：设置页同一时刻只挂载一份）
@@ -1621,6 +1651,247 @@ export function mount(container, ctx) {
     }
   }
 
+  // ---------- 安全与提醒（T-228）----------
+
+  // 应用锁行：副标题随状态变化（「安全锁 · 未开启」/「安全锁 · 已开启」），点击整行打开对话框
+  const lockSubEl = h('span', { class: 'settings-row-sub' }, '安全锁 · 未开启');
+  const lockRow = row({ iconNode: lockIconNode(20), tone: 'rose', title: '应用锁', subEl: lockSubEl, testid: 'lock-open', onClick: openLockDialog });
+
+  // 每日提醒：原生 checkbox 自身就是 56×46 的点击区域，轨道与圆点用背景图画在中间（css：.switch-input）
+  const reminderToggle = h('input', {
+    type: 'checkbox',
+    class: 'switch-input',
+    id: 'settings-reminder-toggle',
+    'data-testid': 'reminder-toggle',
+    'aria-label': '每日提醒',
+    onchange: () => onReminderToggle(),
+  });
+  const reminderTime = h('input', {
+    type: 'time',
+    id: 'settings-reminder-time',
+    'data-testid': 'reminder-time',
+    'aria-label': '提醒时间',
+    onchange: () => onReminderTimeChange(),
+  });
+  const reminderRow = row({ iconName: 'calendar', tone: 'primary', title: '每日提醒', sub: '到点提醒你记下今天的账', end: reminderToggle });
+  const reminderTimeRow = row({ iconName: 'repeat', tone: 'violet', title: '提醒时间', sub: '提醒关闭时不可用', end: reminderTime });
+
+  function renderSecurity() {
+    const lock = store.getLock();
+    lockSubEl.textContent = `安全锁 · ${lock ? '已开启' : '未开启'}`;
+    const reminder = store.getReminder();
+    reminderToggle.checked = reminder.enabled;
+    reminderTime.value = reminder.time;
+    reminderTime.disabled = !reminder.enabled;
+    reminderTimeRow.classList.toggle('is-muted', !reminder.enabled);
+  }
+
+  async function onReminderToggle() {
+    const enabled = reminderToggle.checked;
+    if (!enabled) {
+      try {
+        store.setReminder({ enabled: false });
+        await unregisterDailyReminder();
+      } catch (error) {
+        console.error(error);
+      }
+      ctx.toast('每日提醒已关闭');
+      renderSecurity();
+      return;
+    }
+    // 开启：先要通知权限（拒绝时把开关拨回去）
+    reminderToggle.disabled = true;
+    let permission = 'unsupported';
+    try {
+      permission = await requestReminderPermission();
+    } catch (error) {
+      console.error(error);
+    }
+    reminderToggle.disabled = false;
+    if (permission !== 'granted') {
+      ctx.toast('未获得通知权限，无法开启每日提醒');
+      renderSecurity();
+      return;
+    }
+    const time = reminderTime.value || store.getReminder().time || '21:30';
+    try {
+      store.setReminder({ enabled: true, time });
+      scheduleDailyReminder(time);
+    } catch (error) {
+      console.error(error);
+      ctx.toast(messageOf(error, '提醒设置失败，请重试'));
+    }
+    renderSecurity();
+    ctx.toast(`每日提醒已开启 · ${time}`);
+  }
+
+  function onReminderTimeChange() {
+    const time = reminderTime.value;
+    if (!time) return;
+    try {
+      store.setReminder({ time });
+      if (store.getReminder().enabled) scheduleDailyReminder(time);
+    } catch (error) {
+      console.error(error);
+      ctx.toast(messageOf(error, '提醒时间保存失败，请重试'));
+    }
+    renderSecurity();
+  }
+
+  // 应用锁对话框：没有锁 → 设置 PIN；有锁 → 状态 + 「关闭应用锁」/「修改 PIN」。
+  // 同一时刻表单里只有一个 lock-pin（设置 / 修改 / 关闭三种模式切换时整块重建）
+  function openLockDialog() {
+    const seq = (dialogSeq += 1);
+    const ids = { title: `qingji-lock-title-${seq}`, pin: `qingji-lock-pin-${seq}`, confirm: `qingji-lock-confirm-${seq}`, error: `qingji-lock-error-${seq}` };
+    const tile = h('span', { class: 'account-dialog-icon', 'aria-hidden': 'true' }, lockIconNode(22));
+    vars(tile, { '--row-color': TONES.rose });
+    const titleEl = h('h2', { class: 'dialog-title', id: ids.title }, '设置应用锁');
+    const messageEl = h('p', { class: 'dialog-message' }, '下次打开轻记时需要输入 PIN 码');
+    const headEl = h('div', { class: 'account-dialog-head' }, tile, h('div', { class: 'account-dialog-text' }, titleEl, messageEl));
+    const errorEl = h('p', { class: 'rule-error', id: ids.error, 'data-testid': 'lock-error', role: 'alert', 'aria-live': 'polite' });
+    const bodyEl = h('div', { class: 'lock-dialog-body' });
+    const actionsEl = h('div', { class: 'dialog-actions' });
+    const modal = openModal(h('form', { class: 'rule-dialog lock-dialog', novalidate: true, onsubmit: (event) => event.preventDefault() }, headEl, bodyEl, errorEl, actionsEl), {
+      attrs: { 'data-testid': 'lock-dialog', 'aria-labelledby': ids.title },
+      closeOnBackdrop: false,
+    });
+
+    function showError(message, focusEl) {
+      errorEl.textContent = message;
+      if (focusEl) focusEl.focus();
+    }
+
+    function pinField(inputId, testid, label, placeholder) {
+      const input = h('input', {
+        type: 'password',
+        inputmode: 'numeric',
+        pattern: '[0-9]*',
+        maxlength: 8,
+        autocomplete: 'off',
+        id: inputId,
+        'data-testid': testid,
+        placeholder,
+        'aria-label': label,
+        enterkeyhint: 'done',
+        oninput: () => {
+          errorEl.textContent = '';
+          input.value = input.value.replace(/\D/g, '');
+        },
+      });
+      return { input, field: h('div', { class: 'field' }, h('label', { class: 'field-label', for: inputId }, label), input) };
+    }
+
+    function cancelButton(text, onClick) {
+      return h('button', { class: 'btn btn-ghost', type: 'button', onclick: onClick }, text);
+    }
+
+    // 设置 / 修改 PIN：两次输入一致且为 4～8 位数字
+    function renderSetup({ changing = false } = {}) {
+      clear(bodyEl);
+      clear(actionsEl);
+      errorEl.textContent = '';
+      titleEl.textContent = changing ? '修改 PIN 码' : '设置应用锁';
+      messageEl.textContent = changing ? '请输入新的 PIN 码（4～8 位数字）' : '请设置一个 4～8 位数字的 PIN 码';
+      const first = pinField(ids.pin, 'lock-pin', 'PIN 码', '4～8 位数字');
+      const second = pinField(ids.confirm, 'lock-confirm', '确认 PIN 码', '再输入一次');
+      first.input.setAttribute('autofocus', '');
+      first.input.setAttribute('autocapitalize', 'off');
+      second.input.setAttribute('autocapitalize', 'off');
+      const save = async () => {
+        const pin = first.input.value.trim();
+        const confirm = second.input.value.trim();
+        if (!/^\d{4,8}$/.test(pin)) {
+          showError('PIN 应为 4～8 位数字', first.input);
+          return;
+        }
+        if (pin !== confirm) {
+          showError('两次输入的 PIN 不一致', second.input);
+          return;
+        }
+        try {
+          await store.setLock(pin);
+        } catch (error) {
+          showError(messageOf(error, '设置失败，请重试'), first.input);
+          return;
+        }
+        modal.close();
+        renderSecurity();
+        ctx.toast(changing ? 'PIN 码已更新' : '应用锁已开启');
+      };
+      bodyEl.append(
+        first.field,
+        second.field,
+        h('p', { class: 'rule-hint' }, 'PIN 只以加盐哈希的形式保存在本机，无法找回；忘记后只能清除浏览器数据'),
+      );
+      actionsEl.append(cancelButton(changing ? '返回' : '取消', () => (changing ? renderStatus() : modal.close())), h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'lock-save', onclick: save }, '保存'));
+      first.input.focus();
+    }
+
+    // 关闭应用锁：先验证当前 PIN
+    function renderDisable() {
+      clear(bodyEl);
+      clear(actionsEl);
+      errorEl.textContent = '';
+      titleEl.textContent = '关闭应用锁';
+      messageEl.textContent = '请输入当前 PIN 码以确认关闭';
+      const current = pinField(ids.pin, 'lock-pin', '当前 PIN 码', '当前 PIN 码');
+      current.input.setAttribute('autofocus', '');
+      const confirm = async () => {
+        const pin = current.input.value.trim();
+        if (!pin) {
+          showError('请输入当前 PIN 码', current.input);
+          return;
+        }
+        let ok = false;
+        try {
+          ok = await store.verifyPin(pin);
+        } catch (error) {
+          console.error(error);
+        }
+        if (!ok) {
+          showError('PIN 错误', current.input);
+          return;
+        }
+        try {
+          store.clearLock();
+        } catch (error) {
+          showError(messageOf(error, '关闭失败，请重试'), current.input);
+          return;
+        }
+        modal.close();
+        renderSecurity();
+        ctx.toast('应用锁已关闭');
+      };
+      bodyEl.append(current.field);
+      actionsEl.append(cancelButton('取消', () => renderStatus()), h('button', { class: 'btn btn-danger', type: 'button', 'data-testid': 'lock-disable-confirm', onclick: confirm }, '确认关闭'));
+      current.input.focus();
+    }
+
+    // 已开启：状态 + 两个入口
+    function renderStatus() {
+      clear(bodyEl);
+      clear(actionsEl);
+      errorEl.textContent = '';
+      const lock = store.getLock();
+      if (!lock) {
+        renderSetup();
+        return;
+      }
+      titleEl.textContent = '应用锁已开启';
+      messageEl.textContent = `打开轻记或回到前台时需要输入 ${lock.length} 位 PIN 码`;
+      bodyEl.append(
+        h(
+          'div',
+          { class: 'lock-status-actions' },
+          h('button', { class: 'btn btn-outline-danger', type: 'button', 'data-testid': 'lock-disable', onclick: renderDisable }, '关闭应用锁'),
+          h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'lock-change', onclick: () => renderSetup({ changing: true }) }, '修改 PIN 码'),
+        ),
+      );
+    }
+
+    renderStatus();
+  }
+
   // ---------- 汇总刷新 ----------
 
   function sync({ animate = true } = {}) {
@@ -1655,6 +1926,7 @@ export function mount(container, ctx) {
     renderRules();
     renderCategories();
     renderAbout();
+    renderSecurity();
   }
 
   // ---------- 挂载 ----------
@@ -1674,8 +1946,9 @@ export function mount(container, ctx) {
         row({ iconName: 'moon', tone: 'violet', title: '外观', sub: '浅色 / 深色 / 跟随系统', end: themeSelect }),
         row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
       ),
-      group('data', '数据', 2, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
-      group('about', '关于轻记', 3, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
+      group('security', '安全与提醒', 2, lockRow, reminderRow, reminderTimeRow),
+      group('data', '数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
+      group('about', '关于轻记', 4, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
     ),
   );
   themeSelect.value = store.getSettings().theme || 'auto';

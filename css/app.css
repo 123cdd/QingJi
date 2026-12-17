@@ -7710,3 +7710,289 @@ button:active:not(:disabled),
   color: var(--primary);
   background: var(--primary-soft);
 }
+
+/* ---------- 安全与提醒（T-228，js/views/settings.js 的 security 组 + js/app.js 的锁屏） ---------- */
+
+/* 新控件一律 ≥ 46px：基础 input 的 min-height 是 44，这里抬到 46 */
+.lock-dialog input {
+  min-height: 46px;
+  letter-spacing: 0.2em;
+}
+
+/* PIN 用等宽数字、居左；密码点之间稍微松一点，输入时更容易数位数 */
+.lock-dialog input[type="password"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 已开启时的两个入口：小屏上下排，够宽时并排 */
+.lock-status-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.lock-status-actions .btn {
+  margin: 0;
+}
+
+/* 每日提醒开关：原生 checkbox 自己就是 56×46 的点击区域（不用 opacity:0 的隐藏 input，
+ * 这样 tapTargets 也能量到它），轨道与圆点用两层背景图画在中间；切换时只动圆点的位置 */
+input[type="checkbox"].switch-input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 56px;
+  height: 46px;
+  min-height: 46px;
+  min-width: 56px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 23px;
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle, #ffffff 0 10px, rgba(255, 255, 255, 0) 10.5px),
+    linear-gradient(var(--border), var(--border));
+  background-size:
+    22px 22px,
+    52px 28px;
+  background-position:
+    5px center,
+    center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  transition: background-position 0.18s ease;
+}
+
+input[type="checkbox"].switch-input:checked {
+  background-image:
+    radial-gradient(circle, #ffffff 0 10px, rgba(255, 255, 255, 0) 10.5px),
+    linear-gradient(var(--primary), var(--primary));
+  background-position:
+    calc(100% - 5px) center,
+    center;
+}
+
+input[type="checkbox"].switch-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+input[type="checkbox"].switch-input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 提醒关闭时：时间行变淡（input 仍是 46px 高，只是不可用） */
+.settings-row.is-muted .settings-row-end,
+.settings-row.is-muted .settings-row-sub {
+  opacity: 0.55;
+}
+
+.settings-row.is-muted input[type="time"] {
+  cursor: default;
+}
+
+/* 锁屏：盖住整个视口，压在对话框（100）与 toast（200）之上；锁定期间 js/app.js 把 #app 设为 inert */
+html.has-lock,
+html.has-lock body {
+  overflow: hidden;
+}
+
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+}
+
+.lock-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 4px;
+}
+
+.lock-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.lock-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* 输入指示点：按 PIN 位数生成，输入一位点亮一个 */
+.lock-dots {
+  display: flex;
+  gap: 14px;
+  min-height: 18px;
+  margin: 6px 0 2px;
+}
+
+.lock-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  background: transparent;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    transform 0.12s ease;
+}
+
+.lock-dot.is-filled {
+  border-color: var(--primary);
+  background: var(--primary);
+  transform: scale(1.1);
+}
+
+/* 输错：整排点左右抖一下 */
+.lock-dots.is-shaking {
+  animation: lock-shake 0.36s ease;
+}
+
+@keyframes lock-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  20% {
+    transform: translateX(-8px);
+  }
+
+  40% {
+    transform: translateX(8px);
+  }
+
+  60% {
+    transform: translateX(-5px);
+  }
+
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.lock-error {
+  margin: 0;
+  min-height: 20px;
+  font-size: 14px;
+  color: var(--danger);
+}
+
+.lock-error[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+/* 数字键盘：3 列，键是 72px 的圆；最后一行 0 居中、删除键在右 */
+.lock-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  gap: 14px 22px;
+  margin-top: 10px;
+}
+
+.lock-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  min-width: 72px;
+  min-height: 72px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow);
+  transition:
+    transform 0.1s ease,
+    background-color 0.1s ease;
+}
+
+.lock-key:active {
+  transform: scale(0.94);
+  background: var(--primary-soft);
+}
+
+.lock-key:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.lock-key-icon {
+  color: var(--muted);
+}
+
+.lock-key-spacer {
+  width: 72px;
+  height: 72px;
+}
+
+/* 小屏（Pixel 5 仿真高度约 780px，减去浏览器界面后可能不到 700px）：整体收紧，保证键盘不被裁掉 */
+@media (max-height: 700px) {
+  .lock-screen {
+    justify-content: flex-start;
+    gap: 10px;
+    padding-top: 28px;
+  }
+
+  .lock-logo {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+  }
+
+  .lock-keypad {
+    gap: 10px 20px;
+    margin-top: 4px;
+  }
+
+  .lock-key,
+  .lock-key-spacer {
+    width: 64px;
+    height: 64px;
+    min-width: 64px;
+    min-height: 64px;
+  }
+
+  .lock-keypad {
+    grid-template-columns: repeat(3, 64px);
+  }
+}
+
+@media (max-width: 360px) {
+  .lock-keypad {
+    gap: 12px 16px;
+    grid-template-columns: repeat(3, 68px);
+  }
+
+  .lock-key,
+  .lock-key-spacer {
+    width: 68px;
+    height: 68px;
+    min-width: 68px;
+    min-height: 68px;
+  }
+}

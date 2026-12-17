@@ -15,6 +15,11 @@
 // 标签（tags，T-225）：记录上的字符串数组，最多 6 个、每个 1～10 个字（上限在 domain.js）；读入时统一规范化（normalizeRecord），
 // 写入前统一校验（validateRecord）。listTags() 汇总历史标签及使用次数，供“记一笔”页做建议；搜索（listRecords 的 keyword）也会匹配标签。
 // CSV 导出的最后一列是 tags（多个标签用「;」连接，没有标签为空）；CSV 只用于导出，导入走 JSON（JSON 导入导出自然带上 tags）。
+// 应用锁（settings.lock，T-228）：{ salt: 16 位十六进制, hash: 64 位十六进制, length: PIN 位数 }，未开启时没有这个键。
+//   hash = SHA-256(salt + PIN) 的十六进制（Web Crypto；不可用时用文件内的纯 JS 实现），绝不保存明文 PIN；接口 setLock / verifyPin / clearLock / getLock。
+//   length 只记位数，用来让锁屏在输满时自动校验并显示错误；接口 setLock / verifyPin 是仅有的两个异步 API（摘要计算是异步的）。
+// 每日提醒（settings.reminder，T-228）：{ enabled: boolean, time: 'HH:MM' }，缺省 { enabled: false, time: '21:30' }；接口 getReminder / setReminder。
+//   两项都随 settings 一起备份与导入。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
 import { ACCOUNTS, createRecord, isValidDate, normalizeTags, validateRecord } from './domain.js';
@@ -31,6 +36,12 @@ const FREQS = ['daily', 'weekly', 'monthly'];
 const RULE_DAY_MAX = { monthly: 28, weekly: 6 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
+// 每日提醒的缺省值：关闭、每晚 21:30
+const DEFAULT_REMINDER = Object.freeze({ enabled: false, time: '21:30' });
+const PIN_RE = /^\d{4,8}$/; // 应用锁 PIN：4～8 位数字
+const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/; // 提醒时间 HH:MM
+const LOCK_SALT_RE = /^[0-9a-f]{16}$/;
+const LOCK_HASH_RE = /^[0-9a-f]{64}$/;
 export const DEFAULT_BOOK_ID = 'default';
 const DEFAULT_BOOK_NAME = '日常';
 const BOOK_NAME_MAX_LENGTH = 12; // 账本名称最多 12 个字（按字符数计）
@@ -135,10 +146,125 @@ function dueDates(freq, day, start, end) {
   return out;
 }
 
+// ---------- 应用锁：SHA-256 ----------
+
+function rotr(x, n) {
+  return ((x >>> n) | (x << (32 - n))) >>> 0;
+}
+
+// 纯 JS SHA-256（输入字节，输出 64 位小写十六进制）。只在 Web Crypto 不可用时使用（非安全来源，如 http://局域网 IP）。
+function sha256Fallback(bytes) {
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const bitLength = bytes.length * 8;
+  // 末尾补 0x80，再补零到 56 (mod 64)，最后 8 字节是大端位长
+  const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bitLength / 0x100000000));
+  view.setUint32(padded.length - 4, bitLength >>> 0);
+  const W = new Uint32Array(64);
+  for (let offset = 0; offset < padded.length; offset += 64) {
+    for (let i = 0; i < 16; i += 1) W[i] = view.getUint32(offset + i * 4);
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = (rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3)) >>> 0;
+      const s1 = (rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10)) >>> 0;
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, hh] = H;
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+      const ch = ((e & f) ^ (~e & g)) >>> 0;
+      const t1 = (hh + S1 + ch + K[i] + W[i]) >>> 0;
+      const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const t2 = (S0 + maj) >>> 0;
+      hh = g;
+      g = f;
+      f = e;
+      e = (d + t1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0;
+    H[1] = (H[1] + b) >>> 0;
+    H[2] = (H[2] + c) >>> 0;
+    H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0;
+    H[5] = (H[5] + f) >>> 0;
+    H[6] = (H[6] + g) >>> 0;
+    H[7] = (H[7] + hh) >>> 0;
+  }
+  return Array.from(H, (word) => word.toString(16).padStart(8, '0')).join('');
+}
+
+// SHA-256(text) → 64 位小写十六进制（UTF-8 编码）；优先 Web Crypto
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const subtle = globalThis.crypto && globalThis.crypto.subtle;
+  if (subtle && typeof subtle.digest === 'function') {
+    const digest = await subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  return sha256Fallback(bytes);
+}
+
+// 随机盐：byteLength 字节 → 2×byteLength 位十六进制
+function randomHex(byteLength) {
+  const bytes = new Uint8Array(byteLength);
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') cryptoApi.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// 逐字符比较（不因相同前缀提前返回）
+function sameHex(a, b) {
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// ---------- 设置归一化 ----------
+
+// 每日提醒：{ enabled, time }；time 不合法时沿用 base 的
+function normalizeReminder(raw, base = DEFAULT_REMINDER) {
+  const source = isObject(raw) ? raw : {};
+  const baseTime = isObject(base) && TIME_RE.test(base.time || '') ? base.time : DEFAULT_REMINDER.time;
+  return { enabled: source.enabled === true, time: TIME_RE.test(source.time || '') ? source.time : baseTime };
+}
+
+// 应用锁：salt / hash 格式不对就当作没有锁；length 记录 PIN 位数（旧数据没有时按 4 位）
+function normalizeLock(raw) {
+  if (!isObject(raw) || typeof raw.salt !== 'string' || typeof raw.hash !== 'string') return null;
+  if (!LOCK_SALT_RE.test(raw.salt) || !LOCK_HASH_RE.test(raw.hash)) return null;
+  const length = Number.isInteger(raw.length) && raw.length >= 4 && raw.length <= 8 ? raw.length : 4;
+  return { salt: raw.salt.toLowerCase(), hash: raw.hash.toLowerCase(), length };
+}
+
 // 从 raw 中挑出合法的设置项叠加到 base 上
 function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
-  // 分类预算单独归一化：始终产出新对象（不与 base 共用引用）
-  const out = { ...base, categoryBudgets: normalizeCategoryBudgets(isObject(raw) ? raw.categoryBudgets : null, base.categoryBudgets) };
+  // 分类预算 / 提醒单独归一化：始终产出新对象（不与 base 共用引用）
+  const out = {
+    ...base,
+    categoryBudgets: normalizeCategoryBudgets(isObject(raw) ? raw.categoryBudgets : null, base.categoryBudgets),
+    reminder: normalizeReminder(isObject(raw) ? raw.reminder : null, base.reminder),
+  };
+  // 应用锁：base 有就先沿用（导入合并时不会丢掉当前的锁）；raw 里有合法的锁则覆盖；没有锁时不写 lock 键（保持 undefined）
+  if (isObject(base) && base.lock) out.lock = normalizeLock(base.lock);
+  const lock = normalizeLock(isObject(raw) ? raw.lock : null);
+  if (lock) out.lock = lock;
+  else if (!out.lock) delete out.lock;
   if (!isObject(raw)) return out;
   if (THEMES.includes(raw.theme)) out.theme = raw.theme;
   if (isCurrencySymbol(raw.currency)) out.currency = raw.currency;
@@ -1064,6 +1190,70 @@ export function createStore(storage) {
     return getSettings();
   }
 
+  // ---------- 应用锁（settings.lock：{ salt, hash, length }，不存明文）----------
+
+  // 当前锁的信息（副本）；没有锁时为 null。返回值里只有盐、摘要与位数，没有明文 PIN
+  function getLock() {
+    const lock = state.settings.lock;
+    return lock ? { salt: lock.salt, hash: lock.hash, length: lock.length } : null;
+  }
+
+  /**
+   * 设置 / 重置应用锁：生成随机盐，只保存 SHA-256(salt + PIN)。
+   * @param {string} pin 4～8 位数字
+   * @returns {Promise<{ salt: string, hash: string, length: number }}> 保存后的锁（不含明文）
+   */
+  async function setLock(pin) {
+    if (typeof pin !== 'string' || !PIN_RE.test(pin)) throw new Error('PIN 应为 4～8 位数字');
+    const salt = randomHex(8);
+    const hash = await sha256Hex(salt + pin);
+    state.settings = { ...state.settings, lock: { salt, hash, length: pin.length } };
+    commit('settings', 'lock');
+    return getLock();
+  }
+
+  /**
+   * 校验 PIN：重新计算摘要并与保存的比对。
+   * @param {string} pin
+   * @returns {Promise<boolean>} 正确 → true
+   */
+  async function verifyPin(pin) {
+    const lock = state.settings.lock;
+    if (!lock || typeof pin !== 'string' || !PIN_RE.test(pin) || pin.length !== lock.length) return false;
+    const hash = await sha256Hex(lock.salt + pin);
+    return sameHex(hash, lock.hash);
+  }
+
+  // 关闭应用锁：从设置里删掉 lock 键；返回是否真的删了
+  function clearLock() {
+    if (!state.settings.lock) return false;
+    state.settings = { ...state.settings };
+    delete state.settings.lock;
+    commit('settings', 'lock');
+    return true;
+  }
+
+  // ---------- 每日提醒（settings.reminder：{ enabled, time }）----------
+
+  // 当前提醒设置（副本）
+  function getReminder() {
+    return normalizeReminder(state.settings.reminder);
+  }
+
+  /**
+   * 修改提醒设置：patch 里有什么就改什么（enabled 布尔、time 'HH:MM'）。
+   * @param {{ enabled?: boolean, time?: string }} patch
+   * @returns {{ enabled: boolean, time: string }} 修改后的提醒设置
+   */
+  function setReminder(patch) {
+    if (!isObject(patch)) throw new Error('提醒设置不合法');
+    if (patch.time !== undefined && (typeof patch.time !== 'string' || !TIME_RE.test(patch.time))) throw new Error('提醒时间格式应为 HH:MM');
+    const next = normalizeReminder({ ...getReminder(), ...patch });
+    state.settings = { ...state.settings, reminder: next };
+    commit('settings', 'reminder');
+    return { ...next };
+  }
+
   // ---------- 分类预算（settings.categoryBudgets：{ 分类 id: 每月预算（分） }）----------
 
   // 分类预算表（浅拷贝）：{ 分类 id: 预算（分） }，只含设了预算（正整数）的分类
@@ -1394,6 +1584,12 @@ export function createStore(storage) {
     emptyTrash,
     getSettings,
     updateSettings,
+    getLock,
+    setLock,
+    verifyPin,
+    clearLock,
+    getReminder,
+    setReminder,
     getCategoryBudgets,
     setCategoryBudget,
     exportJSON,
