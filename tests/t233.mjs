@@ -1,6 +1,6 @@
 // T-233 设置页分页：5 个页签（账本/偏好/安全与提醒/数据/关于），同一时刻只渲染当前页组，页签切换不改 URL、不新增历史
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, settingsTab } from './e2e.mjs';
+import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, settingsTab, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 300, 'transport', now.date, '地铁', '现金')];
@@ -77,9 +77,9 @@ try {
 
   await test('5', '页签内交互仍可用：切换到偏好页改深色主题生效并写回，切回浅色', async () => {
     await settingsTab(page, 'prefs');
-    await page.locator('[data-testid="theme-select"]').selectOption('dark');
+    await pickOption(page, 'theme-select', 'dark');
     eq(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'dark', 'dark applied');
-    await page.locator('[data-testid="theme-select"]').selectOption('light');
+    await pickOption(page, 'theme-select', 'light');
     eq(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light', 'light applied');
     eq((await page.evaluate(() => location.hash)), '#/settings', 'hash unchanged after interaction');
   });

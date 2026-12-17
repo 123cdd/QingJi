@@ -1,6 +1,6 @@
 // T-206 明细页：js/views/list.js（按日分组、月份切换、搜索、编辑对话框、删除二次确认）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, seedRecords, rec, shanghaiNow, shiftMonth, pad2, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, seedRecords, rec, shanghaiNow, shiftMonth, pad2, waitHash, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const prev = shiftMonth(now.year, now.month, -1);
@@ -66,10 +66,10 @@ try {
     await firstRow.tap();
     await page.locator('[data-testid="edit-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
     eq(await page.locator('[data-testid="edit-amount"]').inputValue(), '25.00');
-    eq(await page.locator('[data-testid="edit-category"]').inputValue(), 'food');
+    eq(await page.locator('[data-testid="edit-category"]').getAttribute('data-value'), 'food');
     eq(await page.locator('[data-testid="edit-note"]').inputValue(), '火锅');
     await fill(page, 'edit-amount', '30');
-    await page.locator('[data-testid="edit-category"]').selectOption('travel');
+    await pickOption(page, 'edit-category', 'travel');
     await tap(page, 'edit-save');
     await page.locator('[data-testid="edit-dialog"]').waitFor({ state: 'hidden', timeout: 5000 });
     const t = await firstRow.innerText();

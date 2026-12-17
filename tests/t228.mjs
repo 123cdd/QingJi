@@ -1,6 +1,6 @@
 // T-228 安全锁 + 记账提醒 + 桌面快捷记账：PIN 锁（盐+SHA-256，不明文）、启动锁屏；每日提醒设置；manifest shortcuts + ?shortcut= 参数直达记一笔
 import { suite, test, finish, assert, eq, read } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeSettings, settingsTab } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeSettings, settingsTab, pickTime } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 300, 'transport', now.date, '地铁', '现金')];
@@ -64,8 +64,7 @@ try {
     await context.grantPermissions(['notifications'], { origin: new URL(url).origin });
     await settingsTab(page, 'security');
     await page.locator('[data-testid="reminder-toggle"]').check();
-    await page.locator('[data-testid="reminder-time"]').fill('21:30');
-    await page.locator('[data-testid="reminder-time"]').dispatchEvent('change');
+    await pickTime(page, 'reminder-time', '21:30');
     await page.waitForTimeout(300);
     const s1 = await storeSettings(page);
     eq(s1.reminder?.enabled, true, 'enabled');

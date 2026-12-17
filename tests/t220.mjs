@@ -1,6 +1,6 @@
 // T-220 转账：记一笔页新增「转账」类型（从→到两个账户，不计收支），列表行标识转账，统计与账户余额正确
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeList } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeList, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 300, 'transport', now.date, '地铁', '现金'), rec('a2', 'income', 500000, 'salary', now.date, '工资', '微信')];
@@ -28,8 +28,8 @@ try {
   await test('2', '保存转账 300.00 现金→微信：记录 kind=transfer、toAccount=微信、无分类；列表行标「转账」且金额不带正负号', async () => {
     const key = (k) => page.locator(`[data-testid="keypad"] [data-key="${k}"]`).first().tap();
     for (const k of ['3', '0', '0']) await key(k);
-    await page.locator('[data-testid="transfer-from"]').selectOption('现金');
-    await page.locator('[data-testid="transfer-to"]').selectOption('微信');
+    await pickOption(page, 'transfer-from', '现金');
+    await pickOption(page, 'transfer-to', '微信');
     await tap(page, 'save');
     const list = await storeList(page);
     const t = list.find((r) => r.kind === 'transfer');
@@ -83,7 +83,7 @@ try {
     eq((await storeList(page)).find((r) => r.kind === 'transfer').amountCents, 5000, 'updated');
     await page.locator('[data-testid="record-row"][data-kind="transfer"]').click();
     await page.locator('[data-testid="edit-dialog"]').waitFor();
-    await page.locator('[data-testid="edit-to"]').selectOption('现金');
+    await pickOption(page, 'edit-to', '现金');
     await tap(page, 'edit-save');
     assert(/[\u4e00-\u9fa5]/.test(await text(page, 'edit-error')), 'chinese error');
     await tap(page, 'edit-cancel');

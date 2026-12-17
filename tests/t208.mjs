@@ -1,7 +1,7 @@
 // T-208 设置页：预算、分类管理、主题、货币符号、导出 JSON/CSV、导入、清空
 import { readFile } from 'node:fs/promises';
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, storeBudget, storeSettings, storeCategories, seedRecords, rec, shanghaiNow, pad2, waitHash, settingsTab } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, storeBudget, storeSettings, storeCategories, seedRecords, rec, shanghaiNow, pad2, waitHash, settingsTab, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const d = (day) => `${now.year}-${pad2(now.month)}-${pad2(day)}`;
@@ -35,7 +35,7 @@ try {
     await page.locator('[data-testid="icon-picker"]').first().waitFor();
     await fill(page, 'cat-name', '咖啡');
     await page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="food"]').first().tap();
-    await page.locator('[data-testid="cat-kind"]').selectOption('expense');
+    await pickOption(page, 'cat-kind', 'expense');
     await tap(page, 'cat-add-save');
     await expectCount(page, '[data-testid="cat-item"][data-id^="c-"]', 1);
     assert((await page.locator('[data-testid="cat-item"][data-id^="c-"]').innerText()).includes('咖啡'));
@@ -60,21 +60,21 @@ try {
   await test('4', '主题：dark/light 写入 <html data-theme>，auto 移除属性；刷新后保持', async () => {
     const attr = () => page.evaluate(() => document.documentElement.getAttribute('data-theme'));
     await settingsTab(page, 'prefs');
-    await page.locator('[data-testid="theme-select"]').selectOption('dark');
+    await pickOption(page, 'theme-select', 'dark');
     eq(await attr(), 'dark');
     eq((await storeSettings(page)).theme, 'dark');
     await page.reload({ waitUntil: 'load' });
     eq(await attr(), 'dark');
     await settingsTab(page, 'prefs');
-    await page.locator('[data-testid="theme-select"]').selectOption('light');
+    await pickOption(page, 'theme-select', 'light');
     eq(await attr(), 'light');
-    await page.locator('[data-testid="theme-select"]').selectOption('auto');
+    await pickOption(page, 'theme-select', 'auto');
     eq(await attr(), null);
   });
 
   await test('5', '货币符号：切换为 $ 后明细页金额使用 $', async () => {
     await settingsTab(page, 'prefs');
-    await page.locator('[data-testid="currency-select"]').selectOption('$');
+    await pickOption(page, 'currency-select', '$');
     eq((await storeSettings(page)).currency, '$');
     await tap(page, 'tab-list');
     await waitHash(page, '#/list');
@@ -82,7 +82,7 @@ try {
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
     await settingsTab(page, 'prefs');
-    await page.locator('[data-testid="currency-select"]').selectOption('¥');
+    await pickOption(page, 'currency-select', '¥');
   });
 
   await test('6', '导出 JSON / CSV：下载文件内容正确', async () => {

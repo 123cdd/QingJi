@@ -150,6 +150,52 @@ export async function settingsTab(page, name) {
   await page.waitForTimeout(220); // let tab highlight color transition settle before screenshots / visual checks
 }
 
+// T-234: custom option picker — tap the trigger button (data-testid) and choose an option in the picker sheet.
+export async function pickOption(page, trigger, value) {
+  await page.locator(`[data-testid="${trigger}"]`).first().tap();
+  const sheet = page.locator('[data-testid="picker-sheet"]');
+  await sheet.first().waitFor({ state: 'visible', timeout: 5000 });
+  await sheet.locator(`[data-testid="picker-option"][data-value="${value}"]`).first().tap();
+  await sheet.first().waitFor({ state: 'detached', timeout: 5000 });
+}
+
+// T-235: custom date picker — tap trigger, navigate to the target month (YYYY-MM-DD), tap the day cell.
+export async function pickDate(page, trigger, iso) {
+  const target = iso.slice(0, 7);
+  await page.locator(`[data-testid="${trigger}"]`).first().tap();
+  const sheet = page.locator('[data-testid="date-picker"]');
+  await sheet.first().waitFor({ state: 'visible', timeout: 5000 });
+  for (let i = 0; i < 240; i += 1) {
+    const cur = await sheet.first().getAttribute('data-month');
+    if (cur === target) break;
+    await sheet.locator(`[data-testid="date-${cur < target ? 'next' : 'prev'}-month"]`).first().tap();
+    await page.waitForFunction(
+      ([prev]) => {
+        const s = document.querySelector('[data-testid="date-picker"]');
+        return !s || s.getAttribute('data-month') !== prev;
+      },
+      [cur],
+      { timeout: 5000 },
+    );
+  }
+  const cur = await sheet.first().getAttribute('data-month');
+  assert(cur === target, `date picker should reach ${target}, got ${cur}`);
+  await sheet.locator(`[data-testid="date-day"][data-date="${iso}"]`).first().tap();
+  await sheet.first().waitFor({ state: 'detached', timeout: 5000 });
+}
+
+// T-235: custom time picker — tap trigger, choose hour + minute, confirm.
+export async function pickTime(page, trigger, hhmm) {
+  const [hour, minute] = hhmm.split(':').map(Number);
+  await page.locator(`[data-testid="${trigger}"]`).first().tap();
+  const sheet = page.locator('[data-testid="time-picker"]');
+  await sheet.first().waitFor({ state: 'visible', timeout: 5000 });
+  await sheet.locator(`[data-testid="time-hour"][data-value="${hour}"]`).first().tap();
+  await sheet.locator(`[data-testid="time-minute"][data-value="${minute}"]`).first().tap();
+  await sheet.locator('[data-testid="time-ok"]').first().tap();
+  await sheet.first().waitFor({ state: 'detached', timeout: 5000 });
+}
+
 // ---- store helpers: talk to the app's public store API inside the page ----
 export const storeList = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).listRecords(); });
 export const storeCategories = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getCategories(); });

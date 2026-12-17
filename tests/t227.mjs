@@ -1,6 +1,6 @@
 // T-227 资产走势 + 分类预算：统计页新增「净资产」卡片（近 12 个月月末净资产折线）与「分类预算」卡片（每个设了预算的分类一条进度），分类预算可设置/清除
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, pad2, shiftMonth } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, pad2, shiftMonth, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const ym = (delta) => { const m = shiftMonth(now.year, now.month, delta); return `${m.year}-${pad2(m.month)}`; };
@@ -47,13 +47,13 @@ try {
     eq(await card.locator('[data-testid="cat-budget-row"]').count(), 0, 'empty');
     await tap(page, 'cat-budget-open');
     await page.locator('[data-testid="cat-budget-dialog"]').waitFor();
-    await page.locator('[data-testid="cat-budget-category"]').selectOption('food');
+    await pickOption(page, 'cat-budget-category', 'food');
     await fill(page, 'cat-budget-amount', '100');
     await tap(page, 'cat-budget-save');
     await page.locator('[data-testid="cat-budget-dialog"]').waitFor({ state: 'detached' });
     await tap(page, 'cat-budget-open');
     await page.locator('[data-testid="cat-budget-dialog"]').waitFor();
-    await page.locator('[data-testid="cat-budget-category"]').selectOption('transport');
+    await pickOption(page, 'cat-budget-category', 'transport');
     await fill(page, 'cat-budget-amount', '50');
     await tap(page, 'cat-budget-save');
     await page.locator('[data-testid="cat-budget-dialog"]').waitFor({ state: 'detached' });
@@ -78,7 +78,7 @@ try {
     await page.locator('[data-testid="cat-budget-row"][data-category="food"]').waitFor();
     await tap(page, 'cat-budget-open');
     await page.locator('[data-testid="cat-budget-dialog"]').waitFor();
-    await page.locator('[data-testid="cat-budget-category"]').selectOption('food');
+    await pickOption(page, 'cat-budget-category', 'food');
     await fill(page, 'cat-budget-amount', '');
     await tap(page, 'cat-budget-save');
     await page.locator('[data-testid="cat-budget-dialog"]').waitFor({ state: 'detached' });

@@ -1,6 +1,6 @@
 // T-216 设置页 2.0：概览头卡、分组列表（图标行）、预算摘要、账户管理弹层（初始余额 → 余额）、分类图标选择器、关于（版本/存储占用）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeCategories, settingsTab } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeCategories, settingsTab, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 300, 'transport', now.date, '地铁', '现金'), rec('a2', 'expense', 1250, 'food', now.date, '午饭', '微信')];
@@ -89,7 +89,7 @@ try {
     await page.waitForTimeout(150);
     eq(await picked.getAttribute('aria-pressed'), 'true', 'picked option is pressed');
     await fill(page, 'cat-name', '咖啡');
-    await page.locator('[data-testid="cat-kind"]').selectOption('expense');
+    await pickOption(page, 'cat-kind', 'expense');
     await page.locator('[data-testid="cat-add-save"]').first().tap();
     await page.waitForTimeout(300);
     const item = page.locator('[data-testid="cat-item"][data-id^="c-"]');

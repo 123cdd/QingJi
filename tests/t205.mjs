@@ -1,6 +1,6 @@
 // T-205 记一笔页：js/keypad.js（纯状态机）+ js/views/add.js（自定义键盘、分类网格、备注/账户/日期、保存）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, shanghaiNow, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, shanghaiNow, waitHash, pickDate } from './e2e.mjs';
 
 const tryImport = async (p) => {
   try {
@@ -84,17 +84,21 @@ try {
     eq(await pressed('food'), 'true', 'switching kind resets selection to the first category');
   });
 
-  await test('4', '备注输入框、四个账户 chip（点选 aria-pressed=true）、日期 input[type=date] 默认今天（Asia/Shanghai）', async () => {
+  await test('4', '备注输入框、四个账户 chip（点选 aria-pressed=true）、自定义日期选择器默认今天（Asia/Shanghai）', async () => {
     await fill(page, 'note', '午饭');
     eq(await page.locator('[data-testid="note"]').inputValue(), '午饭');
     await expectCount(page, '[data-testid="account"]', 4);
     await page.locator('[data-testid="account"][data-id="微信"]').first().tap();
     eq(await page.locator('[data-testid="account"][data-id="微信"]').getAttribute('aria-pressed'), 'true');
     const date = page.locator('[data-testid="date"]');
-    eq(await date.getAttribute('type'), 'date');
-    eq(await date.inputValue(), shanghaiNow().date);
-    await date.fill('2026-12-01');
-    eq(await date.inputValue(), '2026-12-01');
+    eq(await date.getAttribute('data-value'), shanghaiNow().date);
+    assert((await date.innerText()).includes('今天'), 'date shows 今天');
+    await date.tap();
+    await page.locator('[data-testid="date-picker"]').waitFor({ state: 'visible', timeout: 5000 });
+    eq(await page.locator('[data-testid="date-picker"]').getAttribute('data-month'), shanghaiNow().monthKey);
+    await tap(page, 'date-cancel');
+    await page.locator('[data-testid="date-picker"]').waitFor({ state: 'detached', timeout: 5000 });
+    eq(await date.getAttribute('data-value'), shanghaiNow().date, 'cancel keeps date');
   });
 
   await test('5', '保存：金额>0 时写入 store（金额/分类/日期/备注/账户）并提示“已记”，键盘复位；金额为 0 时提示“金额”且不写入', async () => {
@@ -102,7 +106,7 @@ try {
     for (const k of ['1', '2', '.', '5', '0']) await key(k);
     await fill(page, 'note', '午饭');
     await page.locator('[data-testid="account"][data-id="微信"]').first().tap();
-    await page.locator('[data-testid="date"]').fill('2026-12-01');
+    await pickDate(page, 'date', '2026-12-01');
     const lastToast = () => page.locator('[data-testid="toast"]').last().innerText();
     await tap(page, 'save');
     assert((await lastToast()).includes('已记'), 'toast after save');

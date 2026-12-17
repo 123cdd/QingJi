@@ -1,6 +1,6 @@
 // T-222 周期记账：设置页可添加/删除周期规则（每日/每周/每月），应用启动时把到期的一次性补记为普通记录（带 ruleId，幂等）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, pickOption } from './e2e.mjs';
 
 const now = shanghaiNow();
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -32,10 +32,10 @@ try {
     await tap(page, 'rule-add');
     await page.locator('[data-testid="rule-dialog"]').waitFor();
     await fill(page, 'rule-amount', '1500');
-    await page.locator('[data-testid="rule-category"]').selectOption('house');
-    await page.locator('[data-testid="rule-account"]').selectOption('现金');
+    await pickOption(page, 'rule-category', 'house');
+    await pickOption(page, 'rule-account', '现金');
     await fill(page, 'rule-note', '房租');
-    await page.locator('[data-testid="rule-freq"]').selectOption('monthly');
+    await pickOption(page, 'rule-freq', 'monthly');
     await fill(page, 'rule-day', '1');
     await tap(page, 'rule-save');
     await page.locator('[data-testid="rule-dialog"]').waitFor({ state: 'detached' });
@@ -80,7 +80,7 @@ try {
     await tap(page, 'rule-add');
     await page.locator('[data-testid="rule-dialog"]').waitFor();
     await fill(page, 'rule-amount', '20');
-    await page.locator('[data-testid="rule-freq"]').selectOption('weekly');
+    await pickOption(page, 'rule-freq', 'weekly');
     await fill(page, 'rule-day', '1');
     await tap(page, 'rule-save');
     await page.locator('[data-testid="rule-dialog"]').waitFor({ state: 'detached' });

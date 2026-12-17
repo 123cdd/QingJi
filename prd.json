@@ -933,6 +933,60 @@
         "log": "runs/T-233-20261217-145300/verify.log",
         "seconds": 79.1
       }
+    },
+    {
+      "id": "T-234",
+      "title": "自定义选择器：全站原生 <select> 弹窗替换为应用内选择面板（picker-sheet）",
+      "priority": 1,
+      "allowed_paths": [
+        "js/ui.js",
+        "js/views/add.js",
+        "js/views/list.js",
+        "js/views/stats.js",
+        "js/views/settings.js",
+        "css/app.css",
+        "js/icons.js"
+      ],
+      "verify": "node tests/t234.mjs",
+      "acceptance": [
+        "js/ui.js 提供统一的选择面板组件：底部/对话框形式，选项列表项触控区 ≥44px，带取消与遮罩/返回关闭，aria-selected 标注当前值",
+        "触发按钮保留原 data-testid，带 data-value 当前值与可见标签、aria-haspopup=dialog；点击打开面板，选中后才回调并更新值",
+        "全站（记一笔转账、明细编辑、统计预算、设置页签/规则/分类/外观/货币）不再出现原生 <select>，行为与旧下拉一致",
+        "取消、遮罩、安卓返回键关闭面板且不改变当前值；面板无横向溢出、深色主题下样式正常",
+        "tests/t234.mjs 全部通过（含改后的 t206/t208/t216/t220/t222/t227/t233 相关选择器断言）"
+      ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T09:04:30.574Z",
+        "exitCode": 0,
+        "log": "runs/T-234-20261217-170411/verify.log",
+        "seconds": 19.2
+      }
+    },
+    {
+      "id": "T-235",
+      "title": "自定义日期/时间选择器：替换 <input type=\"date\"> / <input type=\"time\"> 系统弹窗",
+      "priority": 1,
+      "allowed_paths": [
+        "js/ui.js",
+        "js/views/add.js",
+        "js/views/list.js",
+        "js/views/stats.js",
+        "js/views/settings.js",
+        "css/app.css",
+        "js/icons.js"
+      ],
+      "verify": "node tests/t235.mjs",
+      "acceptance": [
+        "日期选择器：月历面板 data-month=YYYY-MM，可翻上月/下月，今天用 aria-current=date 标注，支持取消、清空（rule-until）与点选日期回调",
+        "时间选择器：24 小时 + 60 分钟列表，确认/取消按钮，选择 21:30 后触发按钮与表单值一致",
+        "记一笔日期、明细编辑日期、周期规则截止日期、记账提醒时间都用自定义控件，触发按钮保留原 data-testid 与 data-value",
+        "全站不再出现原生 <input type=\"date\"> / <input type=\"time\">；面板无横向溢出、控件 ≥44px，深色主题可用",
+        "tests/t235.mjs 全部通过（含改后的 t205/t228 相关日期/时间断言）"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
