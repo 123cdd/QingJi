@@ -109,7 +109,7 @@ suite('T-230', '存储适配层');
   const app = await launchApp();
   try {
     const { page } = app;
-    await test('5', 'createStorageFacade：load 预填内存、getItem 同步返回、setItem 立即可读并触发 save（合并）、flush 后 save 收到最终值、removeItem 生效、save 抛错时 onError 被调用且不抛出', async () => {
+    await test('5', 'createStorageFacade：ready 后 load 预填内存、getItem 同步返回、setItem 立即可读并触发 save（合并）、flush 后 save 收到最终值、removeItem 生效、save 抛错时 onError 被调用且不抛出', async () => {
       const r = await page.evaluate(async () => {
         const { createStorageFacade } = await import('/js/storage.js');
         const saves = [];
@@ -119,6 +119,7 @@ suite('T-230', '存储适配层');
           save: async (map) => { saves.push(JSON.stringify([...map])); },
           onError: () => { errors += 1; },
         });
+        await f.ready;
         const pre = f.getItem('pre');
         const missing = f.getItem('nope');
         f.setItem('a', 'x');

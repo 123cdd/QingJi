@@ -19,11 +19,14 @@ export function createStorageFacade({ load, save, onError, debounceMs = 30 }) �
   getItem(key): string | null,   // 同步；启动时由 await load() 预填内存（load 返回 { [key]: string }）
   setItem(key, value): void,    // 同步写入内存并标记脏；防抖 debounceMs 后调用一次 save(map)（多次写合并为一次）
   removeItem(key): void,
-  flush(): Promise<void>,       // 立即把未保存的改动落盘；无脏数据时直接 resolve；不要重复 save
+  flush(): Promise<void>,       // 立即把未保存的改动落盘；返回的 Promise 在 save 完成后 resolve；无脏数据时直接 resolve；不要重复 save
+  ready: Promise<void>,          // load 已应用（成功或失败）后 resolve，永不 reject；load 完成前的 setItem/removeItem 不得被 load 覆盖
   readonly kind: string,
 }
 // save 抛错：调用 onError(err) 一次，门面本身不抛；内存里的值保留，下次 flush 重试
 // load 抛错或返回非法数据：onError(err)，以空映射启动
+// 注意：load 返回普通对象 { [key]: string }；save 收到的是 Map（测试里用 [...map] 展开成 [[key, value], ...]），
+// 一次 flush 只调用一次 save，且 map 必须是 flush 时的最终内容（删除的键不在其中）
 
 // 2) 启动入口：按环境选择后端
 export async function createAppStorage(win = window) → storage（localStorage 形状，额外带 flush()/kind）
@@ -39,7 +42,7 @@ export async function createAppStorage(win = window) → storage（localStorage 
 
 ## 必须做到
 
-1. `js/store.js`：`createStore(storage)` 只通过传入的 `storage` 读写，不再直接引用 `window.localStorage`（模块内任何直接访问 localStorage 的地方都要改成用参数；没有参数时才退回 `window.localStorage`，供测试里 `createStore(window.localStorage)` 的既有用法继续可用）。所有现有测试（t201～t229）不得变化。
+1. `js/store.js`：`createStore(storage)` 只通过传入的 `storage` 读写，模块内不得有代码级 `window.localStorage` 引用。**无参时保持纯内存存储（t202 要求），不要退回 window.localStorage**。所有现有测试（t201～t229）不得变化。
 2. `js/app.js`：`boot()` 改为 `const storage = await createAppStorage(); const store = createStore(storage);`，其余启动流程（主题、应用锁、路由、`?shortcut=`、提醒）不变；`__QINGJI_STORAGE_KIND__` 必须在 `load` 事件前设置好（launchApp 在 load 后立刻读取）。
 3. 可靠落盘：门面 `flush()` 挂到 `pagehide` 与 `visibilitychange → hidden`（原生 App 切后台/被杀前保存）；`debounceMs` ≤ 50。
 4. 原生桥的动态 import 路径固定为 `'./native-bridge.js'`（相对 `js/storage.js`）；该文件由 T-231 生成，本卡不创建它。浏览器环境下绝不能去加载它。
