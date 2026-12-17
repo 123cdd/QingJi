@@ -33,10 +33,11 @@ try {
     assert((await text(page, 'home-date')).includes(`${now.month}月`), `date: ${await text(page, 'home-date')}`);
   });
 
-  await test('2', '本月概览：支出 203.00、收入 5000.00、结余 4797.00；今日支出 15.50；有较上月对比', async () => {
-    assert((await text(page, 'home-month-expense')).includes('203.00'), `expense: ${await text(page, 'home-month-expense')}`);
+  await test('2', '本月概览：支出 15.50（上月 b1 不计）、收入 5000.00、结余 4984.50；今日支出 15.50；有较上月对比', async () => {
+    assert((await text(page, 'home-month-expense')).includes('15.50'), `expense: ${await text(page, 'home-month-expense')}`);
+    assert(!(await text(page, 'home-month-expense')).includes('203.00'), 'last month excluded');
     assert((await text(page, 'home-month-income')).includes('5000.00'), 'income');
-    assert((await text(page, 'home-month-balance')).includes('4797.00'), `balance: ${await text(page, 'home-month-balance')}`);
+    assert((await text(page, 'home-month-balance')).includes('4984.50'), `balance: ${await text(page, 'home-month-balance')}`);
     assert((await text(page, 'home-today-expense')).includes('15.50'), `today: ${await text(page, 'home-today-expense')}`);
     assert((await text(page, 'home-expense-delta')).includes('上月'), `delta: ${await text(page, 'home-expense-delta')}`);
     await shot(page, 't229-home');
