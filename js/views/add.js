@@ -15,7 +15,7 @@
 // 标签（T-225）：备注 / 日期下方有“标签”区：输入框里回车或点“添加”把标签加成 chip（点 chip 移除），再往下是历史标签的建议（点一下添加）。
 //       最多 6 个、每个不超过 10 个字，超出时提示“标签最多 6 个 / 标签不能超过 10 个字”并且不加入；保存时随记录写入 tags。
 //       “保存”同时清空标签，“再记一笔”保留标签（与备注一致）；点“最近”记录回填时也带回它的标签。
-import { h, mountView, clear, todayISO, openModal, openPicker, pickerTrigger, setPickerTrigger } from '../ui.js';
+import { h, mountView, clear, todayISO, openModal, openPicker, openDatePicker, pickerTrigger, setPickerTrigger } from '../ui.js';
 import { formatAmount } from '../money.js';
 import { createAmountInput } from '../keypad.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
@@ -132,7 +132,8 @@ export function mount(container, ctx) {
   const keypad = createAmountInput();
   // account：支出 / 收入的账户 chip 选中项（可为空）；from / to：转账的转出 / 转入账户（只在转账类型下有意义）
   // tags：当前表单已添加的标签（字符串数组，顺序即加入顺序）
-  const state = { kind: 'expense', categoryId: '', account: '', from: '', to: '', tags: [] };
+  // date：当前表单的日期（ISO，默认今天），保存时写入记录的 date
+  const state = { kind: 'expense', categoryId: '', account: '', from: '', to: '', tags: [], date: todayISO() };
   const currency = ctx.settings().currency || '¥';
   let popTimer = 0;
   // 两个保存键都是 submit：点“再记一笔”时先记下模式，提交时读取并复位
@@ -217,10 +218,22 @@ export function mount(container, ctx) {
     'aria-label': '备注',
   });
   const notePill = h('label', { class: 'add-pill add-note' }, iconEl('pencil'), noteEl);
-  // 日期：胶囊上显示“今天 / 12月3日 周三”，原生 date 输入框透明地铺满胶囊（点击任意位置打开系统日期选择器）
-  const dateEl = h('input', { type: 'date', 'data-testid': 'date', value: todayISO(), 'aria-label': '日期' });
-  const dateText = h('span', { class: 'date-text' }, '今天');
-  const datePill = h('label', { class: 'add-pill add-date' }, iconEl('calendar'), dateText, dateEl);
+  // 日期：胶囊上显示“今天 / 12月3日 周三”，整颗胶囊是按钮，点击打开应用内自绘的日期选择器（T-235）
+  const dateText = h('span', { class: 'date-text' }, dateLabel(state.date));
+  const dateEl = h(
+    'button',
+    {
+      type: 'button',
+      class: 'add-pill add-date add-date-trigger',
+      'data-testid': 'date',
+      'data-value': state.date,
+      'aria-haspopup': 'dialog',
+      'aria-label': '日期',
+      onclick: openDatePickerForAdd,
+    },
+    iconEl('calendar'),
+    dateText,
+  );
   // 标签（T-225）：一行“输入胶囊 + 添加按钮”，下面是已添加的标签 chip（点一下移除）和历史标签建议（点一下添加）。
   // chip 本身就是按钮（整颗可点移除），所以 × 只是 chip 里的一个装饰，不另外嵌按钮
   const tagInputEl = h('input', {
@@ -439,7 +452,7 @@ export function mount(container, ctx) {
       if (category) parts.push(category.name);
       if (state.account) parts.push(state.account);
     }
-    parts.push(dateLabel(dateEl.value));
+    parts.push(dateLabel(state.date));
     clear(heroSummary);
     parts.forEach((part, index) => {
       if (index) heroSummary.appendChild(h('span', { class: 'sep', 'aria-hidden': 'true' }, '·'));
@@ -890,7 +903,26 @@ export function mount(container, ctx) {
   }
 
   function renderDateLabel() {
-    dateText.textContent = dateLabel(dateEl.value);
+    dateText.textContent = dateLabel(state.date);
+  }
+
+  // 设置日期：同步 state、触发按钮的 data-value、胶囊文案与头卡摘要
+  function setDate(iso) {
+    state.date = iso || todayISO();
+    dateEl.dataset.value = state.date;
+    renderDateLabel();
+    renderSummary();
+  }
+
+  // 打开应用内日期选择器：选中后回调 setDate；取消 / 遮罩 / 返回键不改值
+  function openDatePickerForAdd() {
+    openDatePicker({
+      title: '选择日期',
+      value: state.date,
+      onPick: (iso) => {
+        if (iso) setDate(iso);
+      },
+    });
   }
 
   // ---------- 标签 ----------
@@ -987,8 +1019,7 @@ export function mount(container, ctx) {
     state.tags = Array.isArray(record.tags) ? [...record.tags] : [];
     tagInputEl.value = '';
     renderTags();
-    dateEl.value = todayISO();
-    renderDateLabel();
+    setDate(todayISO());
     popAmount();
   }
 
@@ -1011,7 +1042,7 @@ export function mount(container, ctx) {
         amountCents,
         // 转账没有分类，转出 / 转入账户分别写入 account / toAccount
         categoryId: transfer ? '' : state.categoryId,
-        date: dateEl.value,
+        date: state.date,
         note: noteEl.value.trim(),
         account: transfer ? state.from : state.account,
         toAccount: transfer ? state.to : '',
@@ -1046,15 +1077,6 @@ export function mount(container, ctx) {
     renderTags();
   }
 
-  dateEl.addEventListener('input', () => {
-    renderDateLabel();
-    renderSummary();
-  });
-  dateEl.addEventListener('change', () => {
-    renderDateLabel();
-    renderSummary();
-  });
-
   // ---------- 挂载 ----------
   mountView(
     container,
@@ -1078,7 +1100,7 @@ export function mount(container, ctx) {
         blocks,
         categoryGrid,
         transferRow,
-        h('div', { class: 'add-fields' }, notePill, datePill),
+        h('div', { class: 'add-fields' }, notePill, dateEl),
         tagBlock,
         accountRow,
         dock,

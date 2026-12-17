@@ -1,6 +1,6 @@
 // js/ui.js — 界面工具库
 // 导出：h, clear, mountView, setAmountText, toast, openModal, openHistoryLayer, confirmDialog, closeAllModals,
-//       openPicker, pickerTrigger, setPickerTrigger, todayISO, formatMoney（转发自 money.js）
+//       openPicker, pickerTrigger, setPickerTrigger, openDatePicker, openTimePicker, formatDateText, todayISO, formatMoney（转发自 money.js）
 // 约定：模块顶层不访问 document / window（Node 可直接 import），所有 DOM 操作都在函数调用时进行。
 //
 // 模态框与安卓返回键：每个模态框打开时 pushState 一条 { modal: true } 历史记录，因此返回键只会关闭栈顶的模态框，
@@ -537,8 +537,316 @@ export function setPickerTrigger(trigger, value, label) {
 
 // ---------- 其他工具 ----------
 
-// 本地时区的今天，格式 YYYY-MM-DD（用于 <input type="date"> 的默认值）
+// 本地时区的今天，格式 YYYY-MM-DD（用于日期选择器与「记一笔」的默认日期）
 export function todayISO(date = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// ---------- 自定义日期 / 时间选择器（T-235）----------
+//
+// 替代系统原生的日期 / 时间弹窗：全部用普通按钮自绘，沿用 openModal（picker-sheet 面板、返回键 / 遮罩关闭、
+// 嵌套模态框栈）与 T-234 的 .picker-* 视觉体系。日期面板：月历 7 列网格（周一开头），点日期格即选中并关闭；
+// 时间面板：小时（24 个）与分钟（60 个）两列可滚动网格，点「确定」才生效，取消 / 遮罩 / 返回键不改值。
+
+const WEEKDAY_SHORT = ['日', '一', '二', '三', '四', '五', '六'];
+// 月历表头（周一开头，与中文日历习惯一致）：一 二 三 四 五 六 日
+const CALENDAR_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+
+function pad2Number(value) {
+  return String(value).padStart(2, '0');
+}
+
+function parseISODateValue(value) {
+  const text = value === null || value === undefined ? '' : String(value).trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return { year, month, day, iso: `${match[1]}-${match[2]}-${match[3]}` };
+}
+
+function parseTimeValue(value) {
+  const text = value === null || value === undefined ? '' : String(value).trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return { hour, minute };
+}
+
+/**
+ * 把 ISO 日期（YYYY-MM-DD）格式化成界面文案：今天 / M月D日 周X / YYYY年M月D日 周X。
+ * 空值返回空串；非法输入原样返回。
+ * @param {string} iso
+ * @returns {string}
+ */
+export function formatDateText(iso) {
+  if (!iso) return '';
+  const parsed = parseISODateValue(iso);
+  if (!parsed) return String(iso);
+  if (parsed.iso === todayISO()) return '今天';
+  const { year, month, day } = parsed;
+  const date = new Date(year, month - 1, day);
+  const monthDay = `${month}月${day}日 周${WEEKDAY_SHORT[date.getDay()]}`;
+  return year === new Date().getFullYear() ? monthDay : `${year}年${monthDay}`;
+}
+
+/**
+ * 应用内自绘的日期选择器（替代原生日期输入框）。
+ * 面板带 data-testid="date-picker" 与 data-month="YYYY-MM"；标题 / 月份条显示 `${year}年${month}月`；
+ * 上 / 下月按钮切换月份（跨年可用）；每页渲染该月全部日期格（data-testid="date-day"、data-date="YYYY-MM-DD"，
+ * 今天那格带 aria-current="date"）。点日期格 → 回调 onPick(iso) 并关闭；取消 / 遮罩 / 返回键不改值。
+ * clearable 为 true 时显示「清空」按钮（data-testid="date-clear"）：回调 onPick('') 并关闭。
+ * @param {object} options
+ * @param {string} [options.value=''] 当前值（YYYY-MM-DD，可为空）；决定打开时的初始月份与选中高亮
+ * @param {Function} [options.onPick] 选中回调：日期格传 ISO 字符串，清空传 ''
+ * @param {string} [options.title='选择日期'] 面板标题
+ * @param {boolean} [options.clearable=false] 是否允许清空
+ * @returns {{ el: HTMLElement, backdrop: HTMLElement, close: Function }} openModal 的返回对象
+ */
+export function openDatePicker({ value = '', onPick, title = '选择日期', clearable = false } = {}) {
+  const todayParsed = parseISODateValue(todayISO()) || { year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate() };
+  const todayText = `${todayParsed.year}-${pad2Number(todayParsed.month)}-${pad2Number(todayParsed.day)}`;
+  const initial = parseISODateValue(value);
+  const selectedIso = initial ? initial.iso : '';
+  let viewYear = initial ? initial.year : todayParsed.year;
+  let viewMonth = initial ? initial.month : todayParsed.month;
+  const titleId = `qingji-date-title-${(titleSeq += 1)}`;
+  let modal = null;
+
+  const monthLabel = h('span', { class: 'date-nav-label', 'aria-live': 'polite' });
+  const grid = h('div', { class: 'date-grid', role: 'grid', 'aria-labelledby': titleId });
+  const weekdays = h(
+    'div',
+    { class: 'date-weekdays', 'aria-hidden': 'true' },
+    ...CALENDAR_WEEKDAYS.map((name) => h('span', { class: 'date-weekday' }, name)),
+  );
+
+  function pick(iso) {
+    // 先回调（由调用方更新触发按钮与保存状态），再关闭面板；取消 / 遮罩 / 返回键不经过这里
+    if (typeof onPick === 'function') onPick(iso);
+    modal.close(iso);
+  }
+
+  function renderMonth() {
+    monthLabel.textContent = `${viewYear}年${viewMonth}月`;
+    if (modal && modal.el) modal.el.dataset.month = `${viewYear}-${pad2Number(viewMonth)}`;
+    const firstWeekday = new Date(viewYear, viewMonth - 1, 1).getDay(); // 0=周日
+    const leading = (firstWeekday + 6) % 7; // 周一开头需要的前置空格数
+    const totalDays = new Date(viewYear, viewMonth, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < leading; i += 1) cells.push(h('span', { class: 'date-cell-blank', 'aria-hidden': 'true' }));
+    for (let day = 1; day <= totalDays; day += 1) {
+      const iso = `${viewYear}-${pad2Number(viewMonth)}-${pad2Number(day)}`;
+      const isToday = iso === todayText;
+      const isSelected = iso === selectedIso;
+      cells.push(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `date-day${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`,
+            'data-testid': 'date-day',
+            'data-date': iso,
+            'aria-label': `${viewYear}年${viewMonth}月${day}日`,
+            ...(isToday ? { 'aria-current': 'date' } : {}),
+            'aria-pressed': isSelected ? 'true' : 'false',
+            onclick: () => pick(iso),
+          },
+          String(day),
+        ),
+      );
+    }
+    grid.replaceChildren(...cells);
+  }
+
+  function shiftMonth(delta) {
+    const index = viewYear * 12 + (viewMonth - 1) + delta;
+    viewYear = Math.floor(index / 12);
+    viewMonth = (((index % 12) + 12) % 12) + 1;
+    renderMonth();
+  }
+
+  const prevBtn = h(
+    'button',
+    { type: 'button', class: 'date-nav-btn', 'data-testid': 'date-prev-month', 'aria-label': '上一月', onclick: () => shiftMonth(-1) },
+    '‹',
+  );
+  const nextBtn = h(
+    'button',
+    { type: 'button', class: 'date-nav-btn', 'data-testid': 'date-next-month', 'aria-label': '下一月', onclick: () => shiftMonth(1) },
+    '›',
+  );
+
+  const actions = h(
+    'div',
+    { class: 'picker-actions date-actions' },
+    clearable
+      ? h('button', { type: 'button', class: 'btn btn-ghost date-clear', 'data-testid': 'date-clear', onclick: () => pick('') }, '清空')
+      : null,
+    h('button', { type: 'button', class: 'btn btn-ghost picker-cancel', 'data-testid': 'date-cancel', onclick: () => modal.close() }, '取消'),
+  );
+
+  const body = h(
+    'div',
+    { class: 'picker-body date-picker-body' },
+    h('div', { class: 'picker-head' }, h('h2', { class: 'dialog-title picker-title', id: titleId }, title)),
+    h('div', { class: 'date-nav' }, prevBtn, monthLabel, nextBtn),
+    weekdays,
+    grid,
+    actions,
+  );
+
+  modal = openModal(body, {
+    attrs: { class: 'dialog picker-sheet date-picker-sheet', 'aria-labelledby': titleId },
+    testId: 'date-picker',
+  });
+  renderMonth();
+  return modal;
+}
+
+/**
+ * 应用内自绘的时间选择器（替代原生时间输入框）。
+ * 面板带 data-testid="time-picker"；小时按钮 24 个（data-testid="time-hour"，data-value="0".."23"）、
+ * 分钟按钮 60 个（data-testid="time-minute"，data-value="0".."59"）；「确定」（data-testid="time-ok"）后回调
+ * onPick('HH:MM') 并关闭；「取消」（data-testid="time-cancel"）/ 遮罩 / 返回键不改值。
+ * 打开时预选 value（非法或为空时预选 21:30，与提醒默认时间一致）并滚动到选中项。
+ * @param {object} options
+ * @param {string} [options.value=''] 当前值（HH:MM）
+ * @param {Function} [options.onPick] 确认回调，参数为两位补零的 HH:MM
+ * @param {string} [options.title='选择时间'] 面板标题
+ * @returns {{ el: HTMLElement, backdrop: HTMLElement, close: Function }} openModal 的返回对象
+ */
+export function openTimePicker({ value = '', onPick, title = '选择时间' } = {}) {
+  const initial = parseTimeValue(value) || { hour: 21, minute: 30 };
+  let selectedHour = initial.hour;
+  let selectedMinute = initial.minute;
+  const titleId = `qingji-time-title-${(titleSeq += 1)}`;
+  let modal = null;
+
+  const preview = h('span', { class: 'time-preview', 'data-testid': 'time-preview', 'aria-live': 'polite' });
+  const hourButtons = [];
+  const minuteButtons = [];
+  for (let hour = 0; hour < 24; hour += 1) {
+    hourButtons.push(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'time-cell time-hour',
+          'data-testid': 'time-hour',
+          'data-value': String(hour),
+          'aria-label': `${hour}时`,
+          'aria-pressed': 'false',
+          onclick: () => {
+            selectedHour = hour;
+            syncSelection();
+          },
+        },
+        pad2Number(hour),
+      ),
+    );
+  }
+  for (let minute = 0; minute < 60; minute += 1) {
+    minuteButtons.push(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'time-cell time-minute',
+          'data-testid': 'time-minute',
+          'data-value': String(minute),
+          'aria-label': `${minute}分`,
+          'aria-pressed': 'false',
+          onclick: () => {
+            selectedMinute = minute;
+            syncSelection();
+          },
+        },
+        pad2Number(minute),
+      ),
+    );
+  }
+  const hourScroll = h('div', { class: 'time-col-scroll', 'data-testid': 'time-hour-scroll' }, ...hourButtons);
+  const minuteScroll = h('div', { class: 'time-col-scroll', 'data-testid': 'time-minute-scroll' }, ...minuteButtons);
+
+  function syncSelection() {
+    preview.textContent = `${pad2Number(selectedHour)}:${pad2Number(selectedMinute)}`;
+    hourButtons.forEach((button, index) => {
+      const active = index === selectedHour;
+      button.classList.toggle('is-selected', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    minuteButtons.forEach((button, index) => {
+      const active = index === selectedMinute;
+      button.classList.toggle('is-selected', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function scrollToSelected(scrollEl, button) {
+    if (!scrollEl || !button) return;
+    const offset = button.offsetTop - (scrollEl.clientHeight - button.offsetHeight) / 2;
+    const max = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    scrollEl.scrollTop = Math.max(0, Math.min(offset, max));
+  }
+
+  const body = h(
+    'div',
+    { class: 'picker-body time-picker-body' },
+    h('div', { class: 'picker-head time-picker-head' }, h('h2', { class: 'dialog-title picker-title', id: titleId }, title), preview),
+    h(
+      'div',
+      { class: 'time-columns' },
+      h(
+        'div',
+        { class: 'time-col' },
+        h('div', { class: 'time-col-head', 'aria-hidden': 'true' }, '小时'),
+        hourScroll,
+      ),
+      h(
+        'div',
+        { class: 'time-col' },
+        h('div', { class: 'time-col-head', 'aria-hidden': 'true' }, '分钟'),
+        minuteScroll,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'picker-actions time-actions' },
+      h('button', { type: 'button', class: 'btn btn-ghost picker-cancel', 'data-testid': 'time-cancel', onclick: () => modal.close() }, '取消'),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-primary time-ok',
+          'data-testid': 'time-ok',
+          onclick: () => {
+            const result = `${pad2Number(selectedHour)}:${pad2Number(selectedMinute)}`;
+            if (typeof onPick === 'function') onPick(result);
+            modal.close(result);
+          },
+        },
+        '确定',
+      ),
+    ),
+  );
+
+  modal = openModal(body, {
+    attrs: { class: 'dialog picker-sheet time-picker-sheet', 'aria-labelledby': titleId },
+    testId: 'time-picker',
+  });
+  syncSelection();
+  // 打开后把选中的小时 / 分钟滚动到可视区中间（等一帧让布局生效）
+  requestAnimationFrame(() => {
+    scrollToSelected(hourScroll, hourButtons[selectedHour]);
+    scrollToSelected(minuteScroll, minuteButtons[selectedMinute]);
+  });
+  return modal;
 }

@@ -29,7 +29,7 @@
 //       今天 aria-current="date"）。搜索与筛选对日历与当日面板同样生效（头卡的整月合计不受影响，与列表模式一致）。
 //       点某一天 → 日历下方的当日明细面板 day-panel（标题 day-panel-title「M月DD日 · 周几 · N 笔」+ 支 / 收合计 + 普通 record-row；
 //       没有记录时为空态 empty）。进入日历或切换月份后默认选中今天（不在本月时不选中）。查看方式只在页面会话内记住，不写入设置。
-import { h, clear, mountView, setAmountText, openModal, closeAllModals, openPicker, pickerTrigger, setPickerTrigger, todayISO, formatMoney } from '../ui.js';
+import { h, clear, mountView, setAmountText, openModal, closeAllModals, openPicker, openDatePicker, pickerTrigger, setPickerTrigger, formatDateText, todayISO, formatMoney } from '../ui.js';
 import { formatAmount, parseAmount } from '../money.js';
 import { monthLabel, shiftMonth, summarize, budgetProgress, dailySeries } from '../stats.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
@@ -1346,6 +1346,7 @@ export function mount(container, ctx) {
       categoryId: record.categoryId,
       account: record.account,
       toAccount: typeof record.toAccount === 'string' ? record.toAccount : '',
+      date: record.date,
     };
     const picked = { expense: record.kind === 'expense' ? record.categoryId : '', income: record.kind === 'income' ? record.categoryId : '' };
 
@@ -1413,8 +1414,25 @@ export function mount(container, ctx) {
           },
         }),
     });
-    const dateEl = h('input', { type: 'date', 'data-testid': 'edit-date', id: ids.date, value: record.date });
-    for (const control of [amountEl, noteEl, dateEl]) control.addEventListener('input', hideError);
+    // 日期：应用内日期选择器（T-235）；当前值放在 edit.date，选中后同步触发按钮并清掉旧的校验提示
+    const dateEl = pickerTrigger({
+      id: ids.date,
+      testId: 'edit-date',
+      value: edit.date,
+      label: formatDateText(edit.date),
+      ariaLabel: '日期',
+      onClick: () =>
+        openDatePicker({
+          title: '选择日期',
+          value: edit.date,
+          onPick: (value) => {
+            if (value) edit.date = value;
+            syncDateTrigger();
+            hideError();
+          },
+        }),
+    });
+    for (const control of [amountEl, noteEl]) control.addEventListener('input', hideError);
     // 标签（T-225）：输入框 + “添加”按钮，下面是标签 chip（点一下移除）。回车或点“添加”把输入框里的文字加为标签；
     // 保存时输入框里还没确认的文字也会加进去，所以“输入 → 直接保存”同样有效
     const editTags = Array.isArray(record.tags) ? [...record.tags] : [];
@@ -1513,6 +1531,10 @@ export function mount(container, ctx) {
       setPickerTrigger(toEl, edit.toAccount, edit.toAccount);
     }
 
+    function syncDateTrigger() {
+      setPickerTrigger(dateEl, edit.date, formatDateText(edit.date));
+    }
+
     // 分类选择面板的选项：只放分类名（分类数据里的 emoji 字段不渲染到页面上）；一个都没有时给出与旧下拉一致的占位项
     function categoryPickerOptions() {
       const list = categoryOptions(edit.kind, edit.categoryId);
@@ -1600,7 +1622,7 @@ export function mount(container, ctx) {
           categoryId: transfer ? '' : edit.categoryId,
           note: noteEl.value.trim(),
           account: edit.account,
-          date: dateEl.value,
+          date: edit.date,
           toAccount: transfer ? edit.toAccount : '',
           tags: [...editTags],
         });

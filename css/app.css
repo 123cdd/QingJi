@@ -366,8 +366,6 @@ input[type="file"] {
   padding: 8px;
 }
 
-input[type="date"],
-input[type="time"],
 input[type="month"] {
   min-width: 0;
 }
@@ -1758,14 +1756,22 @@ a.chip,
   white-space: nowrap;
 }
 
-/* 原生日期输入框透明地铺满整个胶囊：点胶囊任意位置都能打开系统日期选择器，显示交给 .date-text */
-.add-date input[type="date"] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
+/* 日期胶囊整颗是按钮（T-235）：保留原胶囊外观（图标 + 文案），只重置按钮默认样式 */
+.add-date-trigger {
+  border: 0;
+  font: inherit;
+  color: inherit;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.add-date-trigger:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 0 0 4px var(--primary);
+}
+
+.add-date-trigger:focus-visible > .icon {
+  color: var(--primary);
 }
 
 /* ---------- 账户：四张并排的小卡（图标 / 名称 / 余额），选中态为紫色渐变 ---------- */
@@ -7849,13 +7855,13 @@ input[type="checkbox"].switch-input:disabled {
   cursor: default;
 }
 
-/* 提醒关闭时：时间行变淡（input 仍是 46px 高，只是不可用） */
+/* 提醒关闭时：时间行变淡（触发按钮仍是 46px 高，只是不可用） */
 .settings-row.is-muted .settings-row-end,
 .settings-row.is-muted .settings-row-sub {
   opacity: 0.55;
 }
 
-.settings-row.is-muted input[type="time"] {
+.settings-row.is-muted .reminder-time-trigger {
   cursor: default;
 }
 
@@ -9083,4 +9089,232 @@ html.has-lock body {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
+}
+
+/* ---------- 日期 / 时间选择器（T-235）---------- */
+
+.date-picker-body,
+.time-picker-body {
+  gap: 10px;
+}
+
+.date-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.date-nav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.date-nav-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.date-nav-btn:active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.date-nav-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 0 0 4px var(--primary);
+}
+
+.date-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.date-weekday {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.date-cell-blank {
+  min-height: 46px;
+}
+
+.date-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.date-day:active {
+  background: var(--surface-2);
+}
+
+.date-day.is-today {
+  color: var(--primary);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+
+.date-day.is-selected {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.date-day:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 0 0 4px var(--primary);
+}
+
+.picker-actions.date-actions .btn,
+.picker-actions.time-actions .btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+.time-picker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.time-preview {
+  flex: none;
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+
+.time-columns {
+  display: flex;
+  gap: 8px;
+  min-height: 0;
+  padding: 0 2px;
+}
+
+.time-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.time-col-head {
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* 小时 / 分钟两列都可滚动：3 列网格，按钮 46×≈49（≥44）；高度固定，超出部分纵向滚动 */
+.time-col-scroll {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 46px;
+  gap: 3px;
+  height: 336px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.time-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.time-cell:active {
+  background: var(--surface);
+}
+
+.time-cell.is-selected {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+.time-cell:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 0 0 4px var(--primary);
+}
+
+.picker-trigger:disabled {
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
 }

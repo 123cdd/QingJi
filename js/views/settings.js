@@ -33,7 +33,7 @@
 //     5 组卡片在挂载时一次构建（闭包 / sync 继续更新同一批节点），切页签只把当前组 replaceChildren 进 groupsHost（.settings-groups），
 //     其余组留在内存里不进入 DOM；切换只改内部状态与 DOM（不写 hash、不 pushState），离开「账本」时收起展开着的分类编辑器。
 //     页签可用 ←/→/Home/End 键盘切换（roving tabindex）；当前页签带 .is-active 与 aria-selected="true"。
-import { h, clear, mountView, openModal, openHistoryLayer, openPicker, pickerTrigger, setPickerTrigger, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
+import { h, clear, mountView, openModal, openHistoryLayer, openPicker, openDatePicker, openTimePicker, pickerTrigger, setPickerTrigger, formatDateText, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
@@ -1007,8 +1007,27 @@ export function mount(container, ctx) {
     const dayHintEl = h('span', { class: 'rule-hint' });
     const dayField = h('div', { class: 'field rule-field-day' }, dayLabelEl, dayInput, dayHintEl);
     const scheduleGrid = h('div', { class: 'rule-grid' }, freqField, dayField);
-    const untilInput = h('input', { type: 'date', id: ids.until, 'data-testid': 'rule-until', 'aria-label': '截止日期（可空）' });
-    const untilField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.until }, '截止日期（可空）'), untilInput);
+    // 截止日期：应用内日期选择器（T-235），可为空；空值文案显示“不限”，触发按钮的 data-value 为空字符串
+    let untilValue = '';
+    const untilTrigger = pickerTrigger({
+      id: ids.until,
+      testId: 'rule-until',
+      value: '',
+      label: '不限',
+      ariaLabel: '截止日期（可空）',
+      onClick: () =>
+        openDatePicker({
+          title: '选择截止日期',
+          value: untilValue,
+          clearable: true,
+          onPick: (value) => {
+            untilValue = value || '';
+            syncUntilTrigger();
+            clearError();
+          },
+        }),
+    });
+    const untilField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.until }, '截止日期（可空）'), untilTrigger);
     const errorEl = h('p', { class: 'rule-error', id: ids.error, 'data-testid': 'rule-error', role: 'alert' });
 
     function showError(message, focusEl) {
@@ -1045,6 +1064,10 @@ export function mount(container, ctx) {
 
     function syncFreqTrigger() {
       setPickerTrigger(freqSelect, rule.freq, freqLabelOf(rule.freq));
+    }
+
+    function syncUntilTrigger() {
+      setPickerTrigger(untilTrigger, untilValue, untilValue ? formatDateText(untilValue) : '不限');
     }
 
     // 分类选项随类型过滤（隐藏的分类不出现在选项里；规则引用了被删除 / 隐藏的分类时仍然有效，由 store 校验）
@@ -1131,7 +1154,7 @@ export function mount(container, ctx) {
           toAccount: kind === 'transfer' ? rule.toAccount : '',
           freq,
           day: freq === 'daily' ? 0 : Number(dayInput.value),
-          until: untilInput.value || '',
+          until: untilValue || '',
         });
       } catch (error) {
         showError(messageOf(error, '保存失败，请重试'));
@@ -1847,12 +1870,24 @@ export function mount(container, ctx) {
     'aria-label': '每日提醒',
     onchange: () => onReminderToggle(),
   });
-  const reminderTime = h('input', {
-    type: 'time',
+  // 提醒时间：应用内时间选择器（T-235）；当前值放在 reminderTimeValue，触发按钮的 data-value / 文案随状态同步
+  let reminderTimeValue = store.getReminder().time || '21:30';
+  const reminderTime = pickerTrigger({
     id: 'settings-reminder-time',
-    'data-testid': 'reminder-time',
-    'aria-label': '提醒时间',
-    onchange: () => onReminderTimeChange(),
+    testId: 'reminder-time',
+    value: reminderTimeValue,
+    label: reminderTimeValue,
+    ariaLabel: '提醒时间',
+    className: 'picker-trigger settings-row-select reminder-time-trigger',
+    onClick: () =>
+      openTimePicker({
+        title: '提醒时间',
+        value: reminderTimeValue,
+        onPick: (value) => {
+          reminderTimeValue = value;
+          onReminderTimeChange();
+        },
+      }),
   });
   const reminderRow = row({ iconName: 'calendar', tone: 'primary', title: '每日提醒', sub: '到点提醒你记下今天的账', end: reminderToggle });
   const reminderTimeRow = row({ iconName: 'repeat', tone: 'violet', title: '提醒时间', sub: '提醒关闭时不可用', end: reminderTime });
@@ -1861,8 +1896,10 @@ export function mount(container, ctx) {
     const lock = store.getLock();
     lockSubEl.textContent = `安全锁 · ${lock ? '已开启' : '未开启'}`;
     const reminder = store.getReminder();
+    const time = reminder.time || '21:30';
     reminderToggle.checked = reminder.enabled;
-    reminderTime.value = reminder.time;
+    reminderTimeValue = time;
+    setPickerTrigger(reminderTime, time, time);
     reminderTime.disabled = !reminder.enabled;
     reminderTimeRow.classList.toggle('is-muted', !reminder.enabled);
   }
@@ -1894,7 +1931,7 @@ export function mount(container, ctx) {
       renderSecurity();
       return;
     }
-    const time = reminderTime.value || store.getReminder().time || '21:30';
+    const time = reminderTimeValue || store.getReminder().time || '21:30';
     try {
       store.setReminder({ enabled: true, time });
       scheduleDailyReminder(time);
@@ -1907,7 +1944,7 @@ export function mount(container, ctx) {
   }
 
   function onReminderTimeChange() {
-    const time = reminderTime.value;
+    const time = reminderTimeValue;
     if (!time) return;
     try {
       store.setReminder({ time });
