@@ -47,23 +47,26 @@ function percentText(ratio, digits = 1) {
 }
 
 /**
- * 每日支出横轴要标出的日号集合（T-237）。
- *  - 固定标 1 日、5 的倍数（5/10/15/20/25/30）与今天；
- *  - 月末只在它与最近一个已标日号不相邻时补标：31 天的月份 30 已标，31 就不再显示（避免 30/31 挤在一起）；
- *  - 紧挨今天的前后一天不标：今天的药丸比一格宽（min-width 24px），会压住相邻文字。
+ * 每日支出横轴要标出的日号集合（T-238）。
+ *  - 只标 1 日、10 的倍数（10/20/30…）与今天（仅当月）；
+ *  - 今天前后 3 天内（|day - today| <= 3，今天本身除外）不标，给今天的药丸（min-width 24px）让位；
+ *  - 相邻标签不同时出现：月末与已标日号相差 ≥ 2 才补标（31 天的月份 30 已标，31 就不再显示）；
+ *  - 31 天的月份最多 1/10/20/30/今天 加月末，总数 ≤ 6。
  * today 传 0 表示当前显示的不是本月（不标今天、也不考虑药丸占位）。
- * 结果保证任意两个已标日号相差 ≥ 2。
  */
 function dailyLabelDays(days, today) {
+  const candidates = new Set([1, days]);
+  for (let day = 10; day <= days; day += 10) candidates.add(day);
+  const isCurrent = today > 0 && today <= days;
+  if (isCurrent) candidates.add(today);
   const labels = new Set();
-  const isToday = (day) => today > 0 && day === today;
-  const nearToday = (day) => today > 0 && Math.abs(day - today) === 1;
-  for (let day = 1; day <= days; day += 1) {
-    if (isToday(day)) labels.add(day);
-    else if (!nearToday(day) && (day === 1 || day % 5 === 0)) labels.add(day);
+  let last = -Infinity;
+  for (const day of [...candidates].sort((a, b) => a - b)) {
+    if (isCurrent && day !== today && Math.abs(day - today) <= 3) continue;
+    if (day - last < 2) continue;
+    labels.add(day);
+    last = day;
   }
-  // 月末：与已有标签（5 的倍数或今天）相邻就不补标（如 31 天的月份 30 已标，31 不再标）
-  if (!labels.has(days) && !nearToday(days) && !labels.has(days - 1)) labels.add(days);
   return labels;
 }
 
@@ -431,6 +434,16 @@ export function mount(container, ctx) {
   syncMode();
   mountView(container, section);
 
+  // 点柱图外任意区域（hero、其他卡片、页签…）都清除每日柱选中，避免气泡残留；
+  // 柱子本身由 click 里的 selectDay 切换，这里命中 .bar（含内部 rect）就直接放过。
+  const clearOutsideBar = (event) => {
+    const target = event.target;
+    if (target && typeof target.closest === 'function' && target.closest('.bar')) return;
+    clearDaySelection();
+  };
+  section.addEventListener('pointerdown', clearOutsideBar);
+  section.addEventListener('click', clearOutsideBar);
+
   function reportTile(testid, variant, iconName, labelText, valueEl, noteEl, onclick) {
     const attrs = {
       class: `report-tile ${variant}`, 'data-testid': testid,
@@ -499,6 +512,13 @@ export function mount(container, ctx) {
     renderBarTip();
   }
 
+  // 清除每日柱选中（气泡与 is-selected 一起收起）；点柱图外任意区域、切页签或切模式时调用。
+  function clearDaySelection() {
+    if (state.day === 0) return;
+    state.day = 0;
+    renderBarTip();
+  }
+
   function selectTrend(month) {
     state.trendKey = month;
     renderTrend();
@@ -535,6 +555,7 @@ export function mount(container, ctx) {
   // ---------- 页签切换 ----------
   // 只同步页签按钮与面板的可见状态；面板与卡片始终留在 DOM 里，切回时状态不丢。
   function applyTab(name) {
+    clearDaySelection();
     state.tab = name;
     for (const [tabName, button] of tabButtons) {
       const selected = tabName === name;
@@ -740,7 +761,7 @@ export function mount(container, ctx) {
     const pitch = DAILY.w / days;
     const barW = Math.min(pitch * 0.62, 12);
     const isFutureMonth = ym.year > now.getFullYear() || (ym.year === now.getFullYear() && ym.month > now.getMonth() + 1);
-    // 横轴只标少数日期（1 / 5 的倍数 / 今天 / 不相邻的月末），星期行跟随日号标注
+    // 横轴只标少数日期（1 / 10 的倍数 / 今天 / 不与今天或已标日号相邻的月末），星期行跟随日号标注
     const labelDays = dailyLabelDays(days, isCurrent ? today : 0);
 
     clear(dailySvg);
@@ -778,7 +799,7 @@ export function mount(container, ctx) {
       dailySvg.appendChild(g);
 
       // 星期行只跟随日号标注：没标日号的格子留空（仍保留 span 维持每天一格的列对齐）；
-      // 日号只标 1 / 5 的倍数 / 今天 / 不相邻的月末（每格只有 ~10px 宽，两位数全标会挤成两行）
+      // 日号只标 1 / 10 的倍数 / 今天 / 不相邻的月末（每格只有 ~10px 宽，两位数全标会挤成两行）
       const showNumber = labelDays.has(item.day);
       const isWeekend = [0, 6].includes((firstWeekday + i) % 7);
       const weekday = WEEKDAY_CHARS[(firstWeekday + i) % 7];
