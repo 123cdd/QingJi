@@ -1,6 +1,6 @@
 // T-205 记一笔页：js/keypad.js（纯状态机）+ js/views/add.js（自定义键盘、分类网格、备注/账户/日期、保存）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, shanghaiNow } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, shanghaiNow, waitHash } from './e2e.mjs';
 
 const tryImport = async (p) => {
   try {
@@ -50,6 +50,9 @@ await test('1', 'js/keypad.js: createAmountInput() 纯状态机（最多两位�
 const app = await launchApp();
 try {
   const { page } = app;
+  // T-229 起启动落在首页，本卡用例假设处于记一笔页：先进入 #/add
+  await tap(page, 'tab-add');
+  await waitHash(page, '#/add');
   const key = (k) => page.locator(`[data-testid="keypad"] [data-key="${k}"]`).first().tap();
 
   await test('2', '金额键盘：12 个按键（0-9、.、back）可点，金额显示随输入变化（初始为 0）', async () => {

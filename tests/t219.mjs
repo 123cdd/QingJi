@@ -57,11 +57,14 @@ await test('4', 'icons/preview.html 网格：每个图标一格（名称 + svg�
   }
 });
 
-await test('5', '应用内回归：设置页图标选择器全部 svg、底栏四个 tab svg、记一笔页分类网格 svg，截图留证', async () => {
+await test('5', '应用内回归：设置页图标选择器全部 svg、底栏五个 tab svg、记一笔页分类网格 svg，截图留证', async () => {
   const app = await launchApp();
   try {
     const { page } = app;
-    eq(await page.locator('[data-testid="tab-add"] svg, [data-testid="tab-list"] svg, [data-testid="tab-stats"] svg, [data-testid="tab-settings"] svg').count(), 4, 'tab icons');
+    eq(await page.locator('[data-testid="tab-home"] svg, [data-testid="tab-add"] svg, [data-testid="tab-list"] svg, [data-testid="tab-stats"] svg, [data-testid="tab-settings"] svg').count(), 5, 'tab icons');
+    // T-229 起启动落在首页：本用例要看记一笔页的分类网格
+    await page.evaluate(() => { location.hash = '#/add'; });
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="category"] svg').length >= 10, null, { timeout: 5000 });
     eq(await page.locator('[data-testid="category"] svg').count() >= 10, true, 'category icons on add page');
     await shot(page, 't219-add');
     await page.evaluate(() => { location.hash = '#/settings'; });

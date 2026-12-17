@@ -71,7 +71,7 @@ await test('5', 'E2E: Service Worker 注册并接管页面；离线刷新后仍�
     await context.setOffline(true);
     try {
       await page.reload({ waitUntil: 'load' });
-      await expectCount(page, '[data-testid="tabbar"] [data-testid^="tab-"]', 4);
+      await expectCount(page, '[data-testid="tabbar"] [data-testid^="tab-"]', 5);
       await tap(page, 'tab-stats');
       await waitHash(page, '#/stats');
       await text(page, 'stat-expense');

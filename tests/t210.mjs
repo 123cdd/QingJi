@@ -142,6 +142,7 @@ await test('7', '完整流程回归：记一笔 → 明细页可见 → 统计�
   try {
     const { page } = a;
     const key = (k) => page.locator(`[data-testid="keypad"] [data-key="${k}"]`).first().tap();
+    await tap(page, 'tab-add');
     await waitHash(page, '#/add');
     for (const k of ['8', '8', '.', '8']) await key(k);
     await page.locator('[data-testid="category"][data-id="travel"]').first().tap();

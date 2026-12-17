@@ -78,10 +78,11 @@ await test('4', 'server.mjs: 首页/CSS/JS 200 且 MIME 正确，未知路径 40
   }
 });
 
-await test('5', 'E2E(安卓模拟): 应用启动无报错，四个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由', async () => {
+await test('5', 'E2E(安卓模拟): 应用启动无报错，五个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由', async () => {
   const app = await launchApp();
   try {
-    await expectCount(app.page, '[data-testid="tabbar"] [data-testid^="tab-"]', 4);
+    await expectCount(app.page, '[data-testid="tabbar"] [data-testid^="tab-"]', 5);
+    assert((await app.page.locator('[data-testid="tab-home"]').count()) === 1, 'tab-home exists');
     app.noErrors('boot ');
     await noOverflow(app.page, 'boot ');
     await tapTargets(app.page, 'boot ');

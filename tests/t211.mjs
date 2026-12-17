@@ -68,9 +68,9 @@ try {
     });
     await page.reload({ waitUntil: 'load' });
     await page.waitForTimeout(200);
-    eq(await page.locator('[data-testid="tabbar"] [data-testid^="tab-"] svg').count(), 4, 'tab icons are svg');
+    eq(await page.locator('[data-testid="tabbar"] [data-testid^="tab-"] svg').count(), 5, 'tab icons are svg');
     assert(!EMOJI.test(await page.locator('[data-testid="tabbar"]').innerText()), 'tabbar has no emoji');
-    for (const t of ['add', 'list', 'stats', 'settings']) assert((await page.locator(`[data-testid="tabbar"] [data-testid="tab-${t}"]`).innerText()).trim().length > 0, `tab-${t} label`);
+    for (const t of ['home', 'add', 'list', 'stats', 'settings']) assert((await page.locator(`[data-testid="tabbar"] [data-testid="tab-${t}"]`).innerText()).trim().length > 0, `tab-${t} label`);
     await tapTargets(page, 'shell');
     await noOverflow(page, 'shell');
     await shot(page, 't211-shell');
