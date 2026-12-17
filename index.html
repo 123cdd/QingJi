@@ -30,8 +30,12 @@
     <main id="view" class="view"></main>
 
     <!-- 底部 Tab 栏：固定定位，高度 = --tabbar-h + 安全区；图标由 js/app.js 用 js/icons.js 的 icon() 插入到文字标签前 -->
+    <!-- 5 个 Tab：首页（#/）/ 记一笔 / 明细 / 统计 / 设置；首屏脚本执行前默认停在首页（与 js/app.js 的 DEFAULT_HASH 一致） -->
     <nav class="tabbar" data-testid="tabbar" aria-label="主导航">
-      <a class="tab active" data-testid="tab-add" href="#/add" aria-current="page">
+      <a class="tab active" data-testid="tab-home" href="#/" aria-current="page">
+        <span class="tab-label">首页</span>
+      </a>
+      <a class="tab" data-testid="tab-add" href="#/add">
         <span class="tab-label">记一笔</span>
       </a>
       <a class="tab" data-testid="tab-list" href="#/list">

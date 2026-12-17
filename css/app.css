@@ -7996,3 +7996,785 @@ html.has-lock body {
     min-height: 68px;
   }
 }
+
+/* ===================== 主页面（首页，T-229）=====================
+ * 结构见 js/views/home.js：页头 → 本月概览渐变卡 → 今日支出 → 快捷操作 → 最近记录 → 账户 → 本周小图 → 预算。
+ * 卡片间距 12px、卡片内边距 16px（沿用 .card）、页头到第一张卡 8px；
+ * 入场：卡片带 .home-rise，按 --i（0–6）每张错后 80ms 淡入上移；prefers-reduced-motion 由文件前方的全局规则停掉。 */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+/* 页面内的卡片：间距交给 .home 的 gap，去掉 .card 自带的上下外边距 */
+.home > .card {
+  margin: 0 16px;
+}
+
+/* 页头：问候 + 日期（左）、「记一笔」圆形按钮（右）；下一行「本月已记 N 笔 · 连续记账 N 天」 */
+.home-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 0;
+  margin-bottom: -4px; /* 与下方卡片的 12px 间距合成 8px */
+}
+
+.home-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-greeting {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.home-date {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.home-add-btn {
+  flex: none;
+  color: var(--on-primary);
+  background: var(--grad-primary);
+  box-shadow: var(--shadow-hero);
+}
+
+.home-add-btn:active {
+  background: var(--grad-primary);
+  opacity: 0.85;
+}
+
+.home-streak {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 本月概览：渐变卡（白字），整卡可点进统计页 */
+.home-hero {
+  --shadow-hero: 0 12px 32px rgba(79, 70, 229, 0.32);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 16px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  color: #ffffff;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
+    var(--grad-primary);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s var(--ease);
+}
+
+[data-theme="dark"] .home-hero {
+  --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .home-hero {
+    --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
+  }
+}
+
+.home-hero:active {
+  transform: scale(0.985);
+}
+
+/* 进入时从左上向右扫过一道高光（只播一次，复用统计页的 stats-sheen 关键帧） */
+.home-hero::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80%;
+  right: -80%;
+  z-index: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 58%);
+  transform: translateX(-60%);
+  pointer-events: none;
+  animation: stats-sheen 1.6s var(--ease) 0.4s 1 both;
+}
+
+/* 右下角水印：钱包图标（白色 11%） */
+.home-hero-mark {
+  position: absolute;
+  right: -22px;
+  bottom: -28px;
+  z-index: 0;
+  color: #ffffff;
+  opacity: 0.11;
+  line-height: 0;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+}
+
+.home-hero-top,
+.home-hero-stats {
+  position: relative;
+  z-index: 1;
+}
+
+.home-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.home-hero-title {
+  letter-spacing: 0.08em;
+}
+
+.home-hero-month {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.home-hero-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+/* 三栏数字条：支出 | 收入 | 结余（等宽数字；超长金额由 js/ui.js 的 setAmountText 缩小字号） */
+.home-hero-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 8px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.home-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.home-stat-row {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.home-stat-cur {
+  margin-right: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.home-stat-value {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-stat-value.is-long {
+  font-size: 15px;
+}
+
+.home-stat-value.is-very-long {
+  font-size: 13px;
+}
+
+.home-stat.is-in .home-stat-value {
+  color: #c9f7db;
+}
+
+.home-stat.is-out .home-stat-value {
+  color: #ffd3d5;
+}
+
+.home-stat-sep {
+  width: 1px;
+  height: 30px;
+  align-self: center;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* 今日支出 + 较上月 */
+.home-today {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-today-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.home-today-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.home-today-amount {
+  display: flex;
+  align-items: baseline;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.home-today-cur {
+  margin-right: 2px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* 环比胶囊：上升用 warning 色、下降用 success 色、持平 / 上月无支出用中性色 */
+.home-delta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 58%;
+  padding: 8px 12px;
+  border-radius: var(--radius-tile);
+  text-align: right;
+}
+
+.home-delta-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.home-delta-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.home-delta.is-up {
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
+}
+
+.home-delta.is-down {
+  background: color-mix(in srgb, var(--income) 12%, transparent);
+  color: var(--income);
+}
+
+.home-delta.is-flat {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+/* 快捷操作：记支出（主色）/ 记收入（绿）/ 转账（蓝）/ 看统计（灰） */
+.home-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 16px;
+}
+
+.home-quick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 2px 8px;
+  border: 0;
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.home-quick-btn:active {
+  transform: scale(0.96);
+}
+
+.home-quick-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  color: #ffffff;
+}
+
+.tone-primary .home-quick-icon {
+  background: var(--grad-primary);
+  box-shadow: 0 6px 14px rgba(79, 70, 229, 0.3);
+}
+
+.tone-income .home-quick-icon {
+  background: var(--grad-income);
+  box-shadow: 0 6px 14px rgba(22, 163, 74, 0.28);
+}
+
+.tone-transfer .home-quick-icon {
+  background: var(--grad-transfer);
+  box-shadow: 0 6px 14px rgba(99, 102, 241, 0.3);
+}
+
+.tone-muted .home-quick-icon {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.home-quick-label {
+  white-space: nowrap;
+}
+
+/* 卡片标题行：标题 + 说明（左）、文字链接按钮（右，46px 高，上沿吃进卡片内边距） */
+.home-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: -8px 0 4px;
+}
+
+.home-section-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.home-section-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.home-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-height: 46px;
+  margin: 0 -8px 0 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-link-btn:active {
+  background: var(--primary-soft);
+}
+
+/* 最近记录：复用明细页的 .record-row；行贴到卡片左右边缘，长备注单行省略 */
+.home-recent-list {
+  margin: 0 -16px;
+  border-top: 1px solid var(--border);
+}
+
+.home-record-row {
+  padding-left: 16px;
+}
+
+.home-record-row .record-title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+.home-empty {
+  padding: 8px 0 4px;
+}
+
+.home-empty .empty-art svg {
+  width: 112px;
+}
+
+.home-empty .empty-actions {
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.home-empty .empty-actions .btn {
+  flex: 0 0 auto;
+}
+
+/* 账户：两列小卡（图标 | 名称 / 本月余额） */
+.home-accounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-account {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "icon name"
+    "icon balance";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 1px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s var(--ease), background-color var(--dur) var(--ease);
+}
+
+.home-account:active {
+  transform: scale(0.97);
+  background: var(--primary-soft);
+}
+
+.home-account-icon {
+  grid-area: icon;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.home-account-name {
+  grid-area: name;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-account-balance {
+  grid-area: balance;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-account-balance.is-negative {
+  color: var(--expense);
+}
+
+.home-account-balance.is-zero {
+  color: var(--text-2);
+}
+
+/* 本周小图：7 根柱子（周一 → 周日），高度 = 当日支出 / 本周最高；今天高亮，未来日期为浅色基线 */
+.home-week-total {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.home-week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  height: 118px;
+}
+
+.home-week-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.home-week-value {
+  height: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.home-week-col.is-today .home-week-value {
+  color: var(--primary);
+}
+
+.home-week-track {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0), var(--surface-2));
+}
+
+.home-week-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 60%;
+  max-width: 20px;
+  min-width: 8px;
+  height: calc(var(--h, 0) * 1%);
+  min-height: 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 36%, var(--surface-2));
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  animation: home-bar-grow 0.5s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 45ms + 200ms);
+}
+
+.home-week-col.is-today .home-week-bar {
+  background: var(--grad-primary);
+  box-shadow: 0 0 0 2px var(--primary-soft), 0 6px 14px rgba(79, 70, 229, 0.28);
+}
+
+.home-week-col.is-future .home-week-bar {
+  background: var(--border);
+}
+
+.home-week-label {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-3);
+}
+
+.home-week-col.is-today .home-week-label {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+@keyframes home-bar-grow {
+  from {
+    transform: translateX(-50%) scaleY(0);
+  }
+
+  to {
+    transform: translateX(-50%) scaleY(1);
+  }
+}
+
+/* 预算条：>= 80% 转为 warning 色，> 100% 转为 danger 色 */
+.home-budget-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+
+.home-budget-fill {
+  display: block;
+  width: var(--w, 0%);
+  min-width: 4px;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--grad-primary);
+  animation: home-fill-in 0.6s var(--ease) 0.1s both;
+}
+
+.home-budget.is-near .home-budget-fill {
+  background: var(--warning);
+}
+
+.home-budget.is-over .home-budget-fill {
+  background: var(--danger);
+}
+
+.home-budget-text {
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.home-budget-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.home-budget.is-near .home-budget-sub {
+  color: var(--warning);
+}
+
+.home-budget.is-over .home-budget-sub {
+  color: var(--danger);
+}
+
+@keyframes home-fill-in {
+  from {
+    width: 0;
+  }
+
+  to {
+    width: var(--w, 0%);
+  }
+}
+
+/* 未设置预算：图标 + 说明 + 「去设置」 */
+.home-budget-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.home-budget-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.home-budget-empty-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.home-budget-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.home-budget-empty-sub {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.home-budget-go {
+  flex: none;
+  padding: 0 12px;
+}
+
+/* 入场：淡入上移，每张卡片错后 80ms（backwards：动画结束后回到基态，不挡住 :active 的按压缩放） */
+.home-rise {
+  animation: home-rise-in 0.5s var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 80ms + 60ms);
+}
+
+@keyframes home-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

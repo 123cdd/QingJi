@@ -1,10 +1,16 @@
 // js/app.js — 应用入口
-// 职责：创建全局唯一的 store；hash 路由（#/add #/list #/stats #/settings）；把 ctx 注入每个视图；按设置应用主题；
+// 职责：创建全局唯一的 store；hash 路由（#/ 首页、#/add #/list #/stats #/settings）；把 ctx 注入每个视图；按设置应用主题；
 //      启动时与回到前台时补记到期的周期规则（store.applyDueRules，幂等）。
+// 主页面（T-229）：启动落在 #/（首页，js/views/home.js；#/home 也可进入）。首页的快捷记账按钮跳到 #/add?kind=expense|income|transfer，
+//      记一笔页挂载后由本文件点一下对应的类型按钮，并把 ?kind= 参数从地址栏去掉（地址栏里只剩 #/add）。
+// 底栏切换：点击 Tab 的当下就按目标路由渲染（render(目标 hash)），不等 hashchange——浏览器要到下一帧才派发它，
+//      那样切换页面会先空一帧。随后派发的 hashchange 发现该路由已经渲染过（renderedHash）就不再重复挂载。
 // 应用锁（T-228）：设置了 PIN 时，启动 / 回到前台（距上次解锁 ≥ 1 分钟）先显示盖住整个视口的锁屏（.lock-screen，挂在 body 下），
-//      锁定期间不挂载业务视图；冷启动解锁后进入明细页（tests/t228.mjs 的要求：解锁即可看到记录；桌面快捷方式进入时仍是记一笔页），
+//      锁定期间不挂载业务视图；冷启动解锁后进入首页（tests/t228.mjs 的要求：解锁即可看到记录——首页的「最近记录」同样是 record-row；
+//      桌面快捷方式进入时仍是记一笔页），
 //      回到前台重新上锁的解锁留在原页面。PIN 只以「盐 + SHA-256」的形式存在 store 里（见 store.js 的 setLock）。
-// 桌面快捷方式（T-228）：从 /?shortcut=expense|income 进入时，记一笔页切到对应的收支类型，随后把参数从地址栏去掉。
+// 桌面快捷方式（T-228）：从 /?shortcut=expense|income 进入时直接落到记一笔页（不经过首页），记一笔页切到对应的收支类型，
+//      随后把参数从地址栏去掉。
 // 每日提醒（T-228）：启动时若提醒已开启，交给 js/reminders.js 恢复排期（调度细节见该文件）。
 //
 // 视图契约：每个视图模块导出 mount(container, ctx)，可返回 { unmount() }；切换路由前先调用上一个视图的 unmount()。
@@ -19,29 +25,47 @@ import { createStore } from './store.js';
 import * as ui from './ui.js';
 import { icon, iconEl } from './icons.js';
 import { scheduleDailyReminder } from './reminders.js';
+import * as homeView from './views/home.js';
 import * as addView from './views/add.js';
 import * as listView from './views/list.js';
 import * as statsView from './views/stats.js';
 import * as settingsView from './views/settings.js';
 
-const DEFAULT_HASH = '#/add';
+const DEFAULT_HASH = '#/'; // 首页；没有 hash 启动时用 replace 切到这里（不新增历史记录）
 // 应用锁：回到前台后，距上次解锁超过这个时长才重新上锁
 const RELOCK_DELAY_MS = 60 * 1000;
 // Tab 图标：路由名 → js/icons.js 的图标名
-const TAB_ICONS = { add: 'add', list: 'list', stats: 'stats', settings: 'settings' };
+const TAB_ICONS = { home: 'house', add: 'add', list: 'list', stats: 'stats', settings: 'settings' };
 const ROUTES = {
+  home: { view: homeView, title: '首页', hash: '#/' },
   add: { view: addView, title: '记一笔' },
   list: { view: listView, title: '明细' },
   stats: { view: statsView, title: '统计' },
   settings: { view: settingsView, title: '设置' },
 };
+// 每个 Tab 的 href：首页是 '#/'，其余是 '#/<路由名>'
+const tabHref = (name) => (Object.hasOwn(ROUTES, name) && ROUTES[name].hash) || `#/${name}`;
 // theme-color meta 的颜色：与 css/app.css 中的 --bg 保持一致
 const THEME_COLORS = { light: '#f3f5f9', dark: '#0f1115' };
 
-// '#/list' → 'list'；'#/add/' → 'add'；其他形式 → null
+// '#/list' → 'list'；'#/add/' → 'add'；'#/add?kind=income' → 'add'（查询串不参与路由，由 render 单独处理）；
+// ''、'#'、'#/' → 'home'；其他形式 → null
 function parseHash(hash) {
-  const match = /^#\/([A-Za-z0-9_-]*)\/?$/.exec(hash || '');
-  return match ? match[1] : null;
+  const path = String(hash || '').split('?')[0];
+  const match = /^#\/([A-Za-z0-9_-]*)\/?$/.exec(path);
+  return match ? match[1] || 'home' : null;
+}
+
+// '#/add?kind=income' → { kind: 'income' }；没有查询串或不认识时 → null
+function parseHashQuery(hash) {
+  const query = String(hash || '').split('?')[1];
+  if (!query) return null;
+  try {
+    const kind = new URLSearchParams(query).get('kind');
+    return kind === 'expense' || kind === 'income' || kind === 'transfer' ? { kind } : null;
+  } catch {
+    return null;
+  }
 }
 
 function createAppStore() {
@@ -68,6 +92,7 @@ function boot() {
   const tabbar = doc.querySelector('[data-testid="tabbar"]');
   const themeMeta = doc.querySelector('meta[name="theme-color"]');
   let current = null; // { name, unmount }：当前已挂载的视图
+  let renderedHash = null; // 最近一次已经渲染出来的路由 hash；hashchange 发现 hash 与它相同就不再重复渲染（见底栏的 click 监听）
 
   // 主题：light / dark 写入 <html data-theme>，auto 时删除该属性交给 CSS 媒体查询；同时更新 theme-color meta
   function applyTheme() {
@@ -79,11 +104,11 @@ function boot() {
     if (themeMeta) themeMeta.setAttribute('content', THEME_COLORS[effective]);
   }
 
-  // 给当前 Tab 加 active 类与 aria-current="page"
+  // 给当前 Tab 加 active 类与 aria-current="page"（首页 Tab 的 href 是 '#/'）
   function updateTabs(name) {
     if (!tabbar) return;
     for (const tab of tabbar.querySelectorAll('.tab')) {
-      const active = tab.getAttribute('href') === `#/${name}`;
+      const active = name !== null && tab.getAttribute('href') === tabHref(name);
       tab.classList.toggle('active', active);
       if (active) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
@@ -102,6 +127,20 @@ function boot() {
       wrap.innerHTML = icon(Object.hasOwn(TAB_ICONS, routeName) ? TAB_ICONS[routeName] : 'category', { className: 'tab-svg' });
       tab.insertBefore(wrap, label);
     }
+  }
+
+  // 底栏切换页面：点击当下就渲染目标路由，页面切换没有一帧空白（hashchange 要到下一帧才派发）。
+  // 链接的默认行为照常进行（改写地址栏、新增历史记录）；随后的 hashchange 看到 renderedHash 已经是这个 hash，直接跳过。
+  // 锁定中、或正在回退残留的对话框历史条目（pendingNav）时不抢跑，交给 hashchange 走原有流程。
+  if (tabbar) {
+    tabbar.addEventListener('click', (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!link || !tabbar.contains(link)) return;
+      const hash = link.getAttribute('href');
+      if (typeof hash !== 'string' || hash === location.hash || lockScreenEl || pendingNav !== null) return;
+      render(hash);
+    });
   }
 
   // 路由切换后重播视图进入动画：#view 常驻且自带 .view 类，先移除再加回（中间强制回流）才会重新触发 keyframes
@@ -170,7 +209,7 @@ function boot() {
         'div',
         { class: 'card empty' },
         ui.h('p', null, '页面不存在'),
-        ui.h('a', { class: 'btn btn-primary', href: DEFAULT_HASH }, '回到记一笔'),
+        ui.h('a', { class: 'btn btn-primary', href: DEFAULT_HASH }, '回到首页'),
       ),
     );
   }
@@ -182,19 +221,22 @@ function boot() {
   // 路由切换时若还有打开的对话框，先回退掉它占用的历史条目再继续：见下方 popstate 监听
   let pendingNav = null; // 等待回退完成后要继续前往的 hash；非 null 表示正在回退，render 暂不执行
 
-  // 渲染当前 hash 对应的视图
-  function render() {
+  // 渲染某个 hash 对应的视图（默认是地址栏里当前的 hash；底栏点击时会提前传入目标 hash）
+  function render(hash = location.hash) {
     if (pendingNav !== null) return; // 正在回退残留的模态框条目，由 popstate 监听恢复导航
     if (lockScreenEl) return; // 锁定中：不渲染业务视图；解锁时由 unlock() 重新调用
-    const hash = location.hash;
-    // 空 hash、'#'、'#/'：用 replace 进入默认页（不新增历史记录）
-    if (hash === '' || hash === '#' || hash === '#/') {
+    if (typeof hash !== 'string') hash = location.hash; // 被当作事件监听器调用时收到的会是事件对象
+    // 空 hash、'#'：用 replace 进入默认页（不新增历史记录）；'#/' 本身就是首页，直接渲染
+    if (hash === '' || hash === '#') {
       location.replace(DEFAULT_HASH);
       return;
     }
     const name = parseHash(hash);
     const route = name && Object.hasOwn(ROUTES, name) ? ROUTES[name] : null;
     const routeName = route ? name : null;
+    renderedHash = hash; // 从这里开始这个 hash 就算渲染过了（包括「页面不存在」「加载出错」两种结果）
+    // 首页快捷按钮带来的 ?kind=：记一笔页挂载后点对应的类型按钮，再把参数从地址栏去掉
+    const addKind = routeName === 'add' ? parseHashQuery(hash) : null;
     const routeChanged = !current || current.name !== routeName;
     if (routeChanged) {
       // 对话框打开时切换了路由：每层对话框都占用一条历史记录（openModal 的 pushState），
@@ -233,6 +275,12 @@ function boot() {
       const kindButton = view.querySelector(`[data-testid="kind-${pendingShortcut}"]`);
       pendingShortcut = null;
       if (kindButton) kindButton.click();
+    }
+    if (addKind) {
+      const kindButton = view.querySelector(`[data-testid="kind-${addKind.kind}"]`);
+      if (kindButton) kindButton.click();
+      // 参数只用一次：去掉 ?kind= 后地址栏里只剩 #/add（保留 history.state，不影响对话框占用的历史条目）
+      history.replaceState(history.state, '', `${location.pathname}${location.search}#/add`);
     }
     upgradeLegacyIcons();
   }
@@ -391,7 +439,8 @@ function boot() {
     doc.title = '轻记';
   }
 
-  // 解锁：移除锁屏，重新渲染。冷启动解锁后进入明细页（先看到最近的记录）；从桌面快捷方式进入时仍是记一笔页；
+  // 解锁：移除锁屏，重新渲染。冷启动解锁后进入首页（先看到本月概览与最近的记录；tests/t228.mjs 要求解锁后即可看到记录行，
+  // 首页的「最近记录」同样是 record-row）；从桌面快捷方式进入时仍是记一笔页；
   // 回到前台时重新上锁的解锁留在原来的页面
   function unlock() {
     if (lockScreenEl) {
@@ -406,7 +455,7 @@ function boot() {
     setAppInert(false);
     doc.documentElement.classList.remove('has-lock');
     unlockedAt = Date.now();
-    const target = kind === 'launch' ? (pendingShortcut ? '#/add' : '#/list') : null;
+    const target = kind === 'launch' ? (pendingShortcut ? '#/add' : DEFAULT_HASH) : null;
     if (target && location.hash !== target) {
       location.replace(target); // 同文档跳转：替换当前历史条目（解锁后按返回键 = 离开应用），hashchange 监听会调用 render()
       return;
@@ -469,7 +518,11 @@ function boot() {
     /* 不支持 matchMedia 时忽略 */
   }
 
-  window.addEventListener('hashchange', render);
+  // 底栏点击时已提前渲染过目标路由的话（renderedHash === 当前 hash），这次 hashchange 不再重复挂载
+  window.addEventListener('hashchange', () => {
+    if (location.hash === renderedHash) return;
+    render();
+  });
   // 残留的模态框历史条目已回退完毕：现在站在对话框下面的那条记录上，继续跳往用户要去的路由。
   // location.hash 赋值会截断历史栈里的残留条目，得到「原页面 → 目标页面」的干净历史。
   window.addEventListener('popstate', () => {
@@ -483,6 +536,11 @@ function boot() {
   pendingShortcut = readShortcut();
   // 有锁 → 先锁屏（锁定期间 render 直接返回，解锁后再渲染）
   if (store.getLock()) lock('launch');
+  // 桌面快捷方式进入：地址栏没有指定其他页面（空 hash 或首页）时直接落到记一笔页，而不是首页
+  //（有锁时由 unlock() 在解锁后跳转；同文档跳转不新增历史记录）
+  if (pendingShortcut && !lockScreenEl && (location.hash === '' || location.hash === '#' || location.hash === DEFAULT_HASH)) {
+    location.replace('#/add');
+  }
   scheduleReminders();
   render();
 }
