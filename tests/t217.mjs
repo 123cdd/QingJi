@@ -1,6 +1,6 @@
 // T-217 收尾审计 2.0：五种视口 × 四页无溢出 & 可点尺寸、深色模式、返回键、全站零 emoji、导出可用、README/DESIGN 更新
 import { suite, test, finish, assert, eq, read, exists } from './harness.mjs';
-import { launchApp, tap, text, waitHash, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow } from './e2e.mjs';
+import { launchApp, tap, text, waitHash, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, settingsTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 1250, 'food', now.date, '午饭', '微信'), rec('a2', 'income', 800000, 'salary', now.date, '工资', '银行卡')];
@@ -91,6 +91,7 @@ try {
   await test('5', '导出 JSON/CSV 可用、导入与清空入口存在；无控制台错误', async () => {
     await page.evaluate(() => { location.hash = '#/settings'; });
     await waitHash(page, '#/settings');
+    await settingsTab(page, 'data');
     const [dl] = await Promise.all([page.waitForEvent('download'), tap(page, 'export-json')]);
     assert(dl.suggestedFilename().endsWith('.json'), 'json download');
     const [dl2] = await Promise.all([page.waitForEvent('download'), tap(page, 'export-csv')]);

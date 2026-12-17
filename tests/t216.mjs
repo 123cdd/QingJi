@@ -1,6 +1,6 @@
 // T-216 设置页 2.0：概览头卡、分组列表（图标行）、预算摘要、账户管理弹层（初始余额 → 余额）、分类图标选择器、关于（版本/存储占用）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeCategories } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, storeCategories, settingsTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [rec('a1', 'expense', 300, 'transport', now.date, '地铁', '现金'), rec('a2', 'expense', 1250, 'food', now.date, '午饭', '微信')];
@@ -26,21 +26,30 @@ try {
     assert(p.includes('15.50'), `total expense: ${p}`);
   });
 
-  await test('2', '分组列表：≥4 个分组（账本/偏好/数据/关于），每行有 SVG 图标；预算行显示本月预算 200.00；关于组显示版本与存储占用', async () => {
-    const groups = page.locator('[data-testid="group"]');
-    assert((await groups.count()) >= 4, 'groups');
-    const names = await groups.evaluateAll((els) => els.map((e) => e.dataset.name));
-    for (const n of ['ledger', 'prefs', 'data', 'about']) assert(names.includes(n), `group ${n}: ${names}`);
-    const rows = page.locator('[data-testid="group"] [data-testid="row"]');
-    const n = await rows.count();
-    assert(n >= 9, `rows ${n}`);
-    eq(await page.locator('[data-testid="group"] [data-testid="row"] svg').count(), n, 'every row has an icon');
-    assert((await text(page, 'budget-summary')).includes('200.00'), 'budget summary');
-    assert(/\d+\.\d/.test(await text(page, 'about-version')), 'version');
-    assert(/(KB|B|字节)/.test(await text(page, 'about-storage')), 'storage size');
+  await test('2', '分组分页：5 个页签（账本/偏好/安全与提醒/数据/关于）逐页可见，每组每行有 SVG 图标；账本页预算行显示本月预算 200.00；关于页显示版本与存储占用', async () => {
+    const names = [];
+    let total = 0;
+    for (const t of ['ledger', 'prefs', 'security', 'data', 'about']) {
+      await settingsTab(page, t);
+      const groups = page.locator('[data-testid="group"]');
+      eq(await groups.count(), 1, `${t}: one group`);
+      names.push(await groups.first().getAttribute('data-name'));
+      const rows = page.locator('[data-testid="group"] [data-testid="row"]');
+      const n = await rows.count();
+      total += n;
+      eq(await page.locator('[data-testid="group"] [data-testid="row"] svg').count(), n, `${t}: every row has an icon`);
+      if (t === 'ledger') assert((await text(page, 'budget-summary')).includes('200.00'), 'budget summary');
+      if (t === 'about') {
+        assert(/\d+\.\d/.test(await text(page, 'about-version')), 'version');
+        assert(/(KB|B|字节)/.test(await text(page, 'about-storage')), 'storage size');
+      }
+    }
+    for (const n of ['ledger', 'prefs', 'security', 'data', 'about']) assert(names.includes(n), `group ${n}: ${names}`);
+    assert(total >= 9, `rows ${total}`);
   });
 
   await test('3', '账户管理：四个账户各显示余额（现金 -3.00）；点行设置初始余额 500 → 余额 497.00 并持久化；非法输入提示', async () => {
+    await settingsTab(page, 'ledger');
     await tap(page, 'accounts-open');
     const sheet = page.locator('[data-testid="accounts-sheet"]');
     assert(await sheet.isVisible(), 'accounts sheet');

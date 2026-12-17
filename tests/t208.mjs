@@ -1,7 +1,7 @@
 // T-208 设置页：预算、分类管理、主题、货币符号、导出 JSON/CSV、导入、清空
 import { readFile } from 'node:fs/promises';
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, storeBudget, storeSettings, storeCategories, seedRecords, rec, shanghaiNow, pad2, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, expectCount, storeList, storeBudget, storeSettings, storeCategories, seedRecords, rec, shanghaiNow, pad2, waitHash, settingsTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const d = (day) => `${now.year}-${pad2(now.month)}-${pad2(day)}`;
@@ -59,11 +59,13 @@ try {
 
   await test('4', '主题：dark/light 写入 <html data-theme>，auto 移除属性；刷新后保持', async () => {
     const attr = () => page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    await settingsTab(page, 'prefs');
     await page.locator('[data-testid="theme-select"]').selectOption('dark');
     eq(await attr(), 'dark');
     eq((await storeSettings(page)).theme, 'dark');
     await page.reload({ waitUntil: 'load' });
     eq(await attr(), 'dark');
+    await settingsTab(page, 'prefs');
     await page.locator('[data-testid="theme-select"]').selectOption('light');
     eq(await attr(), 'light');
     await page.locator('[data-testid="theme-select"]').selectOption('auto');
@@ -71,6 +73,7 @@ try {
   });
 
   await test('5', '货币符号：切换为 $ 后明细页金额使用 $', async () => {
+    await settingsTab(page, 'prefs');
     await page.locator('[data-testid="currency-select"]').selectOption('$');
     eq((await storeSettings(page)).currency, '$');
     await tap(page, 'tab-list');
@@ -78,10 +81,12 @@ try {
     assert((await text(page, 'month-summary')).includes('$'), 'list uses $');
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
+    await settingsTab(page, 'prefs');
     await page.locator('[data-testid="currency-select"]').selectOption('¥');
   });
 
   await test('6', '导出 JSON / CSV：下载文件内容正确', async () => {
+    await settingsTab(page, 'data');
     const [dl] = await Promise.all([page.waitForEvent('download'), tap(page, 'export-json')]);
     const json = JSON.parse(await readFile(await dl.path(), 'utf8'));
     eq(json.app, 'qingji');
@@ -93,6 +98,7 @@ try {
   });
 
   await test('7', '导入：merge 模式追加记录，replace 模式整体覆盖', async () => {
+    await settingsTab(page, 'data');
     const envelope = (records) => {
       const data = { app: 'qingji', version: 1, exportedAt: new Date().toISOString(), records, categories: [], budgets: {}, settings: { currency: '¥', theme: 'auto' } };
       return { name: 'import.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) };
@@ -111,8 +117,10 @@ try {
   });
 
   await test('8', '清空数据：需确认，确认后记录与预算清空', async () => {
+    await settingsTab(page, 'ledger');
     await fill(page, 'budget-input', '500');
     await tap(page, 'budget-save');
+    await settingsTab(page, 'data');
     await tap(page, 'clear-all');
     await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
     await tap(page, 'confirm-ok');

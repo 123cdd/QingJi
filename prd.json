@@ -886,6 +886,41 @@
         "log": "runs/T-231-20261217-100700/verify.log",
         "seconds": 17.9
       }
+    },
+    {
+      "id": "T-232",
+      "title": "顶部安全区：首页问候/记一笔头卡/设置页头卡避开状态栏与挖孔（--safe-top 变量）",
+      "priority": 1,
+      "allowed_paths": [
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t232 t204 t210",
+      "acceptance": [
+        "css/app.css 定义 --safe-top: env(safe-area-inset-top, 0px)；.header/.home-header/.add-form/.settings-hero 使用 var(--safe-top)",
+        "模拟 44px 安全区时首页问候与右上按钮、记一笔 hero、明细/统计/设置页头部内容 top ≥44",
+        "恢复 0px 布局不变，无横向溢出、无控制台错误"
+      ],
+      "passes": false,
+      "attempted": 0
+    },
+    {
+      "id": "T-233",
+      "title": "设置页分页：5 个页签（账本/偏好/安全/数据/关于），只渲染当前组，缩短单页篇幅",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/settings.js",
+        "css/app.css",
+        "DESIGN.md"
+      ],
+      "verify": "node tests/run-all.mjs t233 t216 t208 t217 t223 t228 t219 t220 t224 t229",
+      "acceptance": [
+        "settings-tabs 5 个页签固定顺序「账本/偏好/安全/数据/关于」，默认选中账本，role=tab + aria-selected，按钮 ≥44px",
+        "同一时刻仅当前组在 DOM（data-name=页签），其余组控件 count=0；5 个组都可到达",
+        "切换页签不改 hash、不新增历史；返回键行为不变（t217 test 3）",
+        "5 个页签逐个无横向溢出/可点控件 ≥44/截图；旧测试在对应页签内操作全部通过"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }

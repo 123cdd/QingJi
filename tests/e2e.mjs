@@ -140,6 +140,15 @@ export async function fill(page, testid, value) {
   return loc;
 }
 
+// T-233: switch the settings page tab (ledger / prefs / security / data / about) and wait for its group.
+export async function settingsTab(page, name) {
+  const tab = page.locator(`[data-testid="settings-tab"][data-tab="${name}"]`).first();
+  await tab.waitFor({ state: 'visible', timeout: 5000 });
+  await tab.tap();
+  await page.locator(`[data-testid="group"][data-name="${name}"]`).first().waitFor({ state: 'visible', timeout: 5000 });
+  assert((await tab.getAttribute('aria-selected')) === 'true', `settings tab ${name} should be aria-selected=true`);
+}
+
 // ---- store helpers: talk to the app's public store API inside the page ----
 export const storeList = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).listRecords(); });
 export const storeCategories = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getCategories(); });

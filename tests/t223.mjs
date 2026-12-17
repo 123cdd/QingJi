@@ -1,6 +1,6 @@
 // T-223 回收站 + 批量操作：删除的记录先进回收站（可恢复/彻底删除/清空，30 天后自动清理）；明细页可进入编辑模式多选后批量改分类、批量删除
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, settingsTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [
@@ -64,6 +64,7 @@ try {
   await test('3', '回收站：设置页「数据」组有「回收站」行（副标题 2 笔）；弹层里恢复 a1 → 回到列表；彻底删除 a3 → 回收站 1 条；清空 → 0 条', async () => {
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
+    await settingsTab(page, 'data');
     const row = page.locator('[data-testid="trash-open"]');
     await row.waitFor();
     assert((await row.innerText()).includes('回收站') && (await row.innerText()).includes('2'), 'row shows 2');
@@ -85,6 +86,7 @@ try {
     await page.reload({ waitUntil: 'load' });
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
+    await settingsTab(page, 'data');
     await tap(page, 'trash-open');
     await page.locator('[data-testid="trash-row"]').first().waitFor();
     await tap(page, 'trash-empty');
