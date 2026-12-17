@@ -7,7 +7,7 @@
 //   - 所有可点控件 ≥ 44×44：细柱 / 年柱本身不做可点角色，改为整列透明热区承接触摸（净资产图的月份热区同理）；
 //   - 页面内部的状态切换（月份 / 类型 / 模式）都就地重绘，不重新挂载视图；
 //   - 不渲染 emoji：分类图标一律走 icons.js。
-import { h, mountView, setAmountText, formatMoney, clear, openModal } from '../ui.js';
+import { h, mountView, setAmountText, formatMoney, clear, openModal, openPicker, pickerTrigger, setPickerTrigger } from '../ui.js';
 import {
   breakdownByCategory, dailySeries, monthlyTrend, monthReport, monthLabel, shiftMonth, summarize, daysInMonth,
   netWorthSeries, categoryBudgetProgress,
@@ -877,8 +877,34 @@ export function mount(container, ctx) {
     const symbol = currency();
     const expenseCategories = categories.filter((item) => item.kind === 'expense');
     const first = expenseCategories.some((item) => item.id === categoryId) ? categoryId : (expenseCategories[0] ? expenseCategories[0].id : '');
-    const select = h('select', { id: ids.category, 'data-testid': 'cat-budget-category', 'aria-describedby': ids.error },
-      expenseCategories.map((item) => h('option', { value: item.id, selected: item.id === first }, item.name)));
+    // 分类：触发按钮 + 应用内选择面板（picker-sheet）代替原生下拉；selectedCategory 是当前分类 id
+    let selectedCategory = first;
+    const budgetCategoryName = (id) => {
+      const found = expenseCategories.find((item) => item.id === id);
+      return found ? found.name : '没有可选分类';
+    };
+    const categoryEl = pickerTrigger({
+      id: ids.category,
+      testId: 'cat-budget-category',
+      value: selectedCategory,
+      label: budgetCategoryName(selectedCategory),
+      ariaLabel: '分类',
+      attrs: { 'aria-describedby': ids.error },
+      onClick: () =>
+        openPicker({
+          title: '选择分类',
+          options: expenseCategories.length
+            ? expenseCategories.map((item) => ({ value: item.id, label: item.name }))
+            : [{ value: '', label: '没有可选分类' }],
+          value: selectedCategory,
+          onPick: (value) => {
+            selectedCategory = value;
+            setPickerTrigger(categoryEl, value, budgetCategoryName(value));
+            errorEl.textContent = '';
+            syncAmount();
+          },
+        }),
+    });
     const amountInput = h('input', {
       type: 'text', id: ids.amount, 'data-testid': 'cat-budget-amount', inputmode: 'decimal', autocomplete: 'off',
       enterkeyhint: 'done', maxlength: 12, placeholder: '留空则取消预算', 'aria-describedby': ids.error,
@@ -888,13 +914,9 @@ export function mount(container, ctx) {
     const errorEl = h('p', { class: 'book-error', id: ids.error, 'data-testid': 'cat-budget-error', role: 'alert' });
     // 切换分类时，金额框跟着显示该分类现有的预算
     const syncAmount = () => {
-      const cents = ctx.store.getCategoryBudgets()[select.value];
+      const cents = ctx.store.getCategoryBudgets()[selectedCategory];
       amountInput.value = cents ? formatAmount(cents) : '';
     };
-    select.addEventListener('change', () => {
-      errorEl.textContent = '';
-      syncAmount();
-    });
     syncAmount();
     const dialogIcon = h('span', { class: 'cb-dialog-icon', 'aria-hidden': 'true' }, iconEl('budget', { size: 22 }));
     const form = h('form', {
@@ -909,7 +931,7 @@ export function mount(container, ctx) {
         h('div', { class: 'account-dialog-text' },
           h('h2', { class: 'dialog-title', id: ids.title }, '设置分类预算'),
           h('p', { class: 'dialog-message' }, '只统计当月的支出；金额留空并保存，即取消该分类的预算。'))),
-      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.category }, '分类'), select),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.category }, '分类'), categoryEl),
       h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.amount }, '每月预算（元）'),
         h('div', { class: 'account-amount' }, h('span', { class: 'account-currency', 'aria-hidden': 'true' }, symbol), amountInput)),
       errorEl,
@@ -925,7 +947,7 @@ export function mount(container, ctx) {
     });
 
     function save() {
-      const id = select.value;
+      const id = selectedCategory;
       if (!id) {
         errorEl.textContent = '请先选择分类';
         return;

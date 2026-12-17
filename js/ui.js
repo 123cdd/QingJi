@@ -1,5 +1,6 @@
 // js/ui.js — 界面工具库
-// 导出：h, clear, mountView, setAmountText, toast, openModal, openHistoryLayer, confirmDialog, closeAllModals, todayISO, formatMoney（转发自 money.js）
+// 导出：h, clear, mountView, setAmountText, toast, openModal, openHistoryLayer, confirmDialog, closeAllModals,
+//       openPicker, pickerTrigger, setPickerTrigger, todayISO, formatMoney（转发自 money.js）
 // 约定：模块顶层不访问 document / window（Node 可直接 import），所有 DOM 操作都在函数调用时进行。
 //
 // 模态框与安卓返回键：每个模态框打开时 pushState 一条 { modal: true } 历史记录，因此返回键只会关闭栈顶的模态框，
@@ -9,6 +10,7 @@
 // 返回键 / 路由切换时的处理与模态框一致，只是没有遮罩和 DOM，收起与否由 onClose 回调决定。
 
 export { formatMoney } from './money.js';
+import { iconEl } from './icons.js';
 
 // ---------- 元素构造 ----------
 
@@ -102,7 +104,7 @@ export function h(tag, attrs, ...children) {
   const name = tag.toLowerCase();
   const isSvg = SVG_TAGS.has(name);
   const el = isSvg ? document.createElementNS(SVG_NS, name) : document.createElement(name);
-  // value（尤其是 <select> 的 value）必须在子节点追加之后再设置，这里先取出来
+  // value（尤其是原生下拉控件的 value）必须在子节点追加之后再设置，这里先取出来
   let value;
   let rest = attrs;
   if (attrs && typeof attrs === 'object' && 'value' in attrs) {
@@ -178,6 +180,9 @@ let popListenerReady = false;
 let ignoredPops = 0;
 let modalSeq = 0;
 let titleSeq = 0;
+// 底栏链接点击进行中的目标 hash：app.js 的底栏处理器会在链接默认导航之前提前调用 render()，
+// closeAllModals() 据此区分“提前渲染”与“hashchange 后的正常路由切换”（见 closeAllModals 内注释）。
+let tabNavClickHash = null;
 
 // 唯一的清理函数：从栈中移除、删除 DOM、恢复焦点、调用 onClose(result)
 function finishModal(entry, result) {
@@ -234,6 +239,21 @@ function historyCloser(entry) {
 function ensurePopListener() {
   if (popListenerReady) return;
   popListenerReady = true;
+  // 捕获阶段记录“底栏链接正在被点击”：app.js 绑定在 .tabbar 冒泡阶段的 click 处理器会先于链接默认导航调用 render()。
+  // 只活到本次点击事件派发结束（setTimeout 0），随后清空，不影响返回键 / 地址栏等其它导航。
+  document.addEventListener(
+    'click',
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const link = target ? target.closest('.tabbar a[href]') : null;
+      if (!link) return;
+      tabNavClickHash = link.getAttribute('href');
+      setTimeout(() => {
+        tabNavClickHash = null;
+      }, 0);
+    },
+    true,
+  );
   window.addEventListener('popstate', (event) => {
     if (ignoredPops > 0) {
       ignoredPops -= 1;
@@ -260,7 +280,25 @@ export function closeAllModals() {
   let staleEntries = 0;
   while (modals.length) {
     const entry = modals[modals.length - 1];
-    if (!entry.closing) staleEntries += 1;
+    // 底栏点击时 app.js 会在链接默认导航之前提前调用 render()：此时当前历史条目正是栈顶的 history layer
+    // （如展开着的分类编辑器），并不存在 app.js 回退逻辑假设的 [页面, 面板, 目标路由] 中的“目标路由”条目。
+    // 若仍按 (staleEntries + 1) 回退，会退到上一页并让这次 tab 点击落到错误路由（甚至不是目标页）。
+    // 这里把这条面板记录直接替换成目标路由：随后的链接默认导航因 hash 相同不再新增条目，
+    // 得到干净的「原页面 → 目标页面」历史，也避免留下一条无主的 { modal: true } 残留记录。
+    const isCurrentEntry = (() => {
+      const state = history.state;
+      return !!(state && typeof state === 'object' && state.id === entry.id);
+    })();
+    if (tabNavClickHash && entry.virtual && isCurrentEntry) {
+      try {
+        history.replaceState(null, '', tabNavClickHash);
+      } catch {
+        /* 替换失败时退回为普通关闭：不影响页面内容，只可能多留一条同 hash 的历史记录 */
+      }
+      tabNavClickHash = null;
+    } else if (!entry.closing) {
+      staleEntries += 1;
+    }
     finishModal(entry, undefined);
   }
   return staleEntries;
@@ -380,6 +418,121 @@ export function confirmDialog({ title = '确认', message = '', confirmText, okT
       },
     );
   });
+}
+
+/**
+ * 应用内选择面板（picker-sheet）：替代原生下拉弹窗，统一走 openModal（安卓返回键 / 遮罩 / 取消按钮都能关，且自动 detach）。
+ * 只有点选项才回调 onPick 并更新触发控件（由调用方在 onPick 里更新）；取消 / 遮罩 / 返回键不回调、不改当前值。
+ * @param {object} [options]
+ * @param {string} [options.title='请选择'] 面板标题
+ * @param {Array<[string,string]|{value:string,label:string}>} [options.options=[]] 选项（顺序即显示顺序）
+ * @param {string} [options.value] 当前值（对应选项 aria-selected="true"）
+ * @param {Function} [options.onPick] 点选项时回调，参数为该选项的 value
+ * @param {string} [options.cancelText='取消'] 取消按钮文字
+ * @param {object} [options.attrs] 附加到面板上的特性（如 aria-label）
+ * @returns {{ el: HTMLElement, backdrop: HTMLElement, close: Function }} openModal 的返回对象
+ */
+export function openPicker({ title = '请选择', options = [], value, onPick, cancelText = '取消', attrs = null } = {}) {
+  const items = (Array.isArray(options) ? options : []).map((option) => {
+    if (Array.isArray(option)) return { value: option[0], label: option[1] };
+    if (option && typeof option === 'object') return { value: option.value, label: option.label ?? option.value };
+    return { value: option, label: option };
+  });
+  const selected = value === null || value === undefined ? '' : String(value);
+  const titleId = `qingji-picker-title-${(titleSeq += 1)}`;
+  let modal = null;
+  const rows = items.length
+    ? items.map((item) => {
+        const itemValue = item.value === null || item.value === undefined ? '' : String(item.value);
+        return h(
+          'button',
+          {
+            type: 'button',
+            class: 'picker-option',
+            role: 'option',
+            'data-testid': 'picker-option',
+            'data-value': itemValue,
+            'aria-selected': itemValue === selected ? 'true' : 'false',
+            onclick: () => {
+              // 先回调（由调用方更新触发控件与状态），再关闭面板；取消 / 遮罩 / 返回键不经过这里
+              if (typeof onPick === 'function') onPick(item.value);
+              modal.close(item.value);
+            },
+          },
+          h('span', { class: 'picker-option-label' }, item.label === null || item.label === undefined ? '' : String(item.label)),
+          h('span', { class: 'picker-option-mark', 'aria-hidden': 'true' }, iconEl('check', { size: 18 })),
+        );
+      })
+    : [h('p', { class: 'picker-empty' }, '没有可选项')];
+  modal = openModal(
+    h(
+      'div',
+      { class: 'picker-body' },
+      h('div', { class: 'picker-head' }, h('h2', { class: 'dialog-title picker-title', id: titleId }, title)),
+      h('div', { class: 'picker-options', role: 'listbox', 'aria-labelledby': titleId, 'data-testid': 'picker-options' }, ...rows),
+      h(
+        'div',
+        { class: 'picker-actions' },
+        h('button', { class: 'btn btn-ghost picker-cancel', type: 'button', 'data-testid': 'picker-cancel', onclick: () => modal.close() }, cancelText),
+      ),
+    ),
+    {
+      attrs: { class: 'dialog picker-sheet', 'aria-labelledby': titleId, ...(attrs || {}) },
+      testId: 'picker-sheet',
+    },
+  );
+  return modal;
+}
+
+/**
+ * 生成一个选择面板的触发按钮（替代原来的原生下拉控件）：保留 data-testid，带 data-value / aria-haspopup="dialog" 与当前文案。
+ * 结构固定为：<button class="picker-trigger …" data-testid data-value aria-haspopup="dialog">
+ *   <span class="picker-trigger-label">当前文案</span><span class="picker-trigger-chevron" aria-hidden="true"></span></button>
+ * 右侧箭头用 CSS 边框画（不放 <svg>）：设置页每行要求恰好一个 <svg>（行首图标，tests/t216、t233），
+ * 触发按钮里再塞图标会破坏该约定。
+ * @param {object} options
+ * @param {string} options.testId 触发按钮的 data-testid（沿用旧下拉的 testid）
+ * @param {string} [options.id] 元素 id（供 <label for> 指向）
+ * @param {string} [options.value=''] 当前值 → data-value
+ * @param {string} [options.label=''] 当前显示文案
+ * @param {string} [options.ariaLabel] 无障碍名称
+ * @param {string} [options.className='picker-trigger field-trigger'] 触发按钮的 class
+ * @param {Function} [options.onClick] 点击触发按钮（通常打开 openPicker）
+ * @param {object} [options.attrs] 附加特性（如 aria-describedby）
+ * @returns {HTMLButtonElement}
+ */
+export function pickerTrigger({ testId, id, value = '', label = '', ariaLabel = '', className = 'picker-trigger field-trigger', onClick, attrs = {} } = {}) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: className,
+      ...(id ? { id } : {}),
+      ...(testId ? { 'data-testid': testId } : {}),
+      'data-value': value === null || value === undefined ? '' : String(value),
+      'aria-haspopup': 'dialog',
+      ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
+      ...(attrs || {}),
+      onclick: onClick,
+    },
+    h('span', { class: 'picker-trigger-label' }, label === null || label === undefined ? '' : String(label)),
+    h('span', { class: 'picker-trigger-chevron', 'aria-hidden': 'true' }),
+  );
+}
+
+/**
+ * 更新选择面板触发按钮的当前值（data-value）与显示文案（只改 .picker-trigger-label，保留右侧箭头）。
+ * @param {HTMLElement} trigger pickerTrigger 生成的按钮
+ * @param {string} value 新值
+ * @param {string} label 新显示文案
+ */
+export function setPickerTrigger(trigger, value, label) {
+  if (!trigger) return;
+  trigger.dataset.value = value === null || value === undefined ? '' : String(value);
+  const labelEl = trigger.querySelector('.picker-trigger-label');
+  const text = label === null || label === undefined ? '' : String(label);
+  if (labelEl) labelEl.textContent = text;
+  else trigger.textContent = text;
 }
 
 // ---------- 其他工具 ----------

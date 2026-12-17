@@ -29,7 +29,7 @@
 //       今天 aria-current="date"）。搜索与筛选对日历与当日面板同样生效（头卡的整月合计不受影响，与列表模式一致）。
 //       点某一天 → 日历下方的当日明细面板 day-panel（标题 day-panel-title「M月DD日 · 周几 · N 笔」+ 支 / 收合计 + 普通 record-row；
 //       没有记录时为空态 empty）。进入日历或切换月份后默认选中今天（不在本月时不选中）。查看方式只在页面会话内记住，不写入设置。
-import { h, clear, mountView, setAmountText, openModal, closeAllModals, todayISO, formatMoney } from '../ui.js';
+import { h, clear, mountView, setAmountText, openModal, closeAllModals, openPicker, pickerTrigger, setPickerTrigger, todayISO, formatMoney } from '../ui.js';
 import { formatAmount, parseAmount } from '../money.js';
 import { monthLabel, shiftMonth, summarize, budgetProgress, dailySeries } from '../stats.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
@@ -1355,32 +1355,63 @@ export function mount(container, ctx) {
       transfer: h('button', { type: 'button', 'data-testid': 'edit-kind-transfer', 'aria-pressed': String(record.kind === 'transfer'), onclick: () => setKind('transfer') }, '转账'),
     };
     const amountEl = h('input', { type: 'text', inputmode: 'decimal', 'data-testid': 'edit-amount', id: ids.amount, value: formatAmount(record.amountCents), autocomplete: 'off', enterkeyhint: 'done' });
-    const categoryEl = h('select', {
-      'data-testid': 'edit-category',
+    // 分类 / 账户 / 转入账户：应用内选择面板（picker-sheet）代替原生下拉；当前值统一放在 edit 里，触发按钮的 data-value 与文案随状态同步
+    const categoryEl = pickerTrigger({
       id: ids.category,
-      onchange: () => {
-        edit.categoryId = categoryEl.value;
-        picked[edit.kind] = categoryEl.value;
-      },
+      testId: 'edit-category',
+      value: edit.categoryId,
+      label: '',
+      ariaLabel: '分类',
+      onClick: () =>
+        openPicker({
+          title: '选择分类',
+          options: categoryPickerOptions(),
+          value: edit.categoryId,
+          onPick: (value) => {
+            edit.categoryId = value;
+            picked[edit.kind] = value;
+            syncCategoryTrigger();
+          },
+        }),
     });
     const noteEl = h('input', { type: 'text', 'data-testid': 'edit-note', id: ids.note, value: record.note || '', maxlength: NOTE_MAX_LENGTH, placeholder: '备注（可选）', autocomplete: 'off', enterkeyhint: 'done' });
     // 账户（转账时为转出账户）：选项随类型变化（见 renderAccountOptions），所以不在这里写死
-    const accountEl = h('select', {
-      'data-testid': 'edit-account',
+    const accountEl = pickerTrigger({
       id: ids.account,
-      onchange: () => {
-        edit.account = accountEl.value;
-        hideError();
-      },
+      testId: 'edit-account',
+      value: edit.account,
+      label: '',
+      ariaLabel: '账户',
+      onClick: () =>
+        openPicker({
+          title: edit.kind === 'transfer' ? '选择转出账户' : '选择账户',
+          options: accountPickerOptions(edit.kind === 'transfer'),
+          value: edit.account,
+          onPick: (value) => {
+            edit.account = value;
+            syncAccountTrigger();
+            hideError();
+          },
+        }),
     });
     // 转入账户：只在转账类型下显示
-    const toEl = h('select', {
-      'data-testid': 'edit-to',
+    const toEl = pickerTrigger({
       id: ids.to,
-      onchange: () => {
-        edit.toAccount = toEl.value;
-        hideError();
-      },
+      testId: 'edit-to',
+      value: edit.toAccount,
+      label: '',
+      ariaLabel: '转入账户',
+      onClick: () =>
+        openPicker({
+          title: '选择转入账户',
+          options: ACCOUNTS.map((name) => ({ value: name, label: name })),
+          value: edit.toAccount,
+          onPick: (value) => {
+            edit.toAccount = value;
+            syncToTrigger();
+            hideError();
+          },
+        }),
     });
     const dateEl = h('input', { type: 'date', 'data-testid': 'edit-date', id: ids.date, value: record.date });
     for (const control of [amountEl, noteEl, dateEl]) control.addEventListener('input', hideError);
@@ -1468,36 +1499,53 @@ export function mount(container, ctx) {
       return list;
     }
 
-    // 选项只放分类名（分类数据里的 emoji 字段不渲染到页面上）
-    function renderCategoryOptions() {
-      const options = categoryOptions(edit.kind, edit.categoryId);
-      clear(categoryEl);
-      for (const category of options) categoryEl.appendChild(h('option', { value: category.id }, category.name));
-      if (!options.length) categoryEl.appendChild(h('option', { value: '' }, '没有可选分类'));
-      if (!options.some((category) => category.id === edit.categoryId)) edit.categoryId = options.length ? options[0].id : '';
-      categoryEl.value = edit.categoryId;
-      picked[edit.kind] = edit.categoryId;
+    // 触发按钮的文案：当前分类名 / 账户名；没有可选分类时显示“没有可选分类”（与旧下拉的占位选项一致）
+    function syncCategoryTrigger() {
+      const found = categories.find((category) => category.id === edit.categoryId);
+      setPickerTrigger(categoryEl, edit.categoryId, found ? found.name : '没有可选分类');
     }
 
-    // 账户下拉的选项：转账必须选转出账户（没有“不选”），其他类型账户可选；
+    function syncAccountTrigger() {
+      setPickerTrigger(accountEl, edit.account, edit.account || '不选');
+    }
+
+    function syncToTrigger() {
+      setPickerTrigger(toEl, edit.toAccount, edit.toAccount);
+    }
+
+    // 分类选择面板的选项：只放分类名（分类数据里的 emoji 字段不渲染到页面上）；一个都没有时给出与旧下拉一致的占位项
+    function categoryPickerOptions() {
+      const list = categoryOptions(edit.kind, edit.categoryId);
+      return list.length ? list.map((category) => ({ value: category.id, label: category.name })) : [{ value: '', label: '没有可选分类' }];
+    }
+
+    // 账户选择面板的选项：转账必须选转出账户（没有“不选”），其他类型账户可选
+    function accountPickerOptions(transfer) {
+      const list = transfer ? [...ACCOUNTS] : ['', ...ACCOUNTS];
+      return list.map((name) => ({ value: name, label: name === '' ? '不选' : name }));
+    }
+
+    // 选项只放分类名；之前的选择仍然有效则保留，否则取第一个可选分类
+    function renderCategoryOptions() {
+      const options = categoryOptions(edit.kind, edit.categoryId);
+      if (!options.some((category) => category.id === edit.categoryId)) edit.categoryId = options.length ? options[0].id : '';
+      picked[edit.kind] = edit.categoryId;
+      syncCategoryTrigger();
+    }
+
     // 原来的账户不在选项里时，转账取第一个账户、其他类型按“不选”
     function renderAccountOptions() {
       const transfer = edit.kind === 'transfer';
-      clear(accountEl);
-      if (!transfer) accountEl.appendChild(h('option', { value: '' }, '不选'));
-      for (const name of ACCOUNTS) accountEl.appendChild(h('option', { value: name }, name));
       edit.account = ACCOUNTS.includes(edit.account) ? edit.account : transfer ? ACCOUNTS[0] : '';
-      accountEl.value = edit.account;
+      syncAccountTrigger();
     }
 
-    // 转入账户下拉的选项：全部账户；与转出账户相同时换成第一个不同的账户
+    // 转入账户：全部账户；与转出账户相同时换成第一个不同的账户
     function renderToOptions() {
-      clear(toEl);
-      for (const name of ACCOUNTS) toEl.appendChild(h('option', { value: name }, name));
-      if (!ACCOUNTS.includes(edit.toAccount) || edit.toAccount === accountEl.value) {
-        edit.toAccount = ACCOUNTS.find((name) => name !== accountEl.value) || '';
+      if (!ACCOUNTS.includes(edit.toAccount) || edit.toAccount === edit.account) {
+        edit.toAccount = ACCOUNTS.find((name) => name !== edit.account) || '';
       }
-      toEl.value = edit.toAccount;
+      syncToTrigger();
     }
 
     // 按当前类型同步各个字段：转账隐藏分类、显示“转入账户”，账户改为必选的“转出账户”；其他类型显示分类、账户可选
@@ -1533,11 +1581,11 @@ export function mount(container, ctx) {
       }
       const transfer = edit.kind === 'transfer';
       if (transfer) {
-        if (!accountEl.value || !toEl.value) {
+        if (!edit.account || !edit.toAccount) {
           showError('请选择转出账户和转入账户');
           return;
         }
-        if (accountEl.value === toEl.value) {
+        if (edit.account === edit.toAccount) {
           showError('转出账户与转入账户不能相同');
           return;
         }
@@ -1551,9 +1599,9 @@ export function mount(container, ctx) {
           // 转账没有分类；转出 / 转入账户分别写入 account / toAccount
           categoryId: transfer ? '' : edit.categoryId,
           note: noteEl.value.trim(),
-          account: accountEl.value,
+          account: edit.account,
           date: dateEl.value,
-          toAccount: transfer ? toEl.value : '',
+          toAccount: transfer ? edit.toAccount : '',
           tags: [...editTags],
         });
       } catch (error) {

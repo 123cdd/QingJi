@@ -33,7 +33,7 @@
 //     5 组卡片在挂载时一次构建（闭包 / sync 继续更新同一批节点），切页签只把当前组 replaceChildren 进 groupsHost（.settings-groups），
 //     其余组留在内存里不进入 DOM；切换只改内部状态与 DOM（不写 hash、不 pushState），离开「账本」时收起展开着的分类编辑器。
 //     页签可用 ←/→/Home/End 键盘切换（roving tabindex）；当前页签带 .is-active 与 aria-selected="true"。
-import { h, clear, mountView, openModal, openHistoryLayer, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
+import { h, clear, mountView, openModal, openHistoryLayer, openPicker, pickerTrigger, setPickerTrigger, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
@@ -920,20 +920,87 @@ export function mount(container, ctx) {
     const ids = { title: `qingji-rule-title-${seq}`, amount: `qingji-rule-amount-${seq}`, category: `qingji-rule-category-${seq}`, account: `qingji-rule-account-${seq}`, to: `qingji-rule-to-${seq}`, note: `qingji-rule-note-${seq}`, freq: `qingji-rule-freq-${seq}`, day: `qingji-rule-day-${seq}`, until: `qingji-rule-until-${seq}`, error: `qingji-rule-error-${seq}` };
     const currency = ctx.settings().currency || '¥';
     let kind = 'expense';
+    // 规则表单里四个“下拉”的状态：用应用内选择面板（openPicker）代替原生下拉，值的语义与原 option 完全一致
+    const rule = { categoryId: '', account: '', toAccount: '', freq: FREQ_OPTIONS[0][0] };
 
     const kindButtons = RULE_KINDS.map(([value, label]) => h('button', { type: 'button', 'data-testid': `rule-kind-${value}`, 'aria-pressed': String(value === kind), onclick: () => setKind(value) }, label));
     const kindSeg = h('div', { class: 'segmented rule-kind', role: 'group', 'aria-label': '类型' }, ...kindButtons);
     const amountInput = h('input', { type: 'text', inputmode: 'decimal', id: ids.amount, 'data-testid': 'rule-amount', placeholder: '0.00', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '金额（元）' });
     const amountField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.amount }, '金额（元）'), h('div', { class: 'account-amount' }, h('span', { class: 'account-currency', 'aria-hidden': 'true' }, currency), amountInput));
-    const categorySelect = h('select', { id: ids.category, 'data-testid': 'rule-category', 'aria-label': '分类' });
+    const categorySelect = pickerTrigger({
+      id: ids.category,
+      testId: 'rule-category',
+      value: rule.categoryId,
+      ariaLabel: '分类',
+      onClick: () =>
+        openPicker({
+          title: '选择分类',
+          options: ruleCategoryList().map((category) => ({ value: category.id, label: category.name })),
+          value: rule.categoryId,
+          onPick: (value) => {
+            rule.categoryId = value;
+            syncCategoryTrigger();
+            clearError();
+          },
+        }),
+    });
     const categoryField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.category }, '分类'), categorySelect);
-    const accountSelect = h('select', { id: ids.account, 'data-testid': 'rule-account', 'aria-label': '账户' });
+    const accountSelect = pickerTrigger({
+      id: ids.account,
+      testId: 'rule-account',
+      value: rule.account,
+      ariaLabel: '账户',
+      onClick: () =>
+        openPicker({
+          title: kind === 'transfer' ? '选择转出账户' : '选择账户',
+          options: ruleAccountOptions(),
+          value: rule.account,
+          onPick: (value) => {
+            rule.account = value;
+            syncAccountTrigger();
+            clearError();
+          },
+        }),
+    });
     const accountLabelEl = h('label', { class: 'field-label', for: ids.account }, '账户');
     const accountField = h('div', { class: 'field' }, accountLabelEl, accountSelect);
-    const toSelect = h('select', { id: ids.to, 'data-testid': 'rule-to', 'aria-label': '转入账户' });
+    const toSelect = pickerTrigger({
+      id: ids.to,
+      testId: 'rule-to',
+      value: rule.toAccount,
+      ariaLabel: '转入账户',
+      onClick: () =>
+        openPicker({
+          title: '选择转入账户',
+          options: ruleAccountOptions(),
+          value: rule.toAccount,
+          onPick: (value) => {
+            rule.toAccount = value;
+            syncToTrigger();
+            clearError();
+          },
+        }),
+    });
     const toField = h('div', { class: 'field', hidden: true }, h('label', { class: 'field-label', for: ids.to }, '转入账户'), toSelect);
     const noteInput = h('input', { type: 'text', id: ids.note, 'data-testid': 'rule-note', maxlength: 200, placeholder: '选填，如 房租', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '备注' });
-    const freqSelect = h('select', { id: ids.freq, 'data-testid': 'rule-freq', 'aria-label': '重复频率', onchange: () => syncDayField() }, ...FREQ_OPTIONS.map(([value, label]) => h('option', { value }, label)));
+    const freqSelect = pickerTrigger({
+      id: ids.freq,
+      testId: 'rule-freq',
+      value: rule.freq,
+      label: freqLabelOf(rule.freq),
+      ariaLabel: '重复频率',
+      onClick: () =>
+        openPicker({
+          title: '重复频率',
+          options: FREQ_OPTIONS.map(([value, label]) => ({ value, label })),
+          value: rule.freq,
+          onPick: (value) => {
+            rule.freq = value;
+            syncFreqTrigger();
+            syncDayField();
+          },
+        }),
+    });
     const freqField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.freq }, '重复'), freqSelect);
     const dayInput = h('input', { type: 'number', id: ids.day, 'data-testid': 'rule-day', min: 1, max: 28, step: 1, inputmode: 'numeric', enterkeyhint: 'done', 'aria-label': '每月几号' });
     const dayLabelEl = h('label', { class: 'field-label', for: ids.day }, '每月几号');
@@ -953,22 +1020,66 @@ export function mount(container, ctx) {
       errorEl.textContent = '';
     }
 
-    // 账户下拉：尽量保留原来的选择（账户名即 id）
-    function fillAccounts(select) {
-      const previous = select.value;
-      const accounts = store.getAccounts();
-      clear(select);
-      for (const account of accounts) select.appendChild(h('option', { value: account.id }, account.name));
-      if (accounts.some((account) => account.id === previous)) select.value = previous;
+    // 规则弹窗里“下拉”的选项与当前值：账户 / 分类 / 重复频率都用应用内选择面板，触发按钮的 data-value 与文案始终同步
+    function freqLabelOf(value) {
+      const found = FREQ_OPTIONS.find(([freq]) => freq === value);
+      return found ? found[1] : '';
+    }
+
+    function accountNameOf(id) {
+      const found = store.getAccounts().find((account) => account.id === id);
+      return found ? found.name : '';
+    }
+
+    function ruleAccountOptions() {
+      return store.getAccounts().map((account) => ({ value: account.id, label: account.name }));
+    }
+
+    function syncAccountTrigger() {
+      setPickerTrigger(accountSelect, rule.account, accountNameOf(rule.account));
+    }
+
+    function syncToTrigger() {
+      setPickerTrigger(toSelect, rule.toAccount, accountNameOf(rule.toAccount));
+    }
+
+    function syncFreqTrigger() {
+      setPickerTrigger(freqSelect, rule.freq, freqLabelOf(rule.freq));
     }
 
     // 分类选项随类型过滤（隐藏的分类不出现在选项里；规则引用了被删除 / 隐藏的分类时仍然有效，由 store 校验）
-    function fillCategories() {
-      const previous = categorySelect.value;
-      const list = ctx.categories().filter((category) => category.kind === kind && !category.hidden);
-      clear(categorySelect);
-      for (const category of list) categorySelect.appendChild(h('option', { value: category.id }, category.name));
-      if (list.some((category) => category.id === previous)) categorySelect.value = previous;
+    function ruleCategoryList() {
+      return ctx.categories().filter((category) => category.kind === kind && !category.hidden);
+    }
+
+    function syncCategoryTrigger() {
+      const found = ruleCategoryList().find((category) => category.id === rule.categoryId);
+      setPickerTrigger(categorySelect, rule.categoryId, found ? found.name : '');
+    }
+
+    // 账户：尽量保留原来的选择（账户名即 id），没有就取账户表第一个
+    function initAccountState() {
+      const accountIds = store.getAccounts().map((account) => account.id);
+      if (!accountIds.includes(rule.account)) rule.account = accountIds[0] || '';
+      syncAccountTrigger();
+    }
+
+    // 分类：之前的选择仍然有效则保留，否则取该类型第一个分类
+    function initCategoryState() {
+      const list = ruleCategoryList();
+      if (!list.some((category) => category.id === rule.categoryId)) rule.categoryId = list[0] ? list[0].id : '';
+      syncCategoryTrigger();
+    }
+
+    // 转入账户：全部账户；与转出账户相同时换成第一个不同的账户
+    function initToState() {
+      const accountIds = store.getAccounts().map((account) => account.id);
+      if (!accountIds.includes(rule.toAccount)) rule.toAccount = accountIds[0] || '';
+      if (rule.toAccount === rule.account) {
+        const other = accountIds.find((id) => id !== rule.account);
+        if (other !== undefined) rule.toAccount = other;
+      }
+      syncToTrigger();
     }
 
     function setKind(value) {
@@ -979,23 +1090,15 @@ export function mount(container, ctx) {
       toField.hidden = !transfer;
       accountLabelEl.textContent = transfer ? '转出账户' : '账户';
       accountSelect.setAttribute('aria-label', transfer ? '转出账户' : '账户');
-      if (transfer) {
-        fillAccounts(toSelect);
-        // 转入账户默认选一个与转出不同的账户
-        if (toSelect.value === accountSelect.value) {
-          const other = [...toSelect.options].find((option) => option.value !== accountSelect.value);
-          if (other) toSelect.value = other.value;
-        }
-      } else {
-        fillCategories();
-      }
+      if (transfer) initToState();
+      else initCategoryState();
       clearError();
     }
 
     // “几号 / 周几”随频率变化：每日隐藏；每月 1～28（每月几号）；每周 0～6（星期几，周日为 0）。超出范围的值夹到范围内
     function syncDayField() {
-      const monthly = freqSelect.value === 'monthly';
-      dayField.hidden = freqSelect.value === 'daily';
+      const monthly = rule.freq === 'monthly';
+      dayField.hidden = rule.freq === 'daily';
       // 每日没有“几号”：重复下拉占满整行
       scheduleGrid.classList.toggle('is-single', dayField.hidden);
       dayInput.min = monthly ? 1 : 0;
@@ -1017,15 +1120,15 @@ export function mount(container, ctx) {
         showError('金额必须大于 0，且最多两位小数', amountInput);
         return;
       }
-      const freq = freqSelect.value;
+      const freq = rule.freq;
       try {
         store.addRule({
           kind,
           amountCents: amount,
-          categoryId: kind === 'transfer' ? '' : categorySelect.value,
+          categoryId: kind === 'transfer' ? '' : rule.categoryId,
           note: noteInput.value.trim(),
-          account: accountSelect.value,
-          toAccount: kind === 'transfer' ? toSelect.value : '',
+          account: rule.account,
+          toAccount: kind === 'transfer' ? rule.toAccount : '',
           freq,
           day: freq === 'daily' ? 0 : Number(dayInput.value),
           until: untilInput.value || '',
@@ -1073,7 +1176,8 @@ export function mount(container, ctx) {
         h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'rule-save' }, '保存'),
       ),
     );
-    fillAccounts(accountSelect);
+    initAccountState();
+    syncFreqTrigger();
     setKind('expense');
     syncDayField();
     const modal = openModal(form, { attrs: { 'data-testid': 'rule-dialog', 'aria-labelledby': ids.title }, closeOnBackdrop: false });
@@ -1082,7 +1186,30 @@ export function mount(container, ctx) {
   // ---------- 分类管理 ----------
 
   const catName = h('input', { type: 'text', id: 'settings-cat-name', 'data-testid': 'cat-name', maxlength: 8, placeholder: '分类名称', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '分类名称' });
-  const catKind = h('select', { id: 'settings-cat-kind', 'data-testid': 'cat-kind', 'aria-label': '分类类型' }, h('option', { value: 'expense' }, '支出'), h('option', { value: 'income' }, '收入'));
+  // 分类类型：应用内选择面板（picker-sheet）代替原生下拉；值仍是 'expense' / 'income'，默认支出
+  let catKindValue = 'expense';
+  const catKindLabelOf = (value) => (value === 'income' ? '收入' : '支出');
+  const catKind = pickerTrigger({
+    id: 'settings-cat-kind',
+    testId: 'cat-kind',
+    value: catKindValue,
+    label: catKindLabelOf(catKindValue),
+    ariaLabel: '分类类型',
+    className: 'picker-trigger cat-kind-trigger',
+    onClick: () =>
+      openPicker({
+        title: '分类类型',
+        options: [
+          { value: 'expense', label: '支出' },
+          { value: 'income', label: '收入' },
+        ],
+        value: catKindValue,
+        onPick: (value) => {
+          catKindValue = value === 'income' ? 'income' : 'expense';
+          setPickerTrigger(catKind, catKindValue, catKindLabelOf(catKindValue));
+        },
+      }),
+  });
   const iconOptions = PICKER_ICONS.map((name, index) => {
     const option = h(
       'button',
@@ -1169,7 +1296,10 @@ export function mount(container, ctx) {
     pickedIcon = name;
     // 再点同一个图标保持选中：被点的那个一定是 aria-pressed="true"，其余为 "false"
     for (const option of iconOptions) option.setAttribute('aria-pressed', String(option.getAttribute('data-name') === name));
-    if (INCOME_ICONS.has(name)) catKind.value = 'income';
+    if (INCOME_ICONS.has(name)) {
+      catKindValue = 'income';
+      setPickerTrigger(catKind, catKindValue, catKindLabelOf(catKindValue));
+    }
     pickerHintEl.textContent = pickedHint(name);
   }
 
@@ -1198,7 +1328,7 @@ export function mount(container, ctx) {
       catName.focus();
       return;
     }
-    const kind = catKind.value;
+    const kind = catKindValue;
     let added = null;
     try {
       added = store.addCategory({ name, icon: pickedIcon, kind, color: nextColor() });
@@ -1334,50 +1464,75 @@ export function mount(container, ctx) {
 
   // ---------- 外观 / 货币 ----------
 
-  const themeSelect = h(
-    'select',
-    {
-      id: 'settings-theme',
-      class: 'settings-row-select',
-      'data-testid': 'theme-select',
-      'aria-label': '外观',
-      onchange: () => {
-        try {
-          store.updateSettings({ theme: themeSelect.value });
-        } catch (error) {
-          themeSelect.value = store.getSettings().theme || 'auto';
-          ctx.toast(messageOf(error, '设置失败，请重试'));
-        }
-      },
-    },
-    h('option', { value: 'auto' }, '跟随系统'),
-    h('option', { value: 'light' }, '浅色模式'),
-    h('option', { value: 'dark' }, '深色模式'),
-  );
+  // 外观 / 货币：触发按钮 + 应用内选择面板（openPicker）代替原生下拉；值语义与默认值保持不变
+  const THEME_OPTIONS = [
+    ['auto', '跟随系统'],
+    ['light', '浅色模式'],
+    ['dark', '深色模式'],
+  ];
+  const themeLabelOf = (value) => {
+    const found = THEME_OPTIONS.find(([themeValue]) => themeValue === value);
+    return found ? found[1] : '跟随系统';
+  };
+  let themeValue = store.getSettings().theme || 'auto';
+  if (!THEME_OPTIONS.some(([themeValue2]) => themeValue2 === themeValue)) themeValue = 'auto';
+  const themeSelect = pickerTrigger({
+    id: 'settings-theme',
+    testId: 'theme-select',
+    value: themeValue,
+    label: themeLabelOf(themeValue),
+    ariaLabel: '外观',
+    className: 'settings-row-select picker-trigger',
+    onClick: () =>
+      openPicker({
+        title: '外观',
+        options: THEME_OPTIONS.map(([value, label]) => ({ value, label })),
+        value: themeValue,
+        onPick: (value) => {
+          try {
+            store.updateSettings({ theme: value });
+          } catch (error) {
+            // 失败时保留原值（触发按钮不动），只提示
+            ctx.toast(messageOf(error, '设置失败，请重试'));
+            return;
+          }
+          themeValue = value;
+          setPickerTrigger(themeSelect, value, themeLabelOf(value));
+        },
+      }),
+  });
   const currencySymbols = ['¥', '$', '€', '£'];
   const currencyNames = { '¥': '人民币', $: '美元', '€': '欧元', '£': '英镑' };
   const currentCurrency = ctx.settings().currency || '¥';
   if (!currencySymbols.includes(currentCurrency)) currencySymbols.push(currentCurrency);
-  const currencySelect = h(
-    'select',
-    {
-      id: 'settings-currency',
-      class: 'settings-row-select',
-      'data-testid': 'currency-select',
-      'aria-label': '货币单位',
-      onchange: () => {
-        try {
-          store.updateSettings({ currency: currencySelect.value });
-        } catch (error) {
-          currencySelect.value = store.getSettings().currency || '¥';
-          ctx.toast(messageOf(error, '设置失败，请重试'));
-          return;
-        }
-        sync();
-      },
-    },
-    ...currencySymbols.map((symbol) => h('option', { value: symbol }, `${symbol} ${currencyNames[symbol] || ''}`.trim())),
-  );
+  const currencyLabelOf = (symbol) => `${symbol} ${currencyNames[symbol] || ''}`.trim();
+  let currencyValue = currentCurrency;
+  const currencySelect = pickerTrigger({
+    id: 'settings-currency',
+    testId: 'currency-select',
+    value: currencyValue,
+    label: currencyLabelOf(currencyValue),
+    ariaLabel: '货币单位',
+    className: 'settings-row-select picker-trigger',
+    onClick: () =>
+      openPicker({
+        title: '货币单位',
+        options: currencySymbols.map((symbol) => ({ value: symbol, label: currencyLabelOf(symbol) })),
+        value: currencyValue,
+        onPick: (value) => {
+          try {
+            store.updateSettings({ currency: value });
+          } catch (error) {
+            // 失败时保留原值（触发按钮不动），只提示
+            ctx.toast(messageOf(error, '设置失败，请重试'));
+            return;
+          }
+          currencyValue = value;
+          setPickerTrigger(currencySelect, value, currencyLabelOf(value));
+          sync();
+        },
+      }),
+  });
 
   // ---------- 数据 ----------
 
@@ -2048,9 +2203,6 @@ export function mount(container, ctx) {
   const restoredTab = pendingSettingsTab && groups[pendingSettingsTab] ? pendingSettingsTab : null;
   pendingSettingsTab = null;
   activateTab(restoredTab || 'ledger', { instant: restoredTab !== null });
-  themeSelect.value = store.getSettings().theme || 'auto';
-  if (![...currencySelect.options].some((option) => option.value === currentCurrency)) currencySelect.value = currentCurrency;
-  else currencySelect.value = currentCurrency;
   sync({ animate: false });
   // 进场后让进度条从 0 长到实际比例
   requestAnimationFrame(() => renderBudget(ctx.settings().currency || '¥', true));

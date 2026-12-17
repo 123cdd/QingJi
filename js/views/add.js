@@ -15,7 +15,7 @@
 // 标签（T-225）：备注 / 日期下方有“标签”区：输入框里回车或点“添加”把标签加成 chip（点 chip 移除），再往下是历史标签的建议（点一下添加）。
 //       最多 6 个、每个不超过 10 个字，超出时提示“标签最多 6 个 / 标签不能超过 10 个字”并且不加入；保存时随记录写入 tags。
 //       “保存”同时清空标签，“再记一笔”保留标签（与备注一致）；点“最近”记录回填时也带回它的标签。
-import { h, mountView, clear, todayISO, openModal } from '../ui.js';
+import { h, mountView, clear, todayISO, openModal, openPicker, pickerTrigger, setPickerTrigger } from '../ui.js';
 import { formatAmount } from '../money.js';
 import { createAmountInput } from '../keypad.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
@@ -251,18 +251,24 @@ export function mount(container, ctx) {
     tagSuggestRow,
   );
   const accountRow = h('div', { class: 'add-accounts', role: 'group', 'aria-label': '账户' });
-  // 转账：从 → 到 两个账户下拉（选项来自账户表）；只在转账类型下显示，位置紧接在头卡下方
-  const transferFromEl = h('select', {
-    'data-testid': 'transfer-from',
-    'aria-label': '转出账户',
-    onchange: () => setTransferFrom(transferFromEl.value),
+  // 转账：从 → 到 两个账户选择（应用内选择面板，选项来自账户表）；只在转账类型下显示，位置紧接在头卡下方
+  const transferFromEl = pickerTrigger({
+    testId: 'transfer-from',
+    value: '',
+    label: '',
+    ariaLabel: '转出账户',
+    className: 'picker-trigger transfer-trigger',
+    onClick: () => openTransferPicker('from'),
   });
-  const transferToEl = h('select', {
-    'data-testid': 'transfer-to',
-    'aria-label': '转入账户',
-    onchange: () => setTransferTo(transferToEl.value),
+  const transferToEl = pickerTrigger({
+    testId: 'transfer-to',
+    value: '',
+    label: '',
+    ariaLabel: '转入账户',
+    className: 'picker-trigger transfer-trigger',
+    onClick: () => openTransferPicker('to'),
   });
-  // 每个 <label> 包住“从 / 到”小标题和下拉：点标题也能展开下拉，整块高度 ≥ 46px
+  // 每个 <label> 包住“从 / 到”小标题和触发按钮：点标题也能打开选择面板，整块高度 ≥ 46px
   const transferField = (label, control) => h('label', { class: 'transfer-field' }, h('span', { class: 'transfer-label' }, label), control);
   const transferRow = h(
     'div',
@@ -326,13 +332,31 @@ export function mount(container, ctx) {
 
   // ---------- 转账账户 ----------
 
-  // 两个下拉的选项：账户表顺序；value 用账户 id（默认账户的 id 与名称相同），显示账户名
-  function renderTransferOptions() {
-    const list = accounts();
-    for (const select of [transferFromEl, transferToEl]) {
-      clear(select);
-      for (const account of list) select.appendChild(h('option', { value: account.id }, account.name));
-    }
+  // 两个选择器的选项：账户表顺序；value 用账户 id（默认账户的 id 与名称相同），显示账户名
+  function accountPickerOptions() {
+    return accounts().map((account) => ({ value: account.id, label: account.name }));
+  }
+
+  function accountNameOf(id) {
+    const found = accounts().find((account) => account.id === id);
+    return found ? found.name : '';
+  }
+
+  // 触发按钮的 data-value / 文案与当前状态同步（账户被删除时文案留空）
+  function syncTransferTriggers() {
+    setPickerTrigger(transferFromEl, state.from, accountNameOf(state.from));
+    setPickerTrigger(transferToEl, state.to, accountNameOf(state.to));
+  }
+
+  // 打开“从 / 到”账户的选择面板；只有点选项才走 setTransferFrom / setTransferTo（取消 / 遮罩 / 返回键不改值）
+  function openTransferPicker(which) {
+    const isFrom = which === 'from';
+    openPicker({
+      title: isFrom ? '选择转出账户' : '选择转入账户',
+      options: accountPickerOptions(),
+      value: isFrom ? state.from : state.to,
+      onPick: (id) => (isFrom ? setTransferFrom(id) : setTransferTo(id)),
+    });
   }
 
   function accountExists(id) {
@@ -350,8 +374,7 @@ export function mount(container, ctx) {
     const to = existingTo && existingTo !== from ? existingTo : defaultTo || ids.find((id) => id !== from) || '';
     state.from = from;
     state.to = to;
-    transferFromEl.value = from;
-    transferToEl.value = to;
+    syncTransferTriggers();
   }
 
   // 改转出账户：与转入账户相同时两者对调（原来的转出账户变成转入账户），改转入账户同理
@@ -359,8 +382,7 @@ export function mount(container, ctx) {
     const previous = state.from;
     state.from = id;
     if (state.to === id) state.to = previous;
-    transferFromEl.value = state.from;
-    transferToEl.value = state.to;
+    syncTransferTriggers();
     renderSummary();
   }
 
@@ -368,8 +390,7 @@ export function mount(container, ctx) {
     const previous = state.to;
     state.to = id;
     if (state.from === id) state.from = previous;
-    transferFromEl.value = state.from;
-    transferToEl.value = state.to;
+    syncTransferTriggers();
     renderSummary();
   }
 
@@ -1067,7 +1088,7 @@ export function mount(container, ctx) {
   // 键盘区吸底：提示条抬到键盘之上，#view 不再额外留底部空白
   document.body.classList.add('has-keydock');
   renderAmount();
-  renderTransferOptions();
+  syncTransferTriggers();
   renderCategories();
   renderBlocks();
   renderAccounts();
