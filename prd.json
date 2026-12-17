@@ -925,8 +925,14 @@
         "切换页签不改 hash、不新增历史；返回键行为不变（t217 test 3）",
         "5 个页签逐个无横向溢出/可点控件 ≥44/截图；旧测试在对应页签内操作全部通过"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T07:15:23.916Z",
+        "exitCode": 0,
+        "log": "runs/T-233-20261217-145300/verify.log",
+        "seconds": 79.1
+      }
     }
   ]
 }
