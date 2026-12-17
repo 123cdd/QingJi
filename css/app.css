@@ -50,6 +50,7 @@
   --danger: #dc2626;
   --on-danger: #ffffff;
   --success: #16a34a;
+  --warning: #f59e0b;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
   --tabbar-h: 56px;
 }
@@ -86,6 +87,7 @@
   --danger: #f87171;
   --on-danger: #2a0a0a;
   --success: #4ade80;
+  --warning: #fbbf24;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
@@ -122,6 +124,7 @@
     --danger: #f87171;
     --on-danger: #2a0a0a;
     --success: #4ade80;
+    --warning: #fbbf24;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.5);
   }
 }
@@ -7329,4 +7332,381 @@ button:active:not(:disabled),
 .day-panel-empty .btn {
   min-height: 46px;
   margin-top: 6px;
+}
+
+/* ===================== T-227 净资产卡 / 分类预算卡 ===================== */
+
+/* ---------- 净资产：近 12 个月折线。左侧纵轴刻度 + 渐变面积 + 节点；
+   每月一列透明热区承接触摸（列宽不足 44px，不做可点角色，与年视图的柱子一致） ---------- */
+.nw-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 8px;
+}
+
+.nw-label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.nw-amount {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.nw-amount.negative {
+  color: var(--danger);
+}
+
+.nw-delta {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nw-delta.up {
+  color: var(--income);
+}
+
+.nw-delta.down {
+  color: var(--expense);
+}
+
+.nw-delta.flat {
+  color: var(--text-3);
+}
+
+.nw-svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 330 / 150;
+  height: auto;
+  overflow: visible;
+}
+
+.nw-col {
+  cursor: pointer;
+}
+
+.nw-band {
+  fill: transparent;
+  transition: fill var(--dur) var(--ease);
+}
+
+.nw-col:hover .nw-band,
+.nw-col.is-active .nw-band {
+  fill: var(--primary-soft);
+}
+
+/* 折线、面积、节点、刻度画在热区之上：不参与命中，点击一律落到当月的 nw-col */
+.nw-grid,
+.nw-area,
+.nw-line,
+.nw-node,
+.nw-value {
+  pointer-events: none;
+}
+
+.nw-grid line {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.nw-grid .is-mid {
+  stroke-dasharray: 3 5;
+}
+
+/* 0 值线：比普通网格线略深，正负净资产的分界 */
+.nw-grid .is-zero {
+  stroke: var(--text-3);
+}
+
+.nw-tick {
+  font-size: 10px;
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.nw-area {
+  stroke: none;
+  fill: url(#nw-grad);
+  animation: stats-fade-in 0.9s var(--ease) 0.4s both;
+}
+
+.grad-net stop {
+  stop-color: var(--primary);
+}
+
+.grad-net stop:first-child {
+  stop-opacity: 0.34;
+}
+
+.grad-net stop:last-child {
+  stop-opacity: 0;
+}
+
+/* 与趋势线同一套描边动画：pathLength="1" + dasharray 1，dashoffset 从 1 过渡到 0 */
+.nw-line {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: stats-draw 1.1s var(--ease) 0.1s both;
+}
+
+.nw-node {
+  fill: var(--primary);
+  stroke: var(--surface);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: stats-node-in 0.4s var(--ease) both;
+  animation-delay: calc(1s + var(--i, 0) * 40ms);
+  transition: r 0.35s var(--ease);
+}
+
+.nw-node.is-latest {
+  r: 4.5;
+}
+
+.nw-node.is-active {
+  r: 6;
+  filter: drop-shadow(0 0 4px var(--primary-soft));
+}
+
+/* 选中月份的数值标在节点旁（底色描边保证叠在线上仍清晰）；位置由 JS 写入 transform */
+.nw-value {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--primary);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  animation: stats-fade-in 0.4s var(--ease) both;
+  animation-delay: 0.9s;
+  transition: transform 0.45s var(--ease-out);
+}
+
+/* 月份标签：12 等分，左右留白与图的纵轴 / 右边距对齐 */
+.nw-labels {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  padding-left: calc(52 / 330 * 100%);
+  padding-right: calc(6 / 330 * 100%);
+  margin-top: 2px;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: -0.2px; /* 12 列每列约 26px，“10月”要放得下 */
+  color: var(--text-2);
+}
+
+.nw-labels span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  max-width: 100%;
+  height: 22px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.nw-labels .is-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+/* ---------- 分类预算：每个设了预算的分类一行（分类图标 + 名称 + 已用 / 预算 + 进度条 + 修改按钮） ---------- */
+.cb-open {
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.cb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cb-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 8px 12px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-2);
+  animation: stats-rise-in 0.45s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+
+.cb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--cat, var(--primary));
+  background: color-mix(in srgb, var(--cat, var(--primary)) 14%, transparent);
+}
+
+[data-theme="dark"] .cb-icon {
+  background: color-mix(in srgb, var(--cat, var(--primary)) 24%, transparent);
+}
+
+.cb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cb-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cb-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cb-nums {
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cb-nums strong {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.cb-row.is-over .cb-nums strong {
+  color: var(--danger);
+}
+
+.cb-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+/* 宽度 = 已用百分比（JS 写入 --width，封顶 100%）；入场时从左向右长出，之后宽度变化走过渡 */
+.cb-fill {
+  display: block;
+  width: var(--width, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cat, var(--primary));
+  transform-origin: 0 50%;
+  animation: stats-legend-grow 0.7s var(--ease-out) both;
+  transition: width 0.5s var(--ease);
+}
+
+/* 接近上限（≥ 80%）用警示色，超支用危险色 */
+.cb-row.is-near .cb-fill {
+  background: var(--warning);
+}
+
+.cb-row.is-over .cb-fill {
+  background: var(--danger);
+}
+
+.cb-note {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-row.is-near .cb-note {
+  color: var(--text-2);
+}
+
+.cb-row.is-over .cb-note {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.cb-edit {
+  color: var(--text-2);
+}
+
+/* 空态：卡片内的紧凑版，按钮 ≥ 46 */
+.cb-empty {
+  min-height: 0;
+  padding: 18px 12px 20px;
+}
+
+.cb-empty-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.cb-empty-hint {
+  font-size: 13px;
+}
+
+.cb-empty .btn {
+  margin-top: 6px;
+}
+
+/* 分类预算对话框：与 rule-dialog / book-dialog 同一套纵向表单骨架 */
+.cat-budget-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cat-budget-dialog .field {
+  margin-bottom: 0;
+}
+
+/* 新控件一律 ≥ 46px：基础 input/select 的 min-height 是 44，这里抬到 46 */
+.cat-budget-dialog select,
+.cat-budget-dialog input {
+  min-height: 46px;
+}
+
+.cb-dialog-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--primary);
+  background: var(--primary-soft);
 }

@@ -35,6 +35,7 @@
 | `--glass` | `none` | `blur(18px)` | 底部 Tab 栏毛玻璃（`backdrop-filter`） |
 | `--danger` / `--on-danger` | `#dc2626` / `#ffffff` | `#f87171` / `#2a0a0a` | 删除按钮、超预算 |
 | `--success` | `#16a34a` | `#4ade80` | 正向余额 / 结余 |
+| `--warning` | `#f59e0b` | `#fbbf24` | 分类预算接近上限（已用 ≥ 80%）的进度条 |
 
 旧变量名保留为别名，现有样式继续使用：`--muted`（= `--text-2`）、`--on-primary`、`--radius` `12px` / `--radius-sm` `8px` / `--radius-lg` `16px`、`--shadow`（对话框 / toast）、`--tabbar-h` `56px`。
 
@@ -141,10 +142,15 @@
 ### 统计 `#/stats`
 1. `.stats-hero`（`--grad-primary`）：月份导航（`month-prev` / `month-label` / `month-next`）+ 模式切换 `.segmented`（`stat-mode-month` 月 / `stat-mode-year` 年）+ 支出 / 收入切换（`stat-kind-expense` / `stat-kind-income` 保留）+ 合计与笔数。
 2. 分类占比卡：环图（`donut` 保留）中心显示合计与“共 N 笔”（`.donut-center`）；图例（`legend` 保留）每行：色点 + 名称 + 笔数 + 金额 + 百分比 + 细进度条 `.legend-bar`（按占比）。
-3. 每日支出卡：`daily-bars` 保留；柱子圆角、今天 / 最大值高亮、未来日期低柱；柱下有星期标注；点柱子显示 `bar-value`“12月15日 · ¥12.00”。
-4. 趋势卡（`trend` 保留）：折线 + 面积渐变（支出珊瑚、收入绿），月份标签、节点。
-5. 本月报告卡（`report`）：`.report-grid` 四宫格 —— 日均支出、最大单笔、较上月（↑/↓ 百分比，无上月数据显示“—”，`.down` / `.up` 着色）、结余率；下方 `.report-projected` 一行“预计月末支出 ¥x”+ 进度条。
-6. 年视图：12 个月分组柱状图（`year-chart`，支出 / 收入双色）+ 年度合计三列（`year-total`）+ “月均支出”；年模式下隐藏本月报告。
+3. 分类预算卡（T-227，`cat-budgets`，位于分类占比卡之后）：卡头右侧是描边按钮“设置预算” `cat-budget-open`（铅笔图标，高 ≥ 46）；还没有任何分类预算时显示紧凑空态（`budget` 图标圆 + “还没有分类预算” + “点右上角设置预算” + 同名的 `cat-budget-open` 按钮）。每个设了预算的支出分类一行 `li.cb-row`（`cat-budget-row`，`data-category` / `data-spent` / `data-limit`，顺序跟随分类表）：40px 分类色图标方块 `.cb-icon`（图标走 icons.js，不渲染 emoji）+ 名称 + “已用 / 预算”（已用加粗，超支时 `--danger`）+ 进度条 `.cb-track`（`cat-budget-bar`，`role="progressbar"`，`aria-valuenow` 为已用百分比整数，填充宽度 = 已用百分比、封顶 100%）+ 小字“已用 N% · 还剩 ¥x”（超支时为“已超支 ¥x”）+ 行尾修改按钮 `cat-budget-open[data-category]`（铅笔，46×46）。状态类：`is-near`（已用 ≥ 80%，填充用 `--warning`）、`is-over`（超支，填充与小字用 `--danger`）。只统计当月的支出（转账不计），切换月份即时重算。
+   - 对话框 `cat-budget-dialog`（`openModal`，`closeOnBackdrop: false`，返回键关闭）：分类 `cat-budget-category`（下拉，只列支出分类；从行内打开时选中该分类，从卡头打开时默认第一个支出分类；切换分类时金额框跟着显示该分类现有的预算）→ 每月预算 `cat-budget-amount`（`inputmode="decimal"`，前缀货币符号，**自动聚焦** —— `openModal` 会在下一帧聚焦 `[autofocus]`，必须落在金额框本身，否则会抢走正在编辑的焦点，placeholder“留空则取消预算”）→ 错误文字 `cat-budget-error`（为空时不占位）→ 取消 `cat-budget-cancel` / 保存 `cat-budget-save`。金额格式不正确时错误显示在表单内并聚焦金额框，对话框保持打开；保存成功后关闭对话框、刷新卡片并 toast“已设置「分类」的每月预算 ¥x”；**金额留空保存即取消该分类的预算**，对应行消失并 toast“已取消「分类」的预算”。
+   - 数据（`js/store.js`）：预算存在 `settings.categoryBudgets`（`{ 分类 id: 每月预算（分） }`），接口 `getCategoryBudgets()`（返回副本）/ `setCategoryBudget(id, cents)`（传 `0` = 取消；没有变化时返回 `false`）；随 settings 一起导出 / 导入，分类被删除时其预算一并清除。进度计算在 `js/stats.js` 的 `categoryBudgetProgress(records, budgets, ym)`。
+4. 每日支出卡：`daily-bars` 保留；柱子圆角、今天 / 最大值高亮、未来日期低柱；柱下有星期标注；点柱子显示 `bar-value`“12月15日 · ¥12.00”。
+5. 净资产卡（T-227，`net-worth`，位于每日支出卡之后、趋势卡之前；卡头右侧提示“近 12 个月”）：摘要行 `.nw-summary`（`net-worth-latest`）“最新净资产” + 金额 `.nw-amount`（两位小数；负债时用 `−` U+2212 并着 `--danger`）+ 较上月的变化 `.nw-delta`（“较上月 +¥x” / “较上月 −¥x” / “与上月持平”）；折线 `[data-testid="net-worth-chart"]`（`svg.nw-svg`，viewBox 330×150）：左侧纵轴三条刻度线与紧凑金额 `.nw-tick`（¥1234.5 / ¥1.23万，范围按数据自适应、上下各留 15%），有 0 值时加一条略深的 0 值线 `.is-zero`；主色描边折线 `.nw-line`（与趋势线同一套描边动画）+ 渐变面积 `.nw-area`（画到 0 值线）+ 12 个节点 `circle.nw-node`（最新一期略大）。每个月是一列透明热区 `g.nw-col[data-month]`（列宽不足 44px，不做可点角色，与年视图的柱子一致；`<title>` 显示“YYYY-MM ¥x”），点选后该列加 `is-active`、节点放大，节点旁的数值标签 `.nw-value` 平滑移动到该月；下方 `.nw-labels` 是 12 个“N月”标签（选中项淡主色胶囊）。
+   - 数据（`js/stats.js`）：`netWorthSeries(records, accounts, endDate, months = 12)` 返回 `[{ ym: 'YYYY-MM', cents }]`，`cents` = 各账户 `initialCents` 之和 + 截至该月月末的全部记录净额（收入 +，支出 −，转账对总资产无影响；`endDate` 之后的记录忽略），最后一项是 `endDate` 所在月。
+6. 趋势卡（`trend` 保留）：折线 + 面积渐变（支出珊瑚、收入绿），月份标签、节点。
+7. 本月报告卡（`report`）：`.report-grid` 四宫格 —— 日均支出、最大单笔、较上月（↑/↓ 百分比，无上月数据显示“—”，`.down` / `.up` 着色）、结余率；下方 `.report-projected` 一行“预计月末支出 ¥x”+ 进度条。
+8. 年视图：12 个月分组柱状图（`year-chart`，支出 / 收入双色）+ 年度合计三列（`year-total`）+ “月均支出”；年模式下隐藏本月报告。
 
 ### 设置 `#/settings`
 1. 品牌头卡 `.settings-hero`（`profile`）：logo + “轻记” + 一句话、`.settings-hero-chip`（记账 N 天 · 共 M 笔 · 累计支出）、`.settings-hero-stats` 三栏（今日支出 / 本月支出 / 净资产，净资产为负时 `is-negative`）。

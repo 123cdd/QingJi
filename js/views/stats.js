@@ -1,17 +1,19 @@
 // js/views/stats.js — 统计页 2.0
-// 职责：月模式（分类环图 + 图例占比条 / 每日支出柱 / 近 6 个月趋势折线 / 本月报告）
+// 职责：月模式（分类环图 + 图例占比条 / 分类预算进度 / 每日支出柱 / 近 12 个月净资产折线 / 近 6 个月趋势折线 / 本月报告）
 //      与年模式（12 个月分组柱 + 年度合计 + 月均支出）。
 // 约定：
 //   - 图表全部手写 SVG（viewBox 固定、宽度自适应），不依赖 js/charts.js；
 //   - 金额一律以「分」计算，展示时才格式化；data-total 属性为整数字符串（分），供测试与调试读取；
-//   - 所有可点控件 ≥ 44×44：细柱 / 年柱本身不做可点角色，改为整列透明热区承接触摸；
+//   - 所有可点控件 ≥ 44×44：细柱 / 年柱本身不做可点角色，改为整列透明热区承接触摸（净资产图的月份热区同理）；
 //   - 页面内部的状态切换（月份 / 类型 / 模式）都就地重绘，不重新挂载视图；
 //   - 不渲染 emoji：分类图标一律走 icons.js。
-import { h, mountView, setAmountText, formatMoney, clear } from '../ui.js';
+import { h, mountView, setAmountText, formatMoney, clear, openModal } from '../ui.js';
 import {
   breakdownByCategory, dailySeries, monthlyTrend, monthReport, monthLabel, shiftMonth, summarize, daysInMonth,
+  netWorthSeries, categoryBudgetProgress,
 } from '../stats.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
+import { parseAmount, formatAmount } from '../money.js';
 
 const WEEKDAY_CHARS = ['日', '一', '二', '三', '四', '五', '六'];
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -26,6 +28,8 @@ const DONUT_GAP = 3;
 const DAILY = { w: 341, h: 120, base: 4, stub: 4, least: 7, plot: 92 };
 const TREND = { w: 330, h: 150, top: 18, bottom: 112 };
 const YEAR = { w: 341, h: 150, top: 12, bottom: 112 };
+// 净资产折线：viewBox 330×150，左侧留出纵轴刻度的位置，共 12 个月
+const NET_WORTH = { w: 330, h: 150, left: 52, right: 6, top: 20, bottom: 112, months: 12 };
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const keyOf = (ym) => `${ym.year}-${pad2(ym.month)}`;
@@ -37,6 +41,21 @@ function percentText(ratio, digits = 1) {
 // 带符号金额：结余为负时前面加负号
 function signedMoney(cents, symbol) {
   return cents < 0 ? `-${formatMoney(-cents, symbol)}` : formatMoney(cents, symbol);
+}
+
+// 纵轴刻度用的紧凑金额：¥1234.5 / ¥1.23万 / ¥1.23亿（负数前面加负号）
+function compactMoney(cents, symbol) {
+  const sign = cents < 0 ? '−' : '';
+  const abs = Math.abs(cents);
+  const trimZero = (value) => value.replace(/\.?0+$/, '');
+  if (abs < 1000000) return `${sign}${symbol}${trimZero((abs / 100).toFixed(1))}`;
+  if (abs < 10000000000) return `${sign}${symbol}${trimZero((abs / 1000000).toFixed(2))}万`;
+  return `${sign}${symbol}${trimZero((abs / 10000000000).toFixed(2))}亿`;
+}
+
+// 净资产金额：负债时用 U+2212 的减号（与明细页的负数一致）
+function netMoney(cents, symbol) {
+  return cents < 0 ? `−${formatMoney(-cents, symbol)}` : formatMoney(cents, symbol);
 }
 
 // 分类色（#rrggbb）→ 同色的 14% 淡色底；无法解析时用主色淡底
@@ -146,6 +165,7 @@ export function mount(container, ctx) {
     day: 0, // 每日柱中选中的日期（0 = 未选中）
     focusCat: '', // 图例中高亮的分类
     trendKey: '', // 趋势图中选中的月份（YYYY-MM）
+    nwKey: '', // 净资产图中选中的月份（YYYY-MM，默认最新一个月）
   };
   const categories = ctx.categories();
   const currency = () => ctx.settings().currency || '¥';
@@ -238,6 +258,26 @@ export function mount(container, ctx) {
     donutEl,
     legendEl);
 
+  // ---------- 分类预算：每个设了预算的分类一条进度（没有设置时显示空态） ----------
+  const cbOpenButton = h('button', {
+    class: 'btn btn-ghost cb-open', type: 'button', 'data-testid': 'cat-budget-open', onclick: () => openBudgetDialog(),
+  }, iconEl('pencil', { size: 18 }), h('span', {}, '设置预算'));
+  const cbList = h('ul', { class: 'cb-list', 'data-testid': 'cat-budget-list' });
+  const cbEmptyMark = h('span', { class: 'cb-empty-mark', 'aria-hidden': 'true' });
+  cbEmptyMark.innerHTML = icon('budget', { size: 28 });
+  const cbEmptyButton = h('button', {
+    class: 'btn btn-ghost', type: 'button', 'data-testid': 'cat-budget-open', onclick: () => openBudgetDialog(),
+  }, iconEl('plus', { size: 18 }), h('span', {}, '设置预算'));
+  const cbEmpty = h('div', { class: 'empty cb-empty', hidden: true },
+    cbEmptyMark,
+    h('span', { class: 'empty-text' }, '还没有分类预算'),
+    h('span', { class: 'cb-empty-hint' }, '点右上角设置预算'),
+    cbEmptyButton);
+  const catBudgetsCard = h('section', { class: 'card stats-card cat-budgets', 'data-testid': 'cat-budgets', style: { '--i': 1 } },
+    h('div', { class: 'stats-card-head' }, h('h2', { class: 'card-title' }, '分类预算'), cbOpenButton),
+    cbList,
+    cbEmpty);
+
   // ---------- 每日支出柱 ----------
   const barValueEl = h('div', { class: 'bar-value', 'data-testid': 'bar-value', role: 'status', 'aria-live': 'polite', hidden: true });
   const dailySvg = svgRoot('daily-svg', DAILY.w, DAILY.h, {},
@@ -245,9 +285,25 @@ export function mount(container, ctx) {
   const wdayEl = h('div', { class: 'daily-labels' });
   const dayEl = h('div', { class: 'daily-labels daily-days' });
   const dailyEl = h('div', { class: 'daily', 'data-testid': 'daily-bars' }, barValueEl, dailySvg, wdayEl, dayEl);
-  const dailyCard = h('section', { class: 'card stats-card', 'data-testid': 'daily-card', style: { '--i': 1 } },
+  const dailyCard = h('section', { class: 'card stats-card', 'data-testid': 'daily-card', style: { '--i': 2 } },
     cardHead('每日支出', null, '点按柱子查看金额'),
     dailyEl);
+
+  // ---------- 净资产：近 12 个月月末总资产折线 ----------
+  const nwSvg = svgRoot('nw-svg', NET_WORTH.w, NET_WORTH.h, { 'data-testid': 'net-worth-chart', 'aria-label': '近 12 个月净资产折线' });
+  const nwLabels = h('div', { class: 'nw-labels', 'aria-hidden': 'true' });
+  const nwAmountEl = h('span', { class: 'nw-amount' });
+  const nwDeltaEl = h('span', { class: 'nw-delta' });
+  const netWorthCard = h('section', { class: 'card stats-card net-worth', 'data-testid': 'net-worth', style: { '--i': 3 } },
+    h('div', { class: 'stats-card-head' },
+      h('h2', { class: 'card-title' }, '净资产'),
+      h('span', { class: 'stats-hint' }, '近 12 个月')),
+    h('div', { class: 'nw-summary', 'data-testid': 'net-worth-latest' },
+      h('span', { class: 'nw-label' }, '最新净资产'),
+      nwAmountEl,
+      nwDeltaEl),
+    h('div', { class: 'nw-chart' }, nwSvg, nwLabels),
+    h('p', { class: 'trend-note' }, '各账户余额合计（含初始余额，转账不计）· 点按月份查看金额'));
 
   // ---------- 近 6 个月趋势 ----------
   const trendSvg = svgRoot('trend-svg', TREND.w, TREND.h, { 'aria-label': '近 6 个月收支趋势' },
@@ -257,7 +313,7 @@ export function mount(container, ctx) {
   const trendKeyExpense = h('strong');
   const trendKeyIncome = h('strong');
   const trendTitle = h('span');
-  const trendCard = h('section', { class: 'card stats-card', 'data-testid': 'trend-card', style: { '--i': 2 } },
+  const trendCard = h('section', { class: 'card stats-card', 'data-testid': 'trend-card', style: { '--i': 4 } },
     h('div', { class: 'stats-card-head' },
       h('h2', { class: 'card-title' }, trendTitle),
       h('div', { class: 'trend-key' },
@@ -280,7 +336,7 @@ export function mount(container, ctx) {
   const projectedValue = h('span', { class: 'report-proj-value' });
   const projectedFill = h('i', { class: 'report-proj-fill' });
   const projectedFoot = h('span', { class: 'report-proj-foot' });
-  const reportCard = h('section', { class: 'card stats-card report', 'data-testid': 'report', style: { '--i': 3 } },
+  const reportCard = h('section', { class: 'card stats-card report', 'data-testid': 'report', style: { '--i': 5 } },
     h('div', { class: 'stats-card-head' }, reportTitle, reportHint),
     h('div', { class: 'report-grid' },
       reportTile('report-avg', 'avg', 'calendar', '日均支出', avgValue, avgNote),
@@ -303,7 +359,7 @@ export function mount(container, ctx) {
     yearLabels,
     h('p', { class: 'trend-note' }, '各按自身峰值缩放 · 点按某月查看该月明细'));
 
-  const monthCards = [breakdownCard, dailyCard, trendCard, reportCard];
+  const monthCards = [breakdownCard, catBudgetsCard, dailyCard, netWorthCard, trendCard, reportCard];
   const section = h('section', { class: 'page stats-page', 'data-testid': 'stats-view' },
     header, hero, ...monthCards);
   mountView(container, section);
@@ -381,6 +437,11 @@ export function mount(container, ctx) {
     renderTrend();
   }
 
+  function selectNetWorth(month) {
+    state.nwKey = month;
+    applyNetWorthSelection();
+  }
+
   function toggleFocus(categoryId) {
     state.focusCat = state.focusCat === categoryId ? '' : categoryId;
     renderBreakdown(true);
@@ -445,8 +506,10 @@ export function mount(container, ctx) {
     balanceEl.classList.toggle('negative', summary.balance < 0);
 
     renderBreakdown();
+    renderCatBudgets(records, ym, symbol);
     renderDaily(records, ym, symbol, isCurrent);
     renderTrend();
+    renderNetWorth(records, symbol);
     renderReport(records, ym, symbol, isCurrent);
   }
 
@@ -752,6 +815,274 @@ export function mount(container, ctx) {
     valueEls.income.style.transform = `translate(${incomePoints[sel][0].toFixed(1)}px, ${(incomePoints[sel][1] - 10).toFixed(1)}px)`;
     valueEls.expense.textContent = formatMoney(selected.expense, symbol);
     valueEls.income.textContent = formatMoney(selected.income, symbol);
+  }
+
+  // ---------- 分类预算 ----------
+  function renderCatBudgets(records, ym, symbol) {
+    // 只显示分类表里仍存在的分类，顺序跟随分类表
+    const rows = categoryBudgetProgress(records, ctx.store.getCategoryBudgets(), ym)
+      .map((row) => ({ row, index: categories.findIndex((item) => item.id === row.categoryId) }))
+      .filter((item) => item.index !== -1)
+      .sort((a, b) => a.index - b.index)
+      .map((item) => item.row);
+    clear(cbList);
+    rows.forEach((row, index) => cbList.appendChild(budgetRow(row, index, symbol)));
+    cbList.hidden = rows.length === 0;
+    cbEmpty.hidden = rows.length > 0;
+  }
+
+  function budgetRow(row, index, symbol) {
+    const category = categories.find((item) => item.id === row.categoryId) || {};
+    const name = categoryName(row.categoryId);
+    const status = row.spentCents > row.limitCents ? 'over' : row.pct >= 80 ? 'near' : 'ok';
+    const color = /^#[0-9a-f]{6}$/i.test(category.color || '') ? category.color : 'var(--primary)';
+    const iconTile = h('span', { class: 'cb-icon', style: { '--cat': color }, 'aria-hidden': 'true' });
+    iconTile.innerHTML = icon(categoryIconName(category), { size: 20 });
+    const note = row.spentCents > row.limitCents
+      ? `已超支 ${formatMoney(row.spentCents - row.limitCents, symbol)}`
+      : `还剩 ${formatMoney(row.limitCents - row.spentCents, symbol)}`;
+    return h('li', {
+      class: `cb-row is-${status}`,
+      'data-testid': 'cat-budget-row',
+      'data-category': row.categoryId,
+      'data-spent': String(row.spentCents),
+      'data-limit': String(row.limitCents),
+      style: { '--i': String(index), '--width': `${Math.min(100, row.pct)}%` },
+    },
+      h('span', { class: 'cb-row-icon' }, iconTile),
+      h('div', { class: 'cb-body' },
+        h('div', { class: 'cb-line' },
+          h('span', { class: 'cb-name' }, name),
+          h('span', { class: 'cb-nums' },
+            h('strong', {}, formatMoney(row.spentCents, symbol)), ` / ${formatMoney(row.limitCents, symbol)}`)),
+        h('div', {
+          class: 'cb-track',
+          'data-testid': 'cat-budget-bar',
+          role: 'progressbar',
+          'aria-valuemin': 0,
+          'aria-valuemax': 100,
+          'aria-valuenow': row.pct,
+          'aria-label': `${name}本月预算已用 ${row.pct}%`,
+        }, h('i', { class: 'cb-fill' })),
+        h('span', { class: 'cb-note' }, `已用 ${row.pct}% · ${note}`)),
+      h('button', {
+        class: 'icon-btn cb-edit', type: 'button', 'data-testid': 'cat-budget-open', 'data-category': row.categoryId,
+        'aria-label': `修改${name}的预算`, onclick: () => openBudgetDialog(row.categoryId),
+      }, iconEl('pencil', { size: 20 })));
+  }
+
+  // 分类预算对话框：分类 + 每月预算（元）。金额留空并保存 = 取消该分类的预算
+  function openBudgetDialog(categoryId) {
+    const ids = { title: 'cat-budget-title', category: 'cat-budget-category', amount: 'cat-budget-amount', error: 'cat-budget-error' };
+    const symbol = currency();
+    const expenseCategories = categories.filter((item) => item.kind === 'expense');
+    const first = expenseCategories.some((item) => item.id === categoryId) ? categoryId : (expenseCategories[0] ? expenseCategories[0].id : '');
+    const select = h('select', { id: ids.category, 'data-testid': 'cat-budget-category', 'aria-describedby': ids.error },
+      expenseCategories.map((item) => h('option', { value: item.id, selected: item.id === first }, item.name)));
+    const amountInput = h('input', {
+      type: 'text', id: ids.amount, 'data-testid': 'cat-budget-amount', inputmode: 'decimal', autocomplete: 'off',
+      enterkeyhint: 'done', maxlength: 12, placeholder: '留空则取消预算', 'aria-describedby': ids.error,
+      // openModal 会在下一帧聚焦 [autofocus]：必须是金额框本身。若聚焦落到面板上，恰好发生在输入框获焦与按键之间时会把焦点抢走
+      autofocus: true,
+    });
+    const errorEl = h('p', { class: 'book-error', id: ids.error, 'data-testid': 'cat-budget-error', role: 'alert' });
+    // 切换分类时，金额框跟着显示该分类现有的预算
+    const syncAmount = () => {
+      const cents = ctx.store.getCategoryBudgets()[select.value];
+      amountInput.value = cents ? formatAmount(cents) : '';
+    };
+    select.addEventListener('change', () => {
+      errorEl.textContent = '';
+      syncAmount();
+    });
+    syncAmount();
+    const dialogIcon = h('span', { class: 'cb-dialog-icon', 'aria-hidden': 'true' }, iconEl('budget', { size: 22 }));
+    const form = h('form', {
+      class: 'cat-budget-dialog',
+      novalidate: true,
+      onsubmit: (event) => {
+        event.preventDefault();
+        save();
+      },
+    },
+      h('div', { class: 'account-dialog-head' }, dialogIcon,
+        h('div', { class: 'account-dialog-text' },
+          h('h2', { class: 'dialog-title', id: ids.title }, '设置分类预算'),
+          h('p', { class: 'dialog-message' }, '只统计当月的支出；金额留空并保存，即取消该分类的预算。'))),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.category }, '分类'), select),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: ids.amount }, '每月预算（元）'),
+        h('div', { class: 'account-amount' }, h('span', { class: 'account-currency', 'aria-hidden': 'true' }, symbol), amountInput)),
+      errorEl,
+      h('div', { class: 'dialog-actions' },
+        h('button', {
+          class: 'btn btn-ghost', type: 'button', 'data-testid': 'cat-budget-cancel',
+          onclick: () => { modal.close(); },
+        }, '取消'),
+        h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'cat-budget-save' }, '保存')));
+    const modal = openModal(form, {
+      attrs: { 'data-testid': 'cat-budget-dialog', 'aria-labelledby': ids.title },
+      closeOnBackdrop: false,
+    });
+
+    function save() {
+      const id = select.value;
+      if (!id) {
+        errorEl.textContent = '请先选择分类';
+        return;
+      }
+      const text = amountInput.value.trim();
+      if (text !== '') {
+        const cents = parseAmount(text);
+        if (cents === null) {
+          errorEl.textContent = '金额格式不正确，最多两位小数';
+          amountInput.focus();
+          return;
+        }
+        ctx.store.setCategoryBudget(id, cents);
+        ctx.toast(`已设置「${categoryName(id)}」的每月预算 ${formatMoney(cents, currency())}`);
+      } else if (ctx.store.setCategoryBudget(id, 0)) {
+        ctx.toast(`已取消「${categoryName(id)}」的预算`);
+      } else {
+        ctx.toast(`「${categoryName(id)}」还没有设置预算`);
+      }
+      modal.close();
+      renderCatBudgets(ctx.store.listRecords(), { year: state.year, month: state.month }, currency());
+    }
+  }
+
+  // ---------- 净资产 ----------
+  // 数据或货币变了才整体重建（描边动画随之重播），之后点选月份只移动选中点与数值标签
+  let nwBuilt = null;
+
+  function renderNetWorth(records, symbol) {
+    const series = netWorthSeries(records, ctx.store.getAccounts(), new Date(), NET_WORTH.months);
+    const same = nwBuilt && nwBuilt.symbol === symbol && nwBuilt.series.length === series.length
+      && nwBuilt.series.every((item, i) => item.ym === series[i].ym && item.cents === series[i].cents);
+    if (!same) nwBuilt = buildNetWorth(series, symbol);
+    applyNetWorthSelection();
+  }
+
+  function buildNetWorth(series, symbol) {
+    if (!series.some((item) => item.ym === state.nwKey)) state.nwKey = series.length ? series[series.length - 1].ym : '';
+    // 纵轴范围按数据自适应：上下各留 15% 余量；全部相等时在值的附近各留 10%
+    const values = series.map((item) => item.cents);
+    let lo = Math.min(...values);
+    let hi = Math.max(...values);
+    const room = hi === lo ? Math.max(100, Math.abs(lo) / 10) : (hi - lo) * 0.15;
+    lo -= room;
+    hi += room;
+    const plotW = NET_WORTH.w - NET_WORTH.left - NET_WORTH.right;
+    const colW = plotW / Math.max(1, series.length);
+    const valueAt = (y) => hi - ((y - NET_WORTH.top) / (NET_WORTH.bottom - NET_WORTH.top)) * (hi - lo);
+    const yOf = (value) => NET_WORTH.bottom - ((value - lo) / (hi - lo)) * (NET_WORTH.bottom - NET_WORTH.top);
+    const points = series.map((item, i) => [NET_WORTH.left + colW * i + colW / 2, yOf(item.cents)]);
+    const line = smoothPath(points, NET_WORTH.top, NET_WORTH.bottom);
+    // 面积画到 0 值线；0 不在范围内时画到底边
+    const zeroY = yOf(0);
+    const hasZero = zeroY >= NET_WORTH.top && zeroY <= NET_WORTH.bottom;
+    const baseY = hasZero ? zeroY : NET_WORTH.bottom;
+    const area = `${line} L${points[points.length - 1][0].toFixed(1)} ${baseY.toFixed(1)} L${points[0][0].toFixed(1)} ${baseY.toFixed(1)} Z`;
+    const gridX2 = NET_WORTH.w - NET_WORTH.right;
+    const ticks = [
+      { y: NET_WORTH.top, class: 'is-top' },
+      { y: (NET_WORTH.top + NET_WORTH.bottom) / 2, class: 'is-mid' },
+      { y: NET_WORTH.bottom, class: 'is-bottom' },
+    ];
+    const cols = [];
+    const nodes = [];
+    const labels = [];
+
+    clear(nwSvg);
+    nwSvg.appendChild(h('defs', {}, gradient('nw-grad', 'grad-net')));
+    nwSvg.appendChild(h('g', { class: 'nw-grid', 'aria-hidden': 'true' },
+      ...ticks.map((tick) => h('line', { x1: NET_WORTH.left, y1: tick.y.toFixed(1), x2: gridX2, y2: tick.y.toFixed(1), class: tick.class })),
+      hasZero
+        ? h('line', { class: 'is-zero', x1: NET_WORTH.left, y1: zeroY.toFixed(1), x2: gridX2, y2: zeroY.toFixed(1) })
+        : null,
+      ...ticks.map((tick) => h('text', { class: 'nw-tick', x: NET_WORTH.left - 6, y: (tick.y + 3.5).toFixed(1), 'text-anchor': 'end' },
+        compactMoney(Math.round(valueAt(tick.y)), symbol)))));
+    // 每个月一列：透明热区承接触摸（列宽不足 44px，不做可点角色，与年视图的柱子一致）；<title> 提供悬停提示
+    series.forEach((item, i) => {
+      const g = h('g', {
+        class: 'nw-col',
+        'data-month': item.ym,
+        onclick: () => selectNetWorth(item.ym),
+      },
+        h('title', {}, `${item.ym} ${netMoney(item.cents, symbol)}`),
+        h('rect', {
+          class: 'nw-band',
+          x: (NET_WORTH.left + colW * i + 1).toFixed(1),
+          y: 2,
+          width: Math.max(0, colW - 2).toFixed(1),
+          height: NET_WORTH.h - 4,
+          rx: 8,
+        }),
+        h('rect', {
+          class: 'nw-hit',
+          x: (NET_WORTH.left + colW * i).toFixed(1),
+          y: 0,
+          width: colW.toFixed(1),
+          height: NET_WORTH.h,
+          fill: 'transparent',
+        }));
+      cols.push(g);
+      nwSvg.appendChild(g);
+    });
+    nwSvg.appendChild(h('path', { class: 'nw-area', d: area }));
+    const path = h('path', { class: 'nw-line', d: line });
+    path.setAttribute('pathLength', '1');
+    nwSvg.appendChild(path);
+    series.forEach((item, i) => {
+      const latest = i === series.length - 1;
+      const node = h('circle', {
+        class: `nw-node${latest ? ' is-latest' : ''}`,
+        cx: points[i][0].toFixed(1),
+        cy: points[i][1].toFixed(1),
+        r: latest ? 4.5 : 3,
+        style: { '--i': String(i) },
+      });
+      nwSvg.appendChild(node);
+      nodes.push(node);
+    });
+    // 选中月份的数值标在节点旁（位置由 CSS transform 写入）
+    const valueEl = h('text', { class: 'nw-value', x: 0, y: 0, 'text-anchor': 'middle' });
+    nwSvg.appendChild(valueEl);
+
+    clear(nwLabels);
+    series.forEach((item) => {
+      const label = h('span', {}, `${Number(item.ym.slice(5, 7))}月`);
+      labels.push(label);
+      nwLabels.appendChild(label);
+    });
+    return { series, symbol, points, cols, nodes, labels, valueEl };
+  }
+
+  function applyNetWorthSelection() {
+    if (!nwBuilt || !nwBuilt.series.length) return;
+    const { series, points, cols, nodes, labels, valueEl } = nwBuilt;
+    const symbol = currency();
+    const sel = Math.max(0, series.findIndex((item) => item.ym === state.nwKey));
+    series.forEach((item, i) => {
+      const active = i === sel;
+      cols[i].classList.toggle('is-active', active);
+      nodes[i].classList.toggle('is-active', active);
+      labels[i].classList.toggle('is-active', active);
+    });
+    // 靠近顶部时标在节点下方，其余标在上方
+    const [x, y] = points[sel];
+    valueEl.style.transform = `translate(${x.toFixed(1)}px, ${(y + (y < NET_WORTH.top + 18 ? 20 : -10)).toFixed(1)}px)`;
+    valueEl.textContent = netMoney(series[sel].cents, symbol);
+    nwSvg.setAttribute('aria-label', `近 12 个月净资产折线，${series[sel].ym} 为 ${netMoney(series[sel].cents, symbol)}`);
+
+    const latest = series[series.length - 1];
+    const prev = series[series.length - 2];
+    const diff = latest.cents - (prev ? prev.cents : 0);
+    setAmount(nwAmountEl, netMoney(latest.cents, symbol));
+    nwAmountEl.classList.toggle('negative', latest.cents < 0);
+    nwDeltaEl.className = `nw-delta ${diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat'}`;
+    nwDeltaEl.textContent = prev
+      ? (diff === 0 ? '与上月持平' : `较上月 ${diff > 0 ? '+' : '−'}${formatMoney(Math.abs(diff), symbol)}`)
+      : '';
   }
 
   function renderReport(records, ym, symbol, isCurrent) {

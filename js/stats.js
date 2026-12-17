@@ -1,4 +1,5 @@
 // js/stats.js — 统计层：月汇总、分类占比、每日序列、月度趋势、预算进度、账户余额、常用分类、本月报告
+// 另有：分类预算进度（categoryBudgetProgress）与近 N 个月净资产序列（netWorthSeries）
 // 全部是纯函数：不碰 DOM 和存储、不取全局状态、不修改入参（唯一例外：budgetProgress 省略 today 时读系统时钟）。
 // 金额一律为整数分（见 money.js）。参数约定：年月、收支类型等查询参数不合法时抛中文 Error（调用方的 bug 应尽早暴露）；
 // 记录、分类里的坏条目（金额不是正整数、日期不存在、找不到分类等）则跳过或用占位值，不让一条脏数据拖垮整个统计页。
@@ -66,6 +67,17 @@ function toYearMonth(value, label = '年月') {
 // Date → 本地时区的 'YYYY-MM-DD'
 function localDateKey(date) {
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
+}
+
+// 把截止日期统一成 'YYYY-MM-DD'：接受 'YYYY-MM-DD'、'YYYY-MM'（取当月最后一天）或 Date（本地时区的日期）；
+// 省略时取系统时钟的今天；不合法时抛中文 Error
+function toEndDay(value, label = '截止日期') {
+  const raw = isAbsent(value) ? new Date() : value;
+  let key = raw instanceof Date ? localDateKey(raw) : raw;
+  const m = typeof key === 'string' ? /^(\d{4})-(0[1-9]|1[0-2])$/.exec(key) : null;
+  if (m) key = monthRange(Number(m[1]), Number(m[2])).to;
+  if (typeof key !== 'string' || !isValidDate(key)) throw new Error(`${label}不合法，应为 YYYY-MM-DD`);
+  return key;
 }
 
 // 记录的金额与日期是否可用于统计：金额为正整数（分）、日期是真实存在的日历日期（与 domain.js 的 validateRecord 一致）
@@ -331,6 +343,35 @@ export function budgetProgress(records, options) {
   };
 }
 
+/**
+ * 各分类预算在某月的执行进度。
+ * @param {Array<object>} records 记录数组；坏记录会被跳过
+ * @param {Object<string, number>} budgets 分类预算表 { 分类 id: 预算（分） }；预算不是正整数的分类忽略
+ * @param {{year: number, month: number}|string|Date} ym 统计月份（{ year, month }、'YYYY-MM'、'YYYY-MM-DD' 或 Date）
+ * @returns {Array<{categoryId: string, limitCents: number, spentCents: number, pct: number}>}
+ *   只统计该月的支出（收入、转账不算）；spentCents 为该分类当月支出合计；
+ *   pct = round(spentCents / limitCents × 100)（不截断，超支时大于 100）；按 categoryId 升序
+ */
+export function categoryBudgetProgress(records, budgets, ym) {
+  checkRecords(records);
+  if (!budgets || typeof budgets !== 'object' || Array.isArray(budgets)) throw new Error('分类预算表不合法，应为 { 分类 id: 预算 } 对象');
+  const { year, month } = toYearMonth(ym, '年月');
+  const spent = new Map();
+  for (const record of recordsOfMonth(records, year, month)) {
+    if (record.kind !== 'expense' || typeof record.categoryId !== 'string' || !record.categoryId) continue;
+    spent.set(record.categoryId, (spent.get(record.categoryId) || 0) + record.amountCents);
+  }
+  return Object.keys(budgets)
+    .filter((categoryId) => Number.isInteger(budgets[categoryId]) && budgets[categoryId] > 0)
+    .sort()
+    .map((categoryId) => {
+      const limitCents = budgets[categoryId];
+      const spentCents = spent.get(categoryId) || 0;
+      // 先乘后除：全是整数运算，避免 6050 / 10000 × 100 的浮点误差把 60.5 算成 60
+      return { categoryId, limitCents, spentCents, pct: Math.round((spentCents * 100) / limitCents) };
+    });
+}
+
 // ---------- 账户余额 / 常用分类 / 本月报告 ----------
 
 /**
@@ -395,6 +436,48 @@ export function accountBalances(records, accounts) {
     .map((entry, position) => ({ ...entry, row: rows[position] }))
     .sort((a, b) => orderOf(a.account) - orderOf(b.account) || a.index - b.index)
     .map(({ row }) => row);
+}
+
+/**
+ * 近 N 个月的净资产序列（各月末时点的总资产）。
+ * @param {Array<object>} records 记录数组；坏记录会被跳过
+ * @param {Array<{id?: string, initialCents?: number}>} accounts 账户表；id 重复的账户只保留第一个（与 accountBalances 一致），
+ *   initialCents 不是非负整数时按 0
+ * @param {string|Date} [endDate] 截止日期：'YYYY-MM-DD'（也接受 'YYYY-MM' 取当月最后一天，或 Date 取本地日期），省略取系统时钟的今天；
+ *   晚于截止日期的记录一律忽略（所以截止日期所在月显示的是截至当天的净资产）
+ * @param {number} [months=12] 返回的月数
+ * @returns {Array<{ym: string, cents: number}>} 由旧到新，最后一项为截止日期所在月；
+ *   cents = 各账户 initialCents 之和 + 截至该月最后一天的全部记录净额（收入为正、支出为负；转账只是钱在账户间移动，不改变总资产）
+ */
+export function netWorthSeries(records, accounts, endDate, months = 12) {
+  checkRecords(records);
+  if (!Array.isArray(accounts)) throw new Error('账户表不合法，应为账户数组');
+  if (!Number.isInteger(months) || months < 0) throw new Error('月数必须是不小于 0 的整数');
+  const endKey = toEndDay(endDate);
+  let initial = 0;
+  const seen = new Set();
+  for (const account of accounts) {
+    if (!account || typeof account !== 'object' || typeof account.id !== 'string' || !account.id || seen.has(account.id)) continue;
+    seen.add(account.id);
+    if (Number.isInteger(account.initialCents) && account.initialCents > 0) initial += account.initialCents;
+  }
+  // 各月净额：收入为正、支出为负；截止日期之后的记录不计
+  const netByMonth = new Map();
+  for (const record of records) {
+    if (!isCountable(record) || record.date > endKey) continue;
+    const key = record.date.slice(0, 7);
+    netByMonth.set(key, (netByMonth.get(key) || 0) + (record.kind === 'income' ? record.amountCents : -record.amountCents));
+  }
+  const end = toYearMonth(endKey, '截止日期');
+  const series = [];
+  let cents = initial;
+  for (let offset = months - 1; offset >= 0; offset -= 1) {
+    const { year, month } = shiftMonth(end, -offset);
+    const ym = monthId(year, month);
+    cents += netByMonth.get(ym) || 0;
+    series.push({ ym, cents });
+  }
+  return series;
 }
 
 /**

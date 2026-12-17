@@ -1,6 +1,7 @@
 // js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
 // 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules, trash, books, activeBookId }，每次变更整体写回。
+// settings.categoryBudgets：{ 分类 id: 每月预算（分） }（分类预算，接口 getCategoryBudgets / setCategoryBudget），随 settings 一起备份与导入。
 // 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
 // 账本（books）：[{ id, name, createdAt, updatedAt }]，id 形如 b-1；默认账本 id 固定为 'default'（名字默认为「日常」，可改名）。每条记录属于一个账本（bookId），
 // listRecords 默认只返回当前账本（activeBookId）的记录，{ book: 'all' } 返回全部。分类 / 账户 / 预算 / 模板为所有账本共用；
@@ -136,10 +137,23 @@ function dueDates(freq, day, start, end) {
 
 // 从 raw 中挑出合法的设置项叠加到 base 上
 function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
-  const out = { ...base };
+  // 分类预算单独归一化：始终产出新对象（不与 base 共用引用）
+  const out = { ...base, categoryBudgets: normalizeCategoryBudgets(isObject(raw) ? raw.categoryBudgets : null, base.categoryBudgets) };
   if (!isObject(raw)) return out;
   if (THEMES.includes(raw.theme)) out.theme = raw.theme;
   if (isCurrencySymbol(raw.currency)) out.currency = raw.currency;
+  return out;
+}
+
+// 分类预算：{ 分类 id: 预算（分） }。只保留预算为正整数的项；叠加在 base 上（base 有的先保留，raw 的同名项覆盖）
+function normalizeCategoryBudgets(raw, base) {
+  const out = {};
+  for (const table of [base, raw]) {
+    if (!isObject(table)) continue;
+    for (const [categoryId, cents] of Object.entries(table)) {
+      if (categoryId && Number.isInteger(cents) && cents > 0) out[categoryId] = cents;
+    }
+  }
   return out;
 }
 
@@ -383,7 +397,7 @@ function defaultState() {
     categories: defaultCategories(),
     accounts: defaultAccounts(),
     budgets: {},
-    settings: { ...DEFAULT_SETTINGS },
+    settings: normalizeSettings(),
     templates: [],
     rules: [],
     trash: [],
@@ -484,7 +498,8 @@ function csvCell(value) {
  *   listTemplates: Function, addTemplate: Function, deleteTemplate: Function,
  *   listRules: Function, addRule: Function, deleteRule: Function, applyDueRules: Function,
  *   listTrash: Function, restoreRecord: Function, purgeRecord: Function, emptyTrash: Function,
- *   getSettings: Function, updateSettings: Function, exportJSON: Function, importJSON: Function,
+  *   getSettings: Function, updateSettings: Function, getCategoryBudgets: Function, setCategoryBudget: Function,
+  *   exportJSON: Function, importJSON: Function,
  *   exportCSV: Function, clearAll: Function, subscribe: Function
  * }}
  */
@@ -748,6 +763,12 @@ export function createStore(storage) {
     if (index === -1) return false;
     if (state.categories[index].builtin || categoryIsUsed(id)) return false;
     state.categories.splice(index, 1);
+    // 分类删掉后，它的分类预算一并清掉
+    if (hasOwn(state.settings.categoryBudgets, id)) {
+      const budgets = { ...state.settings.categoryBudgets };
+      delete budgets[id];
+      state.settings = { ...state.settings, categoryBudgets: budgets };
+    }
     commit('categories', 'delete');
     return true;
   }
@@ -1041,6 +1062,33 @@ export function createStore(storage) {
     }
     commit('settings', 'update');
     return getSettings();
+  }
+
+  // ---------- 分类预算（settings.categoryBudgets：{ 分类 id: 每月预算（分） }）----------
+
+  // 分类预算表（浅拷贝）：{ 分类 id: 预算（分） }，只含设了预算（正整数）的分类
+  function getCategoryBudgets() {
+    return { ...(state.settings.categoryBudgets || {}) };
+  }
+
+  /**
+   * 设置 / 取消某分类的每月预算。
+   * @param {string} categoryId 分类 id
+   * @param {number|null|undefined|string} cents 每月预算（分，正整数）；为 0 / 空表示取消该分类的预算
+   * @returns {boolean} 是否改变了预算表
+   */
+  function setCategoryBudget(categoryId, cents) {
+    if (typeof categoryId !== 'string' || !categoryId) throw new Error('分类不合法，应为分类 id');
+    const current = state.settings.categoryBudgets || {};
+    const remove = cents === undefined || cents === null || cents === '' || cents === 0;
+    if (!remove && !(Number.isInteger(cents) && cents > 0)) throw new Error('预算金额必须是大于 0 的整数（单位：分）');
+    if (remove ? !hasOwn(current, categoryId) : current[categoryId] === cents) return false;
+    const budgets = { ...current };
+    if (remove) delete budgets[categoryId];
+    else budgets[categoryId] = cents;
+    state.settings = { ...state.settings, categoryBudgets: budgets };
+    commit('settings', 'categoryBudget');
+    return true;
   }
 
   // ---------- 导入 / 导出 ----------
@@ -1346,6 +1394,8 @@ export function createStore(storage) {
     emptyTrash,
     getSettings,
     updateSettings,
+    getCategoryBudgets,
+    setCategoryBudget,
     exportJSON,
     importJSON,
     exportCSV,
