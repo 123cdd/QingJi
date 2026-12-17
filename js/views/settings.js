@@ -1989,7 +1989,7 @@ export function mount(container, ctx) {
     if (next < 0) return;
     event.preventDefault();
     const nextName = TABS[next][0];
-    activateTab(nextName);
+    activateTab(nextName, { instant: true });
     tabButtons.get(nextName).focus();
   }
 
@@ -2008,7 +2008,7 @@ export function mount(container, ctx) {
           'aria-selected': 'false',
           'aria-controls': `settings-group-${name}`,
           tabindex: '-1',
-          onclick: () => activateTab(name),
+          onclick: () => activateTab(name, { instant: true }),
           onkeydown: (event) => onTabKeydown(event, name),
         },
         label,

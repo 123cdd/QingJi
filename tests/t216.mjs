@@ -86,6 +86,7 @@ try {
     eq(await page.locator('input[data-testid="cat-icon"]').count(), 0, 'no free-text icon-name input');
     const picked = page.locator('[data-testid="icon-picker"] [data-testid="icon-option"][data-name="receipt"]').first();
     await picked.tap();
+    await page.waitForTimeout(150);
     eq(await picked.getAttribute('aria-pressed'), 'true', 'picked option is pressed');
     await fill(page, 'cat-name', '咖啡');
     await page.locator('[data-testid="cat-kind"]').selectOption('expense');

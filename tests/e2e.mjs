@@ -147,6 +147,7 @@ export async function settingsTab(page, name) {
   await tab.tap();
   await page.locator(`[data-testid="group"][data-name="${name}"]`).first().waitFor({ state: 'visible', timeout: 5000 });
   assert((await tab.getAttribute('aria-selected')) === 'true', `settings tab ${name} should be aria-selected=true`);
+  await page.waitForTimeout(220); // let tab highlight color transition settle before screenshots / visual checks
 }
 
 // ---- store helpers: talk to the app's public store API inside the page ----
