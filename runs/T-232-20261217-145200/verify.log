@@ -1,0 +1,43 @@
+
+===== t204.mjs =====
+
+== T-204 应用外壳：index.html / css/app.css / js/app.js / js/ui.js ==
+  ok   T-204.1  index.html: lang=zh-CN、viewport 含 viewport-fit=cover、theme-color、标题含“轻记/记账”、#view 容器、四个底部 Tab、引入 css/app.css 与 js/app.js
+  ok   T-204.2  css/app.css: 主题变量、深色模式、安全区 env()、100dvh、touch-action、Tab ≥44px、表单控件字号 ≥16px
+  ok   T-204.3  js/app.js: hash 路由（location.hash + hashchange）并挂载四个视图；js/ui.js 导出 h/toast/confirmDialog 且顶层不访问 document
+  ok   T-204.4  server.mjs: 首页/CSS/JS 200 且 MIME 正确，未知路径 404，目录穿越被拒绝
+  ok   T-204.5  E2E(安卓模拟): 应用启动无报错，五个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由
+  ok   T-204.6  E2E: 页面脚本可通过 /js/store.js 使用 createStore(localStorage)，默认 20 个分类；视图占位模块在四个路由下均能挂载
+
+6/6 checks passed
+
+===== t210.mjs =====
+
+== T-210 安卓适配审计 + README ==
+  ok   T-210.1  README.md：包含 npm start 启动方式、安卓安装为 PWA 的步骤、数据存储说明、运行测试方式
+  ok   T-210.2  五种视口（320×568 / 360×640 / 393×851 / 412×915 / 851×393 横屏）× 四个页面：无横向溢出、无控制台错误
+  ok   T-210.3  393 视口：四个页面及编辑对话框、确认对话框内所有可点控件 ≥44×44
+  ok   T-210.4  深色模式（系统深色 + 主题 auto）：四个页面背景为深色、无横向溢出、无报错；截图
+  ok   T-210.5  Android 返回键：页面之间按历史回退；编辑对话框打开时返回只关闭对话框、不离开当前页
+  ok   T-210.6  极端数据：200 字备注与 9999999.99 金额在明细页/统计页正常显示、不溢出
+  ok   T-210.7  完整流程回归：记一笔 → 明细页可见 → 统计页更新
+
+7/7 checks passed
+
+===== t232.mjs =====
+
+== T-232 顶部安全区 ==
+  ok   T-232.1  CSS 契约：:root 定义 --safe-top 取自 env(safe-area-inset-top)；.header、.home-header、.add-form、.settings-hero 使用 var(--safe-top)
+  ok   T-232.2  首页：模拟状态栏 44px 时问候语与右上「记一笔」按钮都在安全区以下；恢复 0 时回到顶部
+  ok   T-232.3  记一笔页：44px 安全区下头卡（hero）顶部 ≥44；明细/统计/设置页页头内容同样在安全区以下
+  ok   T-232.4  无横向溢出、无控制台错误；截图
+
+4/4 checks passed
+
+===== SUMMARY =====
+PASS  t204.mjs  5.6s
+PASS  t210.mjs  24.8s
+PASS  t232.mjs  3.9s
+3/3 files passed
+
+[exit code: 0]

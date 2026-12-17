@@ -900,8 +900,14 @@
         "模拟 44px 安全区时首页问候与右上按钮、记一笔 hero、明细/统计/设置页头部内容 top ≥44",
         "恢复 0px 布局不变，无横向溢出、无控制台错误"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T06:57:24.338Z",
+        "exitCode": 0,
+        "log": "runs/T-232-20261217-145200/verify.log",
+        "seconds": 34.4
+      }
     },
     {
       "id": "T-233",
