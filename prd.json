@@ -844,8 +844,14 @@
         "?storage=async 与 Capacitor 原生两种模式下数据不经 qingji.v1 且跨刷新保留",
         "默认浏览器环境行为不变"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T03:14:27.613Z",
+        "exitCode": 0,
+        "log": "runs/T-230-20261217-100700/verify.log",
+        "seconds": 7.7
+      }
     },
     {
       "id": "T-231",

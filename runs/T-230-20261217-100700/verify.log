@@ -1,0 +1,17 @@
+
+===== t230.mjs =====
+
+== T-230 存储适配层 ==
+  ok   T-230.1  默认启动：后端类型为 local；数据仍写入 localStorage 的 qingji.v1
+  ok   T-230.2  异步后端：类型为 async；记一笔后 qingji.v1 不被使用、数据落在异步后端；刷新后记录仍在
+  ok   T-230.3  异步后端：连续 3 次快速修改后刷新全部保留（写合并不丢最后一次）
+  ok   T-230.4  原生路径：类型为 native；记一笔后数据写入原生桥（native-fake.v1），qingji.v1 为空；刷新后记录仍在
+  ok   T-230.5  createStorageFacade：ready 后 load 预填内存、getItem 同步返回、setItem 立即可读并触发 save（合并）、flush 后 save 收到最终值、removeItem 生效、save 抛错时 onError 被调用且不抛出
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t230.mjs  7.7s
+1/1 files passed
+
+[exit code: 0]
