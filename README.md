@@ -76,6 +76,8 @@
 
 - **存储适配层**（`js/storage.js`，T-230）：启动时选择后端——默认浏览器 `localStorage`；`?storage=async` 为异步后端（测试用）；Android 壳内走原生 Preferences 桥（`native/bridge.js` → `www/js/native-bridge.js`）。`store` 保持同步 API，页面隐藏 / 关闭时 `flush` 落盘。
 - **APK 打包**（T-231）：`npm run build:apk` 依次生成 `www/`、`npx cap sync android`、Gradle `assembleDebug`，产出 `dist/qingji.apk` 与 `dist/INSTALL.md`。APK 不申请 `INTERNET` / `ACCESS_NETWORK_STATE` 权限，完全离线。
+- **顶部安全区**（T-232）：`--safe-top: env(safe-area-inset-top)` 应用到首页头、各页页头、记一笔头卡与设置页头卡，全面屏状态栏不再遮挡问候语。
+- **设置页分页**（T-233）：设置页改为「账本 / 偏好 / 安全 / 数据 / 关于」五个页签，一次只显示一组，缩短页面篇幅；切换页签不改变 hash。
 
 ## 图标体系
 
