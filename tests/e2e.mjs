@@ -177,6 +177,8 @@ export const rec = (id, kind, amountCents, categoryId, date, note = '', account 
   date,
   note,
   account,
-  createdAt: `${date}T08:00:00.000Z`,
-  updatedAt: `${date}T08:00:00.000Z`,
+  // 种子记录的 createdAt 固定在「该日期前一天 00:00Z」：listRecords 按日期降序再按 createdAt 降序，
+  // 同一天内新保存的记录必须排在种子前面；原先固定 T08:00Z 导致北京时间 16:00 前跑测试时种子反而排前（2026-12-17 实测）
+  createdAt: new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) - 86400000).toISOString(),
+  updatedAt: new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) - 86400000).toISOString(),
 });
