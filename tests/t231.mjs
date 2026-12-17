@@ -37,7 +37,7 @@ await test('2', 'APK 包名 com.qingji.app、有应用名与启动 Activity、�
   assert(/^package: name='com\.qingji\.app'/m.test(out), `package line: ${out.split('\n')[0]}`);
   assert(/^application-label(-[a-zA-Z-]+)?:'.+'/m.test(out), 'has label');
   assert(/^launchable-activity: name='[^']+'/m.test(out), 'has launchable activity');
-  assert(/^sdkVersion:'\d+'/m.test(out), 'has sdkVersion');
+  assert(/^(?:minSdkVersion|sdkVersion):'\d+'/m.test(out), 'has sdkVersion');
   const perms = [...out.matchAll(/^uses-permission: name='([^']+)'/gm)].map((m) => m[1]);
   assert(!perms.some((p) => /INTERNET|ACCESS_NETWORK_STATE/.test(p)), `offline app must not request network: ${perms.join(', ')}`);
 });
