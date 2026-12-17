@@ -1,0 +1,71 @@
+
+===== t204.mjs =====
+
+== T-204 应用外壳：index.html / css/app.css / js/app.js / js/ui.js ==
+  ok   T-204.1  index.html: lang=zh-CN、viewport 含 viewport-fit=cover、theme-color、标题含“轻记/记账”、#view 容器、四个底部 Tab、引入 css/app.css 与 js/app.js
+  ok   T-204.2  css/app.css: 主题变量、深色模式、安全区 env()、100dvh、touch-action、Tab ≥44px、表单控件字号 ≥16px
+  ok   T-204.3  js/app.js: hash 路由（location.hash + hashchange）并挂载四个视图；js/ui.js 导出 h/toast/confirmDialog 且顶层不访问 document
+  ok   T-204.4  server.mjs: 首页/CSS/JS 200 且 MIME 正确，未知路径 404，目录穿越被拒绝
+  ok   T-204.5  E2E(安卓模拟): 应用启动无报错，四个 Tab 可点且 ≥44px，无横向溢出，返回键按历史回退路由
+  ok   T-204.6  E2E: 页面脚本可通过 /js/store.js 使用 createStore(localStorage)，默认 20 个分类；视图占位模块在四个路由下均能挂载
+
+6/6 checks passed
+
+===== t206.mjs =====
+
+== T-206 明细页 js/views/list.js ==
+  ok   T-206.1  默认显示本月：月份标签、按日分组（组头含日期与当日支出）、每行显示分类/备注/金额、收入行 data-kind=income、月汇总
+  ok   T-206.2  月份切换：上一月 / 下一月
+  ok   T-206.3  搜索：按备注或分类名过滤；无结果显示空状态
+  ok   T-206.4  编辑：点行打开编辑对话框（预填金额/分类/备注），修改金额与分类保存后列表与 store 同步
+  ok   T-206.5  删除：需二次确认；取消不删（回到编辑框），确认后从列表与 store 移除
+  ok   T-206.6  安卓适配：列表页与编辑对话框均无横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+6/6 checks passed
+
+===== t207.mjs =====
+
+== T-207 统计页 js/views/stats.js + js/charts.js ==
+  ok   T-207.1  当月汇总卡片：支出 239.50 / 收入 8000.00 / 结余 7760.50
+  ok   T-207.2  支出分类占比：SVG 环图每个分段 data-cat=分类 id，图例显示金额与百分比
+  ok   T-207.3  切换收入/支出：收入环图只含 salary，切回支出恢复 3 段
+  ok   T-207.4  每日支出柱状图：当月每天一根柱（data-day/data-total），有消费的柱子高度 > 0
+  ok   T-207.5  近 6 个月趋势：g[data-month] 6 组，当月支出/收入柱 data-total 正确
+  ok   T-207.6  月份切换：上一月汇总更新为 10.00 / 5000.00
+  ok   T-207.7  安卓适配：图表不横向溢出、可点控件 ≥44px、无控制台错误；截图
+
+7/7 checks passed
+
+===== t210.mjs =====
+
+== T-210 安卓适配审计 + README ==
+  ok   T-210.1  README.md：包含 npm start 启动方式、安卓安装为 PWA 的步骤、数据存储说明、运行测试方式
+  ok   T-210.2  五种视口（320×568 / 360×640 / 393×851 / 412×915 / 851×393 横屏）× 四个页面：无横向溢出、无控制台错误
+  ok   T-210.3  393 视口：四个页面及编辑对话框、确认对话框内所有可点控件 ≥44×44
+  ok   T-210.4  深色模式（系统深色 + 主题 auto）：四个页面背景为深色、无横向溢出、无报错；截图
+  ok   T-210.5  Android 返回键：页面之间按历史回退；编辑对话框打开时返回只关闭对话框、不离开当前页
+  ok   T-210.6  极端数据：200 字备注与 9999999.99 金额在明细页/统计页正常显示、不溢出
+  ok   T-210.7  完整流程回归：记一笔 → 明细页可见 → 统计页更新
+
+7/7 checks passed
+
+===== t226.mjs =====
+
+== T-226 日历视图 ==
+  ok   T-226.1  有「明细 / 日历」切换按钮（aria-pressed 互斥）；切到日历后出现 calendar，当前月每个日期一格（含 data-date），今天高亮
+  ok   T-226.2  每天格子的 data-total 是当日支出（分）：1 日 15.50、2 日 48.00、28 日 20.00；收入不计入；没有支出的日子 data-total="0" 且不显示金额
+  ok   T-226.3  点 1 日 → 下方日明细面板显示该日 3 条记录（含收入）；点空白日 → 面板显示空态
+  ok   T-226.4  日历跟随月份切换：上一个月后日历显示上月日期；「回到本月」回来；切回明细视图正常显示列表
+  ok   T-226.5  无 JS 错误
+
+5/5 checks passed
+
+===== SUMMARY =====
+PASS  t204.mjs  4.6s
+PASS  t206.mjs  4.3s
+PASS  t207.mjs  3.5s
+PASS  t210.mjs  21.6s
+PASS  t226.mjs  2.8s
+5/5 files passed
+
+[exit code: 0]

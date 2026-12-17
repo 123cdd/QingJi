@@ -713,8 +713,8 @@
       "id": "T-226",
       "title": "日历视图：明细页「明细 / 日历」切换；月历显示每天支出，点某天看当天明细",
       "priority": 20,
-      "passes": false,
-      "attempted": 0,
+      "passes": true,
+      "attempted": 1,
       "allowed_paths": [
         "js/views/list.js",
         "js/store.js",
@@ -727,7 +727,13 @@
         "calendar-total 显示本月支出合计；无支出的日子不显示金额",
         "点某天 → day-panel（day-panel-title + 当天全部记录行，含收入；空日显示 empty）",
         "month-prev/next/month-today 在日历视图下同样生效；筛选/搜索不影响日历金额"
-      ]
+      ],
+      "lastVerify": {
+        "at": "2026-12-17T00:52:06.120Z",
+        "exitCode": 0,
+        "log": "runs/T-226-20261216-144400/verify.log",
+        "seconds": 36.8
+      }
     },
     {
       "id": "T-227",
