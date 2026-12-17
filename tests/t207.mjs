@@ -55,7 +55,12 @@ try {
     await expectCount(page, '[data-testid="daily-bars"] rect[data-day]', days);
     const bar15 = page.locator('[data-testid="daily-bars"] rect[data-day="15"]');
     eq(await bar15.getAttribute('data-total'), '1250', 'day 15 only has s1 (12.50)');
-    assert((await bar15.evaluate((e) => e.getBoundingClientRect().height)) > 0, 'bar for day 15 must have height');
+    // 趋势页签首次显示时柱子会按 --i 延迟播放生长动画，等动画开始后再量高度
+    const grew = await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="daily-bars"] rect[data-day="15"]');
+      return el && el.getBoundingClientRect().height > 0;
+    }, null, { timeout: 3000 }).then(() => true, () => false);
+    assert(grew, 'bar for day 15 must have height');
     eq(await page.locator('[data-testid="daily-bars"] rect[data-day="2"]').getAttribute('data-total'), '0');
   });
 
