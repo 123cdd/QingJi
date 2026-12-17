@@ -1,0 +1,215 @@
+[build-apk] ▶ 生成 www 静态产物（build-www.mjs）
+[build-apk]   ✓ 完成（0.2s）
+    [build-www] 完成：www/ 共 25 个文件
+    [build-www]   index.html（原生壳跳过 Service Worker）、manifest.webmanifest
+    [build-www]   js/ 17 个源文件 + native-bridge.js（9.8 KB）+ back-button.js（10.1 KB）
+    [build-www]   css/ 1 个、icons/ 3 个 png
+    [build-www]   未复制：sw.js、tests/、runs/、scripts/、node_modules/、android/
+[build-apk] · android/ 已存在，跳过 npx cap add android
+[build-apk] ▶ 同步网页资源到 Android 工程（npx cap sync android）
+[build-apk]   ✓ 完成（1.3s）
+    √ Copying web assets from www to android\app\src\main\assets\public in 19.28ms
+    √ Creating capacitor.config.json in android\app\src\main\assets in 595.60μs
+    √ copy android in 27.70ms
+    √ Updating Android plugins in 643.60μs
+    [info] Found 2 Capacitor plugins for android:
+           @capacitor/app@9.0.2
+           @capacitor/preferences@9.0.2
+    √ update android in 33.99ms
+    [info] Sync finished in 0.073s
+[build-apk] ▶ 调整 Android 工程（应用名 / 图标 / 离线清单）
+[build-apk]   ✓ 应用名「轻记」、启动图标、versionName 0.1.0、离线 Manifest（无网络权限）、Gradle 镜像已写入
+[build-apk]   JAVA_HOME=C:\Users\29359\.jdks\openjdk-21.0.2
+[build-apk]   ANDROID_HOME=C:\Users\29359\AppData\Local\Android\Sdk
+[build-apk]   · Gradle 发行包已在本地缓存：gradle-9.8.2-bin.zip
+[build-apk] ▶ Gradle 构建 debug APK（gradlew assembleDebug --no-daemon）
+[build-apk]   ✓ 完成（15.5s）
+    To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+    Daemon will be stopped at the end of the build 
+    
+    > Configure project :app
+    WARNING: The option setting 'android.overridePathCheck=true' is experimental.
+    The current default is 'false'.
+    Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+    
+    > Task :app:preBuild UP-TO-DATE
+    > Task :app:preDebugBuild UP-TO-DATE
+    > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+    > Task :app:generateDebugResources UP-TO-DATE
+    > Task :app:packageDebugResources UP-TO-DATE
+    > Task :capacitor-android:preBuild UP-TO-DATE
+    > Task :capacitor-android:preDebugBuild UP-TO-DATE
+    > Task :capacitor-android:processDebugNavigationResources UP-TO-DATE
+    > Task :capacitor-app:preBuild UP-TO-DATE
+    > Task :capacitor-app:preDebugBuild UP-TO-DATE
+    > Task :capacitor-app:processDebugNavigationResources UP-TO-DATE
+    > Task :capacitor-preferences:preBuild UP-TO-DATE
+    > Task :capacitor-preferences:preDebugBuild UP-TO-DATE
+    > Task :capacitor-preferences:processDebugNavigationResources UP-TO-DATE
+    > Task :app:processDebugNavigationResources UP-TO-DATE
+    > Task :app:parseDebugLocalResources UP-TO-DATE
+    > Task :app:generateDebugRFile UP-TO-DATE
+    > Task :capacitor-android:generateDebugResources UP-TO-DATE
+    > Task :capacitor-android:packageDebugResources UP-TO-DATE
+    > Task :capacitor-android:parseDebugLocalResources UP-TO-DATE
+    > Task :capacitor-android:generateDebugRFile UP-TO-DATE
+    > Task :capacitor-android:compileDebugKotlin NO-SOURCE
+    > Task :capacitor-android:javaPreCompileDebug UP-TO-DATE
+    > Task :capacitor-android:compileDebugJavaWithJavac UP-TO-DATE
+    > Task :capacitor-android:bundleLibCompileToJarDebug UP-TO-DATE
+    > Task :capacitor-app:generateDebugResources UP-TO-DATE
+    > Task :capacitor-app:packageDebugResources UP-TO-DATE
+    > Task :capacitor-app:parseDebugLocalResources UP-TO-DATE
+    > Task :capacitor-app:generateDebugRFile UP-TO-DATE
+    > Task :capacitor-app:compileDebugKotlin NO-SOURCE
+    > Task :capacitor-app:javaPreCompileDebug UP-TO-DATE
+    > Task :capacitor-app:compileDebugJavaWithJavac UP-TO-DATE
+    > Task :capacitor-app:bundleLibCompileToJarDebug UP-TO-DATE
+    > Task :capacitor-preferences:generateDebugResources UP-TO-DATE
+    > Task :capacitor-preferences:packageDebugResources UP-TO-DATE
+    > Task :capacitor-preferences:parseDebugLocalResources UP-TO-DATE
+    > Task :capacitor-preferences:generateDebugRFile UP-TO-DATE
+    > Task :capacitor-preferences:compileDebugKotlin NO-SOURCE
+    > Task :capacitor-preferences:javaPreCompileDebug UP-TO-DATE
+    > Task :capacitor-preferences:compileDebugJavaWithJavac UP-TO-DATE
+    > Task :capacitor-preferences:bundleLibCompileToJarDebug UP-TO-DATE
+    > Task :app:compileDebugKotlin NO-SOURCE
+    > Task :app:javaPreCompileDebug UP-TO-DATE
+    > Task :app:compileDebugJavaWithJavac UP-TO-DATE
+    > Task :app:generateDebugAssets UP-TO-DATE
+    > Task :capacitor-android:generateDebugAssets UP-TO-DATE
+    > Task :capacitor-android:mergeDebugAssets UP-TO-DATE
+    > Task :capacitor-app:generateDebugAssets UP-TO-DATE
+    > Task :capacitor-app:mergeDebugAssets UP-TO-DATE
+    > Task :capacitor-preferences:generateDebugAssets UP-TO-DATE
+    > Task :capacitor-preferences:mergeDebugAssets UP-TO-DATE
+    > Task :app:mergeDebugAssets UP-TO-DATE
+    > Task :app:compressDebugAssets UP-TO-DATE
+    > Task :app:generateDebugGlobalSynthetics UP-TO-DATE
+    > Task :app:processDebugJavaRes NO-SOURCE
+    > Task :capacitor-android:processDebugJavaRes UP-TO-DATE
+    > Task :capacitor-app:processDebugJavaRes NO-SOURCE
+    > Task :capacitor-preferences:processDebugJavaRes NO-SOURCE
+    > Task :app:mergeDebugJavaResource UP-TO-DATE
+    > Task :app:checkDebugDuplicateClasses UP-TO-DATE
+    > Task :app:desugarDebugFileDependencies UP-TO-DATE
+    > Task :app:mergeExtDexDebug UP-TO-DATE
+    > Task :capacitor-app:bundleLibRuntimeToDirDebug UP-TO-DATE
+    > Task :capacitor-preferences:bundleLibRuntimeToDirDebug UP-TO-DATE
+    > Task :capacitor-android:bundleLibRuntimeToDirDebug UP-TO-DATE
+    > Task :capacitor-android:writeDebugAarMetadata UP-TO-DATE
+    > Task :capacitor-app:writeDebugAarMetadata UP-TO-DATE
+    > Task :capacitor-preferences:writeDebugAarMetadata UP-TO-DATE
+    > Task :app:checkDebugAarMetadata UP-TO-DATE
+    > Task :app:mergeLibDexDebug UP-TO-DATE
+    > Task :app:mapDebugSourceSetPaths UP-TO-DATE
+    > Task :app:compileDebugNavigationResources UP-TO-DATE
+    > Task :app:mergeDebugResources UP-TO-DATE
+    > Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+    > Task :app:extractDeepLinksDebug UP-TO-DATE
+    > Task :capacitor-android:extractDeepLinksDebug UP-TO-DATE
+    > Task :capacitor-android:processDebugManifest UP-TO-DATE
+    > Task :capacitor-app:extractDeepLinksDebug UP-TO-DATE
+    > Task :capacitor-app:processDebugManifest UP-TO-DATE
+    > Task :capacitor-preferences:extractDeepLinksDebug UP-TO-DATE
+    > Task :capacitor-preferences:processDebugManifest UP-TO-DATE
+    > Task :app:processDebugMainManifest UP-TO-DATE
+    > Task :app:processDebugManifest UP-TO-DATE
+    > Task :app:processDebugManifestForPackage UP-TO-DATE
+    > Task :capacitor-android:mapDebugSourceSetPaths UP-TO-DATE
+    > Task :capacitor-android:compileDebugLibraryResources UP-TO-DATE
+    > Task :capacitor-app:mapDebugSourceSetPaths UP-TO-DATE
+    > Task :capacitor-app:compileDebugLibraryResources UP-TO-DATE
+    > Task :capacitor-preferences:mapDebugSourceSetPaths UP-TO-DATE
+    > Task :capacitor-preferences:compileDebugLibraryResources UP-TO-DATE
+    > Task :app:processDebugResources UP-TO-DATE
+    > Task :app:dexBuilderDebug UP-TO-DATE
+    > Task :app:mergeProjectDexDebug UP-TO-DATE
+    > Task :app:mergeDebugJniLibFolders UP-TO-DATE
+    > Task :capacitor-android:mergeDebugJniLibFolders UP-TO-DATE
+    > Task :capacitor-android:mergeDebugNativeLibs NO-SOURCE
+    > Task :capacitor-android:copyDebugJniLibsProjectOnly UP-TO-DATE
+    > Task :capacitor-app:mergeDebugJniLibFolders UP-TO-DATE
+    > Task :capacitor-app:mergeDebugNativeLibs NO-SOURCE
+    > Task :capacitor-app:copyDebugJniLibsProjectOnly UP-TO-DATE
+    > Task :capacitor-preferences:mergeDebugJniLibFolders UP-TO-DATE
+    > Task :capacitor-preferences:mergeDebugNativeLibs NO-SOURCE
+    > Task :capacitor-preferences:copyDebugJniLibsProjectOnly UP-TO-DATE
+    > Task :app:mergeDebugNativeLibs NO-SOURCE
+    > Task :app:stripDebugDebugSymbols NO-SOURCE
+    > Task :app:validateSigningDebug UP-TO-DATE
+    > Task :app:writeDebugAppMetadata UP-TO-DATE
+    > Task :app:writeDebugSigningConfigVersions UP-TO-DATE
+    > Task :app:packageDebug UP-TO-DATE
+    > Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+    > Task :app:assembleDebug UP-TO-DATE
+    > Task :capacitor-android:checkDebugAarMetadata UP-TO-DATE
+    > Task :capacitor-android:stripDebugDebugSymbols NO-SOURCE
+    > Task :capacitor-android:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+    > Task :capacitor-android:extractDebugAnnotations UP-TO-DATE
+    > Task :capacitor-android:extractDeepLinksForAarDebug UP-TO-DATE
+    > Task :capacitor-android:mergeDebugGeneratedProguardFiles UP-TO-DATE
+    > Task :capacitor-android:mergeDebugConsumerProguardFiles UP-TO-DATE
+    > Task :capacitor-android:prepareDebugArtProfile UP-TO-DATE
+    > Task :capacitor-android:prepareLintJarForPublish UP-TO-DATE
+    > Task :capacitor-android:mergeDebugJavaResource UP-TO-DATE
+    > Task :capacitor-android:syncDebugLibJars UP-TO-DATE
+    > Task :capacitor-android:bundleDebugAar UP-TO-DATE
+    > Task :capacitor-android:assembleDebug UP-TO-DATE
+    > Task :capacitor-app:checkDebugAarMetadata UP-TO-DATE
+    > Task :capacitor-app:stripDebugDebugSymbols NO-SOURCE
+    > Task :capacitor-app:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+    > Task :capacitor-app:extractDebugAnnotations UP-TO-DATE
+    > Task :capacitor-app:extractDeepLinksForAarDebug UP-TO-DATE
+    > Task :capacitor-app:mergeDebugGeneratedProguardFiles UP-TO-DATE
+    > Task :capacitor-app:mergeDebugConsumerProguardFiles UP-TO-DATE
+    > Task :capacitor-app:prepareDebugArtProfile UP-TO-DATE
+    > Task :capacitor-app:prepareLintJarForPublish UP-TO-DATE
+    > Task :capacitor-app:mergeDebugJavaResource UP-TO-DATE
+    > Task :capacitor-app:syncDebugLibJars UP-TO-DATE
+    > Task :capacitor-app:bundleDebugAar UP-TO-DATE
+    > Task :capacitor-app:assembleDebug UP-TO-DATE
+    > Task :capacitor-preferences:checkDebugAarMetadata UP-TO-DATE
+    > Task :capacitor-preferences:stripDebugDebugSymbols NO-SOURCE
+    > Task :capacitor-preferences:copyDebugJniLibsProjectAndLocalJars UP-TO-DATE
+    > Task :capacitor-preferences:extractDebugAnnotations UP-TO-DATE
+    > Task :capacitor-preferences:extractDeepLinksForAarDebug UP-TO-DATE
+    > Task :capacitor-preferences:mergeDebugGeneratedProguardFiles UP-TO-DATE
+    > Task :capacitor-preferences:mergeDebugConsumerProguardFiles UP-TO-DATE
+    > Task :capacitor-preferences:prepareDebugArtProfile UP-TO-DATE
+    > Task :capacitor-preferences:prepareLintJarForPublish UP-TO-DATE
+    > Task :capacitor-preferences:mergeDebugJavaResource UP-TO-DATE
+    > Task :capacitor-preferences:syncDebugLibJars UP-TO-DATE
+    > Task :capacitor-preferences:bundleDebugAar UP-TO-DATE
+    > Task :capacitor-preferences:assembleDebug UP-TO-DATE
+    
+    [Incubating] Problems report is available at: file:///C:/Users/29359/Desktop/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93%E5%8D%8F%E5%90%8C/%E5%AD%90%E6%99%BA%E8%83%BD%E4%BD%93/android/build/reports/problems/problems-report.html
+    
+    Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+    
+    You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+    
+    For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+    
+    BUILD SUCCESSFUL in 15s
+    118 actionable tasks: 118 up-to-date
+    Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.2/userguide/configuration_cache_enabling.html
+[build-apk] ✔ 构建完成（总耗时 17.0s）
+[build-apk]   APK：C:\Users\29359\Desktop\多智能体协同\子智能体\dist\qingji.apk
+[build-apk]   大小：6.23 MB（6536349 字节）
+[build-apk]   安装说明：C:\Users\29359\Desktop\多智能体协同\子智能体\dist\INSTALL.md
+[build-apk]   构建日志：C:\Users\29359\Desktop\多智能体协同\子智能体\dist\build.log
+
+== T-231 离线 APK 打包 ==
+  ok   T-231.1  dist/qingji.apk 存在且大于 1MB
+  ok   T-231.2  APK 包名 com.qingji.app、有应用名与启动 Activity、支持离线（无网络权限）
+  ok   T-231.3  APK 内 assets/public 含应用入口与存储层文件（index.html、app.js、storage.js、native-bridge.js），不含测试与源码构建工具
+  ok   T-231.4  www/ 是自包含的纯静态产物：相对路径引用、无外部域名、native-bridge.js 走 Capacitor Preferences
+  ok   T-231.5  capacitor.config.json：appId com.qingji.app、webDir www、Android 不使用混合内容/明文流量；android/ 工程已生成
+  ok   T-231.6  package.json 有 build:apk 脚本；.gitignore 忽略 node_modules、Gradle 构建缓存与中间产物 www/，但不忽略 dist/（APK 是交付物）；dist 旁有 INSTALL.md 安装说明
+
+6/6 checks passed
+(node:122456) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+[exit code: 0]

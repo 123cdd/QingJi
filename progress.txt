@@ -62,3 +62,4 @@
 2026/12/17 10:02:20 | T-228 | PASS | 安全锁 + 记账提醒 + 桌面快捷记账：PIN 锁（盐+SHA-256）启动锁屏；每日提醒设置；manifest shortcuts 与 ?shortcut= 直达
 2026/12/17 10:54:02 | T-229 | PASS | 主页面（首页）：问候与日期、本月概览、今日支出、快捷操作、最近记录、账户余额、本周小图、预算条、空态
 2026/12/17 11:14:27 | T-230 | PASS | 存储适配层：js/storage.js 在启动时选择后端（localStorage / 异步 / 原生桥），store 保持同步 API
+2026/12/17 13:43:52 | T-231 | PASS | 离线 APK 打包：Capacitor 壳 + www 静态产物 + 原生 Preferences 存储桥，产出 dist/qingji.apk 与安装说明

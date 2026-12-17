@@ -10,9 +10,19 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node tests/run-all.mjs",
-    "test:all": "node tests/run-all.mjs"
+    "test:all": "node tests/run-all.mjs",
+    "build:www": "node scripts/build-www.mjs",
+    "build:apk": "node scripts/build-apk.mjs"
+  },
+  "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/preferences": "^9.0.2"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "esbuild": "^0.28.2",
     "playwright-core": "^1.66.0"
   }
 }

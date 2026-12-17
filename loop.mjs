@@ -94,7 +94,7 @@ if (cmd === 'verify') {
     card.passes = true;
     appendProgress(id, 'PASS', card.title);
     save(prd);
-    git('add', '--', ...card.allowed_paths);
+    git('add', '--', ...changed(card.allowed_paths));
     const staged = git('diff', '--cached', '--name-only').trim();
     if (staged) git('commit', '-m', `feat(${id}): ${card.title}`);
     console.log(JSON.stringify({ id, result: 'PASS', exit: 0, log: logRel, committed: Boolean(staged) }));

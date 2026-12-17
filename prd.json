@@ -878,8 +878,14 @@
         "capacitor.config.json 正确；android 工程已生成；strings.xml 含「轻记」",
         "package.json 有 build:apk；.gitignore 忽略依赖与中间产物但不忽略 dist；dist/INSTALL.md"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T05:43:52.717Z",
+        "exitCode": 0,
+        "log": "runs/T-231-20261217-100700/verify.log",
+        "seconds": 17.9
+      }
     }
   ]
 }

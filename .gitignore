@@ -4,3 +4,13 @@ runs/screenshots/
 Thumbs.db
 .DS_Store
 .memsearch/
+
+# T-231 离线 APK 打包：网页构建产物与 Gradle 缓存/中间产物不入库；dist/ 里的 APK 与文档是交付物，必须入库
+www/
+android/app/build/
+android/build/
+android/.gradle/
+android/capacitor-cordova-android-plugins/
+android/local.properties
+# 仅忽略构建日志；runs/ 下的 verify.log 是验收证据，不能被 *.log 误伤
+dist/build.log

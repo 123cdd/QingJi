@@ -15,6 +15,8 @@
 // 存储适配（T-230）：启动时用 js/storage.js 的 createAppStorage() 按运行环境选后端（原生壳 → 原生桥；?storage=async → 异步测试后端；
 //      默认 → localStorage 包装），再交给 createStore(storage)。三种模式的数据落点与 flush 时机见 js/storage.js 文件头；
 //      页面隐藏/卸载时（visibilitychange=hidden、pagehide）立即 flush，避免防抖窗口内的最后一次写入丢失。
+// 原生打包（T-231）：安卓 APK 用 Capacitor 壳，网页资源由 scripts/build-www.mjs 打包到 www/（原生存储桥 native/bridge.js →
+//      www/js/native-bridge.js）；系统返回键逻辑在 native/back-button.js，仅真正的 Android 壳里动态加载（见 installNativeBackButton）。
 //
 // 视图契约：每个视图模块导出 mount(container, ctx)，可返回 { unmount() }；切换路由前先调用上一个视图的 unmount()。
 // ctx 字段：{ store, ui, navigate(hash), refresh(), toast(msg), confirm(opts), categories(), settings() }
@@ -510,13 +512,29 @@ async function boot() {
 
   // 存储落盘（T-230）：页面被隐藏或卸载时立即 flush，把防抖窗口内尚未落盘的最后一次修改写下去（异步后端/原生桥尤其需要）。
   // 可见期间的连续修改由 storage 门面按 ≤30ms 防抖合并落盘；这里只负责「离开页面」这一时机。
+  // 返回的 Promise 永不 reject，交给原生返回键在退出应用前等待（T-231）。
   function flushStorage() {
-    if (!storage || typeof storage.flush !== 'function') return;
+    if (!storage || typeof storage.flush !== 'function') return Promise.resolve();
     try {
-      void storage.flush();
+      return storage.flush();
     } catch {
-      // flush 返回的 Promise 永不 reject；同步异常也不应影响页面生命周期
+      // 同步异常也不应影响页面生命周期
+      return Promise.resolve();
     }
+  }
+
+  // 安卓返回键（T-231）：原生壳里交给 native/back-button.js 处理（有弹层关弹层 → 非首页回退 → 首页退出应用）。
+  // 只在真正的 Android WebView 里动态加载：Capacitor 判定为原生平台，且原生壳注入了 window.androidBridge。
+  // 浏览器与测试环境（包括用假的 window.Capacitor 模拟原生存储的 t230）不会请求 js/back-button.js，也不影响主 bundle。
+  function installNativeBackButton() {
+    const cap = window.Capacitor;
+    if (cap?.isNativePlatform?.() !== true || !window.androidBridge) return;
+    import('./back-button.js')
+      .then((mod) => {
+        if (mod && typeof mod.installBackButton === 'function') return mod.installBackButton({ beforeExit: flushStorage });
+        return undefined;
+      })
+      .catch((error) => console.error('返回键初始化失败', error));
   }
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState === 'hidden') flushStorage();
@@ -562,6 +580,8 @@ async function boot() {
   if (pendingShortcut && !lockScreenEl && (location.hash === '' || location.hash === '#' || location.hash === DEFAULT_HASH)) {
     location.replace('#/add');
   }
+  // 安卓返回键（T-231）：只在原生壳里动态加载 native/back-button.js；加载失败只记日志，不影响页面启动
+  installNativeBackButton();
   scheduleReminders();
   render();
 }
