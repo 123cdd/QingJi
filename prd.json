@@ -817,8 +817,14 @@
         "账户余额、本周 7 根柱子（今天高亮）、预算条",
         "空数据空态；控件 ≥44px、无溢出、无 JS 错误"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T02:54:02.526Z",
+        "exitCode": 0,
+        "log": "runs/T-229-20261217-100700/verify.log",
+        "seconds": 4.9
+      }
     },
     {
       "id": "T-230",
