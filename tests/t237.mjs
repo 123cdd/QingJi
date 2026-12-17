@@ -28,16 +28,18 @@ try {
     const days = new Date(now.year, now.month, 0).getDate();
     eq(info.days.length, days, 'one cell per day');
     const shown = info.days.filter((x) => x.text !== '');
-    assert(shown.length <= 9, `sparse day labels, got ${shown.length}: ${shown.map((x) => x.text).join(',')}`);
-    assert(shown.some((x) => x.day === now.day), 'today labelled');
-    for (let i = 1; i < shown.length; i += 1) {
-      assert(shown[i].day - shown[i - 1].day >= 2, `adjacent labels: ${shown[i - 1].text}/${shown[i].text}`);
+    assert(shown.length <= 6, `sparse day labels, got ${shown.length}: ${shown.map((x) => x.text).join(',')}`);
+    // T-238 收紧：1、10 的倍数、今天、月末；今天前后 3 天内不标（让药丸）；相邻标签不同时出现
+    const cand = new Set([1, days, now.day]);
+    for (let w = 10; w <= days; w += 10) cand.add(w);
+    const expected = [];
+    for (const w of [...cand].sort((a, b) => a - b)) {
+      if (w !== now.day && Math.abs(w - now.day) <= 3) continue;
+      if (expected.length && w !== now.day && w - expected[expected.length - 1] < 2) continue;
+      if (expected.length && w === now.day && w - expected[expected.length - 1] < 2) continue;
+      expected.push(w);
     }
-    // 今天的前后一天让位给药丸标签：今天是 2/4/6/… 日时，1 或 5 的倍数会被跳过，这是既定行为
-    const wanted = [1, 5, 10, 15, 20, 25].filter((x) => x <= days && x !== now.day && Math.abs(x - now.day) !== 1);
-    for (const w of wanted) {
-      assert(shown.some((x) => x.day === w && x.text === String(w)), `day ${w} label missing`);
-    }
+    eq(shown.map((x) => x.day).join(','), expected.join(','), `labels: ${expected.join(',')}`);
   });
 
   await test('2', '星期行只跟随日号标注（不再是 31 个星期字挤成一排），仍含星期文字', async () => {

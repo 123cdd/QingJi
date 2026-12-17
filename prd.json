@@ -1042,6 +1042,29 @@
         "log": "runs/T-237-20261217-183700/verify.log",
         "seconds": 22.4
       }
+    },
+    {
+      "id": "T-238",
+      "title": "统计页趋势页签收口：每日支出横轴再稀疏（1/10的倍数/今天/月末，今天前后3天让位），每日柱气泡不残留（点外部/切页签即消失）",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/stats.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t238 t237 t236 t207 t215",
+      "acceptance": [
+        "每日支出日号只标 1、10 的倍数、今天、月末；今天前后 3 天内不标（今天除外）；相邻标签不同时出现；总数≤6；星期行跟随",
+        "bar-value 气泡默认隐藏；点柱后显示；点柱外区域或切换统计页签后隐藏，切回趋势页签不残留选中态",
+        "不回归 t207/t215/t236/t237"
+      ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T11:03:19.736Z",
+        "exitCode": 0,
+        "log": "runs/T-238-20261217-190254/verify.log",
+        "seconds": 24.8
+      }
     }
   ]
 }
