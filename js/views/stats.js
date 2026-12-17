@@ -46,6 +46,27 @@ function percentText(ratio, digits = 1) {
   return `${(Math.max(0, Number(ratio) || 0) * 100).toFixed(digits)}%`;
 }
 
+/**
+ * 每日支出横轴要标出的日号集合（T-237）。
+ *  - 固定标 1 日、5 的倍数（5/10/15/20/25/30）与今天；
+ *  - 月末只在它与最近一个已标日号不相邻时补标：31 天的月份 30 已标，31 就不再显示（避免 30/31 挤在一起）；
+ *  - 紧挨今天的前后一天不标：今天的药丸比一格宽（min-width 24px），会压住相邻文字。
+ * today 传 0 表示当前显示的不是本月（不标今天、也不考虑药丸占位）。
+ * 结果保证任意两个已标日号相差 ≥ 2。
+ */
+function dailyLabelDays(days, today) {
+  const labels = new Set();
+  const isToday = (day) => today > 0 && day === today;
+  const nearToday = (day) => today > 0 && Math.abs(day - today) === 1;
+  for (let day = 1; day <= days; day += 1) {
+    if (isToday(day)) labels.add(day);
+    else if (!nearToday(day) && (day === 1 || day % 5 === 0)) labels.add(day);
+  }
+  // 月末：与已有标签（5 的倍数或今天）相邻就不补标（如 31 天的月份 30 已标，31 不再标）
+  if (!labels.has(days) && !nearToday(days) && !labels.has(days - 1)) labels.add(days);
+  return labels;
+}
+
 // 带符号金额：结余为负时前面加负号
 function signedMoney(cents, symbol) {
   return cents < 0 ? `-${formatMoney(-cents, symbol)}` : formatMoney(cents, symbol);
@@ -719,6 +740,8 @@ export function mount(container, ctx) {
     const pitch = DAILY.w / days;
     const barW = Math.min(pitch * 0.62, 12);
     const isFutureMonth = ym.year > now.getFullYear() || (ym.year === now.getFullYear() && ym.month > now.getMonth() + 1);
+    // 横轴只标少数日期（1 / 5 的倍数 / 今天 / 不相邻的月末），星期行跟随日号标注
+    const labelDays = dailyLabelDays(days, isCurrent ? today : 0);
 
     clear(dailySvg);
     // 清空时连同渐变定义一起去掉了，这里补回
@@ -754,12 +777,12 @@ export function mount(container, ctx) {
       if (isToday) g.setAttribute('data-today', 'true');
       dailySvg.appendChild(g);
 
+      // 星期行只跟随日号标注：没标日号的格子留空（仍保留 span 维持每天一格的列对齐）；
+      // 日号只标 1 / 5 的倍数 / 今天 / 不相邻的月末（每格只有 ~10px 宽，两位数全标会挤成两行）
+      const showNumber = labelDays.has(item.day);
+      const isWeekend = [0, 6].includes((firstWeekday + i) % 7);
       const weekday = WEEKDAY_CHARS[(firstWeekday + i) % 7];
-      wdayEl.appendChild(h('span', { class: `daily-wday${[0, 6].includes((firstWeekday + i) % 7) ? ' is-weekend' : ''}` }, weekday));
-      // 日号只在 1 / 5 / 10 … / 月末和今天标出（每格只有 10px 宽，两位数全标会挤成两行）；
-      // 今天的药丸比一格宽，所以紧挨今天的两天不标号，免得被盖住
-      const nearToday = isCurrent && Math.abs(item.day - today) === 1;
-      const showNumber = isToday || (!nearToday && (item.day === 1 || item.day === days || item.day % 5 === 0));
+      wdayEl.appendChild(h('span', { class: `daily-wday${showNumber && isWeekend ? ' is-weekend' : ''}` }, showNumber ? weekday : ''));
       dayEl.appendChild(h('span', { class: `daily-day${isToday ? ' is-today' : ''}${future ? ' is-future' : ''}` }, showNumber ? String(item.day) : ''));
     });
     renderBarTip();
