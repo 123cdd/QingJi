@@ -26,7 +26,7 @@ async function addRecordViaUi(page, keys, note) {
   for (const k of keys) await key(k);
   await page.locator('[data-testid="note"]').fill(note);
   await tap(page, 'save');
-  await page.locator('[data-testid="toast"]').waitFor();
+  await page.locator('[data-testid="toast"]').last().waitFor();
 }
 
 suite('T-230', '存储适配层');
