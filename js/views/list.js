@@ -22,9 +22,16 @@
 //       batch-category → batch-category-sheet（batch-category-option[data-id]，现有分类全部可选）→ 批量改分类；
 //       batch-delete → ctx.confirm 确认后逐条 deleteRecord（进回收站）。两种批量操作完成后都留在编辑模式并清空选中。
 // 安卓返回键：由 openModal 的历史栈负责（只关栈顶对话框，不离开 #/list）；unmount() 里 closeAllModals() 兜底。
+// 查看方式与日历视图（T-226）：月份栏下方 view-mode-list「列表」/ view-mode-calendar「日历」（segmented，aria-pressed 互斥，默认列表）。
+//       日历模式下隐藏头卡、编辑开关与记录列表（批量操作随之不可用），显示日历卡片 [data-testid="calendar"]：
+//       当月支出合计 calendar-total（两位小数）+ 周标题一～日 + 7 列格子 calendar-day[data-date][data-total]（从周一开始，
+//       前后用相邻月份的真实日期补位；data-total 为当天支出合计，单位分，只算支出，收入与转账不计；无支出为 "0" 且不显示金额；
+//       今天 aria-current="date"）。搜索与筛选对日历与当日面板同样生效（头卡的整月合计不受影响，与列表模式一致）。
+//       点某一天 → 日历下方的当日明细面板 day-panel（标题 day-panel-title「M月DD日 · 周几 · N 笔」+ 支 / 收合计 + 普通 record-row；
+//       没有记录时为空态 empty）。进入日历或切换月份后默认选中今天（不在本月时不选中）。查看方式只在页面会话内记住，不写入设置。
 import { h, clear, mountView, setAmountText, openModal, closeAllModals, todayISO, formatMoney } from '../ui.js';
 import { formatAmount, parseAmount } from '../money.js';
-import { monthLabel, shiftMonth, summarize, budgetProgress } from '../stats.js';
+import { monthLabel, shiftMonth, summarize, budgetProgress, dailySeries } from '../stats.js';
 import { icon, iconEl, categoryIconName } from '../icons.js';
 import { ACCOUNTS, isValidDate, parseTagInput, validateTags } from '../domain.js';
 
@@ -57,6 +64,32 @@ const SWIPE_MIN_DISTANCE = 56;
 const SWIPE_MAX_MS = 700;
 // 编辑框 / 弹层内标题的 id 序号：每次打开递增，避免页面上出现重复 id
 let dialogSeq = 0;
+// 日历的周标题：从周一开始
+const CAL_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+// 上次的查看方式（'list' | 'calendar'）：只在页面会话内记住（切换 Tab 再回来不必重新选），不写入 store——数据契约里没有这一项
+let lastViewMode = 'list';
+
+// 某年某月的日历格子：从周一开始，前后用相邻月份的日期补齐整行。
+// 每格 { date: 'YYYY-MM-DD', day, inMonth, isToday }；补位格子的 date 是真实日期
+function calendarCells(year, month, today) {
+  const lead = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const days = new Date(year, month, 0).getDate();
+  const count = Math.ceil((lead + days) / 7) * 7;
+  const cells = [];
+  for (let index = 0; index < count; index += 1) {
+    const date = new Date(year, month - 1, 1 - lead + index);
+    const key = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+    cells.push({ date: key, day: date.getDate(), inMonth: date.getMonth() === month - 1, isToday: key === today });
+  }
+  return cells;
+}
+
+// 日历格子里的金额：去掉无意义的尾零（15.50 → 15.5，48.00 → 48）——格子只有四十多像素宽，越短越好
+function compactAmount(cents) {
+  const text = formatAmount(cents);
+  if (text.endsWith('.00')) return text.slice(0, -3);
+  return text.endsWith('0') ? text.slice(0, -1) : text;
+}
 
 // 分类图标底色：分类颜色 + 约 14% 不透明度（与 add.js 一致）
 function tint(color) {
@@ -174,13 +207,25 @@ export function mount(container, ctx) {
   const store = ctx.store;
   const now = new Date();
   const today = todayISO();
-  const state = { year: now.getFullYear(), month: now.getMonth() + 1, keyword: '', filter: emptyFilter() };
+  const state = {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    keyword: '',
+    filter: emptyFilter(),
+    // 查看方式：'list'（按日分组的列表）| 'calendar'（日历 + 当日明细面板）
+    view: lastViewMode === 'calendar' ? 'calendar' : 'list',
+    // 日历里选中的日期（'YYYY-MM-DD'）；为 null 时不显示当日面板
+    selectedDate: null,
+  };
   const current = { year: state.year, month: state.month };
   // 打开中的筛选弹层（{ el, backdrop, close }），同一时刻最多一个
   let sheet = null;
   let sheetTimer = 0;
   // 编辑模式（批量操作）：editing 为真时每行左侧出现复选框；selected 为选中的记录 id（只含当前列表里可见的记录）
   const batch = { editing: false, selected: new Set() };
+  // 日历当前显示的全部日期，以及每个日期的记录（已按日期、创建时间降序；含补位的相邻月份）——点格子时重建当日面板用
+  let gridDates = new Set();
+  let recordsByDate = new Map();
 
   // ---------- 元素 ----------
 
@@ -269,6 +314,13 @@ export function mount(container, ctx) {
   // 不在看本月时的“回到本月”
   const jumpEl = h('div', { class: 'month-jump' });
   const listEl = h('div', { class: 'record-list', 'data-testid': 'record-list' });
+  // 查看方式（T-226）：列表 / 日历 分段控件，aria-pressed 互斥。放在月份栏正下方，两种查看方式下位置固定，切换时不会跳位
+  const listModeButton = h('button', { type: 'button', 'data-testid': 'view-mode-list', 'aria-pressed': 'false', onclick: () => setView('list') }, iconEl('list', { size: 18 }), '列表');
+  const calendarModeButton = h('button', { type: 'button', 'data-testid': 'view-mode-calendar', 'aria-pressed': 'false', onclick: () => setView('calendar') }, iconEl('calendar', { size: 18 }), '日历');
+  const toolbarEl = h('div', { class: 'list-toolbar' }, h('div', { class: 'segmented view-mode', role: 'group', 'aria-label': '查看方式' }, listModeButton, calendarModeButton));
+  // 日历卡片与当日明细面板的容器（日历模式下显示；列表模式下清空并隐藏，页面上不存在 calendar / day-panel）
+  const calendarEl = h('div', { class: 'calendar-view' });
+  const panelEl = h('div', { class: 'day-panel-wrap' });
 
   function syncSearchClear() {
     searchClear.hidden = searchEl.value === '';
@@ -286,6 +338,8 @@ export function mount(container, ctx) {
     if (next.year === state.year && next.month === state.month) return;
     state.year = next.year;
     state.month = next.month;
+    // 日历：换了月份就重新从“今天”开始（不在本月时不选中任何一天）
+    state.selectedDate = isCurrentMonth() ? today : null;
     heroBody.classList.remove('is-next', 'is-prev');
     labelEl.classList.remove('is-shift');
     void heroBody.offsetWidth;
@@ -300,23 +354,27 @@ export function mount(container, ctx) {
     shift((current.year - state.year) * 12 + (current.month - state.month));
   }
 
-  // 头卡上左右滑动切换月份（纵向滚动不受影响）
-  let swipe = null;
-  heroEl.addEventListener('pointerdown', (event) => {
-    swipe = { x: event.clientX, y: event.clientY, time: Date.now(), id: event.pointerId };
-  });
-  heroEl.addEventListener('pointerup', (event) => {
-    const start = swipe;
-    swipe = null;
-    if (!start || start.id !== event.pointerId) return;
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    if (Date.now() - start.time > SWIPE_MAX_MS) return;
-    if (Math.abs(dx) >= SWIPE_MIN_DISTANCE && Math.abs(dx) > Math.abs(dy) * 1.5) shift(dx < 0 ? 1 : -1);
-  });
-  heroEl.addEventListener('pointercancel', () => {
-    swipe = null;
-  });
+  // 头卡与日历卡片上左右滑动切换月份（纵向滚动不受影响）
+  function attachSwipe(el) {
+    let swipe = null;
+    el.addEventListener('pointerdown', (event) => {
+      swipe = { x: event.clientX, y: event.clientY, time: Date.now(), id: event.pointerId };
+    });
+    el.addEventListener('pointerup', (event) => {
+      const start = swipe;
+      swipe = null;
+      if (!start || start.id !== event.pointerId) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (Date.now() - start.time > SWIPE_MAX_MS) return;
+      if (Math.abs(dx) >= SWIPE_MIN_DISTANCE && Math.abs(dx) > Math.abs(dy) * 1.5) shift(dx < 0 ? 1 : -1);
+    });
+    el.addEventListener('pointercancel', () => {
+      swipe = null;
+    });
+  }
+  attachSwipe(heroEl);
+  attachSwipe(calendarEl);
 
   // ---------- 刷新 ----------
 
@@ -363,14 +421,22 @@ export function mount(container, ctx) {
 
     clear(jumpEl);
     // 空状态下“回到本月”放进空状态卡片里（见 emptyState），不再单独占一行
-    if (!isCurrentMonth() && visible.length > 0) {
+    // 日历模式没有空状态卡片，不在本月时总是显示这一行
+    if (!isCurrentMonth() && (visible.length > 0 || state.view === 'calendar')) {
       jumpEl.appendChild(
         h('button', { class: 'btn btn-ghost month-jump-btn', type: 'button', 'data-testid': 'month-today', onclick: () => jumpToCurrent() }, iconEl('calendar', { size: 18 }), '回到本月'),
       );
     }
 
     renderSummary(visible.length);
-    renderList(visible, currency, animate);
+    if (state.view === 'calendar') {
+      clear(listEl);
+      renderCalendar(visible, ym, currency, animate);
+    } else {
+      clear(calendarEl);
+      clear(panelEl);
+      renderList(visible, currency, animate);
+    }
     syncBatch();
 
     filterButton.setAttribute('data-count', String(conditions));
@@ -658,13 +724,7 @@ export function mount(container, ctx) {
                 class: 'btn btn-ghost',
                 type: 'button',
                 'data-testid': 'empty-clear',
-                onclick: () => {
-                  state.keyword = '';
-                  searchEl.value = '';
-                  state.filter = emptyFilter();
-                  syncSearchClear();
-                  refresh();
-                },
+                onclick: () => resetNarrowing(),
               },
               '清除搜索和筛选',
             )
@@ -679,6 +739,202 @@ export function mount(container, ctx) {
           : null,
       ),
     );
+  }
+
+  // 清空搜索词与筛选条件（空状态里的“清除搜索和筛选”）
+  function resetNarrowing() {
+    state.keyword = '';
+    searchEl.value = '';
+    state.filter = emptyFilter();
+    syncSearchClear();
+    refresh();
+  }
+
+  // ---------- 查看方式 / 日历视图（T-226） ----------
+
+  // 切换查看方式：日历模式下没有编辑模式与批量操作（退出编辑并清空选中）；头卡与列表隐藏，显示日历与当日明细面板
+  function setView(view) {
+    const next = view === 'calendar' ? 'calendar' : 'list';
+    if (state.view === next) return;
+    state.view = next;
+    lastViewMode = next;
+    // 进入日历时默认选中今天（不在本月时先不选中任何一天）
+    state.selectedDate = next === 'calendar' && isCurrentMonth() ? today : null;
+    if (next === 'calendar') setEditingState(false);
+    applyView();
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+    refresh({ animate: true });
+  }
+
+  // 按当前查看方式显示 / 隐藏：头卡、编辑开关、记录列表只在列表模式；日历与当日面板只在日历模式
+  function applyView() {
+    const calendar = state.view === 'calendar';
+    listModeButton.setAttribute('aria-pressed', String(!calendar));
+    calendarModeButton.setAttribute('aria-pressed', String(calendar));
+    heroEl.hidden = calendar;
+    editButton.hidden = calendar;
+    listEl.hidden = calendar;
+    calendarEl.hidden = !calendar;
+    panelEl.hidden = !calendar;
+  }
+
+  // 重建日历：当月支出合计 + 周标题 + 当月每一天一格（前后用相邻月份的日期补齐整行），然后是当日明细面板。
+  // 格子的 data-total 是当天支出合计（分）：只算支出，收入与转账不计。搜索与筛选同样作用于日历与面板（与列表一致）
+  function renderCalendar(visible, ym, currency, animate) {
+    clear(calendarEl);
+    const cells = calendarCells(ym.year, ym.month, today);
+    gridDates = new Set(cells.map((cell) => cell.date));
+    // 日期 → 该日的记录；补位格子所在的相邻月份也要取记录（同样经过搜索与筛选）
+    const byDate = new Map();
+    const collect = (records) => {
+      for (const record of records) {
+        const list = byDate.get(record.date);
+        if (list) list.push(record);
+        else byDate.set(record.date, [record]);
+      }
+    };
+    collect(visible);
+    const fetched = new Set([`${ym.year}-${pad2(ym.month)}`]);
+    for (const cell of cells) {
+      const key = cell.date.slice(0, 7);
+      if (cell.inMonth || fetched.has(key)) continue;
+      fetched.add(key);
+      collect(applyFilter(store.listRecords({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)), keyword: state.keyword }), state.filter));
+    }
+    recordsByDate = byDate;
+    // 当月的每日支出与当月支出合计（dailySeries 只统计支出；收入与转账不计入）
+    const totals = new Map();
+    let monthTotal = 0;
+    let daysWithExpense = 0;
+    for (const item of dailySeries(visible, { year: ym.year, month: ym.month, kind: 'expense' })) {
+      totals.set(item.date, item.total);
+      monthTotal += item.total;
+      if (item.total > 0) daysWithExpense += 1;
+    }
+    // 补位的相邻月份日期：直接从该日的记录里累加支出
+    for (const cell of cells) {
+      if (totals.has(cell.date)) continue;
+      let total = 0;
+      for (const record of byDate.get(cell.date) || []) {
+        if (record.kind === 'expense') total += record.amountCents;
+      }
+      totals.set(cell.date, total);
+    }
+    const narrowed = countConditions(state.filter) > 0;
+    calendarEl.appendChild(
+      h(
+        'section',
+        { class: `card calendar${animate ? ' is-in' : ''}`, 'data-testid': 'calendar', 'aria-label': `${monthLabel(ym.year, ym.month)}日历` },
+        h(
+          'div',
+          { class: 'cal-head' },
+          h(
+            'div',
+            { class: 'cal-total' },
+            h('span', { class: 'cal-total-label' }, `${narrowed ? '筛选后' : isCurrentMonth() ? '本月' : `${ym.month}月`}支出`),
+            h('span', { class: 'cal-total-value', 'data-testid': 'calendar-total' }, formatMoney(monthTotal, currency)),
+          ),
+          h('span', { class: 'cal-days' }, daysWithExpense ? `${daysWithExpense} 天有支出` : `${isCurrentMonth() ? '本' : '这个'}月还没有支出`),
+        ),
+        h('div', { class: 'cal-weekdays', 'aria-hidden': 'true' }, ...CAL_WEEKDAYS.map((name, index) => h('span', { class: `cal-weekday${index >= 5 ? ' is-weekend' : ''}` }, name))),
+        h('div', { class: 'cal-grid' }, ...cells.map((cell) => calendarCell(cell, totals.get(cell.date) || 0))),
+      ),
+    );
+    renderDayPanel(currency, animate);
+  }
+
+  // 一个日历格子：整格是按钮（≥ 44×44），里面是日期数字与当天的支出金额（没有支出时不显示金额）
+  function calendarCell(cell, total) {
+    const selected = state.selectedDate === cell.date;
+    const parts = dateParts(cell.date, today);
+    const amountText = total > 0 ? compactAmount(total) : '';
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: `cal-day${cell.inMonth ? '' : ' is-outside'}${cell.isToday ? ' is-today' : ''}${selected ? ' is-selected' : ''}`,
+        'data-testid': 'calendar-day',
+        'data-date': cell.date,
+        'data-total': String(total),
+        'aria-pressed': String(selected),
+        'aria-current': cell.isToday ? 'date' : null,
+        'aria-label': `${parts.short}${parts.weekday ? ` ${parts.weekday}` : ''}，${total > 0 ? `支出 ${formatAmount(total)}` : '没有支出'}${cell.isToday ? '，今天' : ''}`,
+        onclick: () => selectDate(cell.date),
+      },
+      h('span', { class: 'cal-day-num' }, String(cell.day)),
+      amountText ? h('span', { class: `cal-day-amount${amountText.length > 6 ? ' is-long' : ''}` }, amountText) : null,
+    );
+  }
+
+  // 点某一天：日历不重建，只移动选中态并重建当日明细面板，再把面板滚到可见处
+  function selectDate(date) {
+    // 滑动切换月份后，旧格子的点击可能晚到：不在当前格子里的日期忽略
+    if (!gridDates.has(date)) return;
+    if (state.selectedDate !== date) {
+      state.selectedDate = date;
+      for (const cell of calendarEl.querySelectorAll('[data-testid="calendar-day"]')) {
+        const selected = cell.getAttribute('data-date') === date;
+        cell.classList.toggle('is-selected', selected);
+        cell.setAttribute('aria-pressed', String(selected));
+      }
+      renderDayPanel(ctx.settings().currency || '¥', true);
+    }
+    scrollPanelIntoView();
+  }
+
+  // 当日明细面板：标题（M月DD日 · 周几 · N 笔）+ 右侧当日支 / 收合计，下面是该日的记录行卡片；没有记录时是紧凑的空状态。
+  // 日期补零为两位（契约 tests/t226.mjs 用 includes('01') 判断标题里有日期）
+  function renderDayPanel(currency, animate) {
+    clear(panelEl);
+    const date = state.selectedDate;
+    if (!date) return;
+    const records = recordsByDate.get(date) || [];
+    const parts = dateParts(date, today);
+    let expense = 0;
+    let income = 0;
+    // 当日合计只算支出与收入；转账不是收支，不计入
+    for (const record of records) {
+      if (record.kind === 'expense') expense += record.amountCents;
+      else if (record.kind === 'income') income += record.amountCents;
+    }
+    const totals = [];
+    if (expense > 0) totals.push(h('span', { class: 'out' }, `支 ${formatMoney(expense, currency)}`));
+    if (income > 0) totals.push(h('span', { class: 'in' }, `收 ${formatMoney(income, currency)}`));
+    const title = h(
+      'h2',
+      { class: 'day-panel-title', 'data-testid': 'day-panel-title' },
+      h('span', { class: 'day-panel-date' }, `${Number(date.slice(5, 7))}月${date.slice(8, 10)}日`),
+      h('span', { class: 'day-panel-sub' }, `${parts.isToday ? '今天' : parts.weekday} · ${records.length ? `${records.length} 笔` : '没有记录'}`),
+    );
+    const narrowed = state.keyword.trim() !== '' || countConditions(state.filter) > 0;
+    const seq = { index: 0 };
+    const body = records.length
+      ? h('div', { class: 'card list-card' }, ...records.map((record) => recordRow(record, categoryMap(), currency, animate, seq, false)))
+      : h(
+          'div',
+          { class: 'empty day-panel-empty', 'data-testid': 'empty' },
+          iconEl('calendar', { size: 32 }),
+          h('p', { class: 'empty-text' }, narrowed ? '这一天没有符合条件的记录' : '这一天还没有记账'),
+          narrowed
+            ? h('button', { class: 'btn btn-ghost', type: 'button', 'data-testid': 'empty-clear', onclick: () => resetNarrowing() }, '清除搜索和筛选')
+            : h('a', { class: 'btn btn-primary', href: '#/add' }, iconEl('plus', { size: 20 }), '去记一笔'),
+        );
+    panelEl.appendChild(
+      h(
+        'section',
+        { class: `day-panel${animate ? ' is-in' : ''}`, 'data-testid': 'day-panel', 'data-date': date, 'aria-label': `${parts.short}的记录` },
+        h('div', { class: 'day-panel-head' }, title, totals.length ? h('span', { class: 'day-total' }, ...totals.flatMap((node, index) => (index ? [' · ', node] : [node]))) : null),
+        body,
+      ),
+    );
+  }
+
+  // 把当日明细面板滚到可见处（上下留出吸顶的月份栏与底部 Tab 栏，见 .day-panel 的 scroll-margin）；
+  // 面板已经完整可见时不滚动
+  function scrollPanelIntoView() {
+    const panel = panelEl.firstElementChild;
+    if (!panel || typeof panel.scrollIntoView !== 'function') return;
+    panel.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }
 
   // ---------- 筛选弹层 ----------
@@ -885,12 +1141,17 @@ export function mount(container, ctx) {
 
   // ---------- 编辑模式 / 批量操作 ----------
 
-  // 进入 / 退出编辑模式：总是清空选中；列表重建后每行左侧出现 / 消失复选框
-  function setEditing(on) {
+  // 只改编辑模式的状态（选中清空、开关按钮同步），不重建列表；切换到日历视图时直接调用它
+  function setEditingState(on) {
     batch.editing = Boolean(on);
     batch.selected.clear();
     editButton.setAttribute('aria-pressed', String(batch.editing));
     editButton.setAttribute('aria-label', batch.editing ? '退出编辑' : '编辑');
+  }
+
+  // 进入 / 退出编辑模式：总是清空选中；列表重建后每行左侧出现 / 消失复选框
+  function setEditing(on) {
+    setEditingState(on);
     refresh();
   }
 
@@ -1370,14 +1631,20 @@ export function mount(container, ctx) {
       'section',
       { class: 'page list-page', 'data-testid': 'list-view' },
       h('header', { class: 'header list-header' }, h('h1', { class: 'visually-hidden' }, '明细'), prevButton, labelEl, nextButton, filterButton, editButton),
+      toolbarEl,
       heroEl,
       searchWrap,
       summaryEl,
       jumpEl,
       listEl,
+      calendarEl,
+      panelEl,
       batchBar,
     ),
   );
+  // 进入页面时默认选中今天（日历模式下显示今天的明细面板）
+  state.selectedDate = isCurrentMonth() ? today : null;
+  applyView();
   refresh({ animate: true });
 
   return {

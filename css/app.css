@@ -7061,3 +7061,272 @@ button:active:not(:disabled),
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+
+/* ===================================================================
+   明细页 · 查看方式与日历视图（T-226 · js/views/list.js）
+   结构：月份栏下方的 .list-toolbar（.segmented.view-mode：列表 | 日历）
+         → 日历卡片 .calendar（[data-testid="calendar"]：当月支出合计 + 周标题 + 7 列 .cal-grid）
+         → 当日明细面板 .day-panel（[data-testid="day-panel"]：标题 + 支 / 收合计 + 记录行卡片或空状态）
+   尺寸：切换按钮高 46px；日历格子最小高 52px、宽随 7 列等分（Pixel 5 下约 47px），
+         按下 scale(.96) 后仍 ≥ 44×44。进场动画只位移与淡入、不缩放，避免动画期间被读成小于 44px。
+   深色：全部走颜色变量，无需单独覆盖。 */
+
+/* 自带 display 的元素会盖掉 [hidden] 的 display: none —— 明细页里带 hidden 的一律不显示
+   （头卡、编辑开关、记录列表、日历与当日面板在切换查看方式时靠它互换） */
+.list-page [hidden] {
+  display: none !important;
+}
+
+/* 查看方式：月份栏正下方，两种查看方式下位置固定，切换时控件不会跳位 */
+.list-toolbar {
+  margin: 10px 16px 0;
+}
+
+.view-mode {
+  display: inline-flex;
+  width: auto;
+}
+
+.view-mode > * {
+  flex: 0 0 auto;
+}
+
+.view-mode button {
+  gap: 6px;
+  padding: 0 14px 0 12px;
+  font-size: 15px;
+}
+
+.view-mode button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* 日历卡片：横向滑动交给 js 切换月份，纵向滚动照常 */
+.calendar {
+  margin: 12px 16px 0;
+  padding: 12px 8px 10px;
+  touch-action: pan-y;
+}
+
+.calendar.is-in,
+.day-panel.is-in {
+  animation: cal-in 0.22s var(--ease);
+}
+
+@keyframes cal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 顶部：左侧当月支出合计（两位小数），右侧“N 天有支出”胶囊 */
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 8px 10px;
+}
+
+.cal-total {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cal-total-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.cal-total-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-days {
+  flex: none;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+/* 周标题与格子都是 7 列等分，上下对齐 */
+.cal-weekdays,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.cal-weekdays {
+  margin-bottom: 4px;
+}
+
+.cal-weekday {
+  padding: 4px 0;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.cal-weekday.is-weekend {
+  color: var(--expense);
+}
+
+/* 格子：整格是按钮，里面上下排日期数字与当天的支出金额（没有支出时不显示金额） */
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 5px 1px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s var(--ease), background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.cal-day-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 2px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-day-amount {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--expense);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cal-day-amount.is-long {
+  font-size: 10px;
+}
+
+/* 相邻月份的补位格子：淡一些 */
+.cal-day.is-outside {
+  color: var(--text-3);
+}
+
+.cal-day.is-outside .cal-day-amount {
+  color: var(--text-3);
+}
+
+/* 今天：日期数字在主色渐变的圆里（白字）；选中：淡主色底 + 主色内描边 */
+.cal-day.is-today .cal-day-num {
+  background: var(--grad-primary);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.35);
+}
+
+.cal-day.is-selected {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+
+.cal-day:active {
+  background: var(--surface-2);
+}
+
+.cal-day:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* 当日明细面板：标题（M月DD日 · 周几 · N 笔）+ 右侧支 / 收合计，下面是该日的记录行卡片或空状态 */
+.day-panel {
+  margin: 12px 16px 0;
+  /* 滚动到面板时给吸顶的月份栏和底部 Tab 栏留出位置 */
+  scroll-margin-top: 64px;
+  scroll-margin-bottom: calc(var(--tabbar-h) + 12px);
+}
+
+.day-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 0 6px 8px;
+}
+
+.day-panel-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.day-panel-sub {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* 面板里的空状态：紧凑版（不带大插画），卡片质感 */
+.day-panel-empty {
+  gap: 6px;
+  min-height: 0;
+  padding: 20px 16px 22px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text-3);
+}
+
+.day-panel-empty .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.day-panel-empty .empty-text {
+  font-size: 14px;
+}
+
+.day-panel-empty .btn {
+  min-height: 46px;
+  margin-top: 6px;
+}
