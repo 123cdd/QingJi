@@ -191,3 +191,18 @@
 - 锁屏 `.lock-screen`（`lock-screen`）：设置了 PIN 后，**冷启动**先显示锁屏（不挂载业务视图，`#app` 设为 `inert`，所以锁定期间页面上没有任何记录）；数字键盘 `lock-digit-0` … `lock-digit-9` 与删除键 `lock-delete`（每个键 ≥ 44×44，见 §4“锁屏”），输满位数自动校验：输错时 `lock-error` 显示“PIN 错误”并清空重输，输对后锁屏移除。**冷启动解锁后进入首页**（T-229 起；首页的「最近记录」同样是 `record-row`，`tests/t228.mjs` 的「解锁后即可看到记录」仍然成立），从桌面快捷方式进入时则是记一笔页；解锁时用 `location.replace` 替换当前历史条目，所以解锁后按返回键 = 离开应用。
 - 回到前台重新上锁：`visibilitychange` 回到前台、且距上次解锁 ≥ 1 分钟时重新显示锁屏（关闭残留的对话框并回退它们占的历史记录）；这次解锁后留在原来的页面。
 - 桌面快捷方式：`manifest.webmanifest` 的 `shortcuts` 有两项——“记一笔支出”（`/?shortcut=expense`）与“记一笔收入”（`/?shortcut=income`），图标复用 `icons/icon-192.png`。`js/app.js` 启动时读取 `location.search` 里的 `shortcut`：`expense` / `income` 分别把记一笔页切到支出 / 收入（`kind-expense` / `kind-income` 的 `aria-pressed="true"`），随后用 `history.replaceState` 把参数从地址栏去掉；有锁时该参数在解锁后仍然生效。没有参数时行为不变。
+
+## 8. 存储适配层（T-230，js/storage.js）
+
+- 分层：`js/store.js` 仍是同步纯数据层，只读写传给 `createStore(storage)` 的 localStorage 兼容门面，不直接接触 `window.localStorage`（无参调用 = 纯内存，测试用）；`js/storage.js` 负责「同步门面 → 异步落盘」的适配，`js/app.js` 启动时 `const storage = await createAppStorage(); const store = createStore(storage);`（`boot()` 改为 async，其余启动流程不变）。
+- 门面 `createStorageFacade({ load, save, onError, debounceMs = 30 })`：`getItem` 同步读内存 Map（load 预填 + 本次会话写入），`setItem` / `removeItem` 同步改内存并标脏、防抖 30ms（≤ 50ms）后合并成一次 `save(Map)`；`flush()` 立即落盘并在完成（或失败被 `onError` 消化）后 resolve、永不 reject；`ready` 在 load 已应用（成功或失败）后 resolve、永不 reject，load 完成前的写入/删除不会被 load 覆盖或复活。`save` 抛错：`onError` 调用一次（默认用 `console.warn` 而非 `console.error`，避免被 e2e 的 `noErrors` 当作页面错误）、门面不抛、内存保留脏标记、下次 flush 重试、同一时刻不并发重复 save。`load` 抛错或返回非法数据：`onError` 一次、以空映射启动。
+- 三种后端与数据落点（`createAppStorage(win = window)` 按顺序判断，并设置 `win.__QINGJI_STORAGE_KIND__ = kind` 与 `win.__qingjiStorage = { flush, kind }`）：
+
+| 模式 | 判断条件 | 落点（键） | kind |
+|---|---|---|---|
+| 原生壳 | `window.Capacitor?.isNativePlatform?.() === true` | 原生桥 `window.__QINGJI_NATIVE_BRIDGE__` 或动态 `import('./native-bridge.js')` 的 default（T-231 生成，经 Capacitor Preferences；本卡不创建该文件，浏览器不会加载）；桥不可用 / import 失败退回 local | `native`（退回时 `local`） |
+| 异步测试后端 | 地址栏 `?storage=async` | `localStorage['qingji.async.v1:qingji.v1']`（内存 Map + localStorage 前缀 `'qingji.async.v1:'`，每次读写延迟 20~40ms；绝不读写 `'qingji.v1'`；删除的键在 save 时从前缀键里清掉） | `async` |
+| 默认 | 其他（含普通浏览器、PWA） | `localStorage['qingji.v1']`（直接包装 `window.localStorage`，与旧版行为一致；localStorage 不可用时退回会话内存） | `local` |
+
+- 落盘时机：可见期间连续修改由门面防抖 ≤ 30ms 自动合并落盘；页面隐藏 / 卸载时（`visibilitychange → hidden`、`pagehide`、`beforeunload`）`js/app.js` 立即 `storage.flush()`；启动时 `createAppStorage()` 先等数据加载完再交给 store（`__QINGJI_STORAGE_KIND__` 在同步阶段就写好，早于 `load` 事件）。`__qingjiStorage.flush` 会等待本页创建过的所有存储实例落盘（测试在 reload 后先 `createAppStorage()` 再建临时实例的场景下也能刷到应用自己的存储）。
+- 已知边界（不在 T-230 范围）：`js/views/settings.js` 的「存储占用 / 数据构成」仍直接读 `window.localStorage['qingji.v1']`，async / native 模式下会显示 0 B（T-230 的 allowed_paths 不含该文件，留待后续卡改为经门面统计）；`index.html` 首屏主题预读也直接读 `localStorage['qingji.v1']`（async / native 下退回默认主题，待后续改为读 `__QINGJI_STORAGE_KIND__` 时跳过）；`sw.js` 预缓存清单未含 `js/storage.js`（由后续缓存版本更新覆盖）。

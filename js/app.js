@@ -12,6 +12,9 @@
 // 桌面快捷方式（T-228）：从 /?shortcut=expense|income 进入时直接落到记一笔页（不经过首页），记一笔页切到对应的收支类型，
 //      随后把参数从地址栏去掉。
 // 每日提醒（T-228）：启动时若提醒已开启，交给 js/reminders.js 恢复排期（调度细节见该文件）。
+// 存储适配（T-230）：启动时用 js/storage.js 的 createAppStorage() 按运行环境选后端（原生壳 → 原生桥；?storage=async → 异步测试后端；
+//      默认 → localStorage 包装），再交给 createStore(storage)。三种模式的数据落点与 flush 时机见 js/storage.js 文件头；
+//      页面隐藏/卸载时（visibilitychange=hidden、pagehide）立即 flush，避免防抖窗口内的最后一次写入丢失。
 //
 // 视图契约：每个视图模块导出 mount(container, ctx)，可返回 { unmount() }；切换路由前先调用上一个视图的 unmount()。
 // ctx 字段：{ store, ui, navigate(hash), refresh(), toast(msg), confirm(opts), categories(), settings() }
@@ -22,6 +25,7 @@
 //   - ui：js/ui.js 的模块对象
 // Tab 栏图标由 js/icons.js 的 icon() 生成（index.html 里只保留文字标签），视图切换时 #view 播放进入动画（css/app.css .view / @keyframes view-in）。
 import { createStore } from './store.js';
+import { createAppStorage } from './storage.js';
 import * as ui from './ui.js';
 import { icon, iconEl } from './icons.js';
 import { scheduleDailyReminder } from './reminders.js';
@@ -68,15 +72,6 @@ function parseHashQuery(hash) {
   }
 }
 
-function createAppStore() {
-  try {
-    return createStore(window.localStorage);
-  } catch {
-    // 禁用存储、隐私模式等环境下访问 localStorage 会抛错：退回纯内存 store
-    return createStore();
-  }
-}
-
 function systemPrefersDark() {
   try {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -85,9 +80,19 @@ function systemPrefersDark() {
   }
 }
 
-function boot() {
+async function boot() {
   const doc = document;
-  const store = createAppStore();
+  // 存储适配（T-230）：createAppStorage() 按环境选好后端（native / async / local），并把加载好的数据以 localStorage 门面形式返回；
+  // 它是异步的（原生桥与 ?storage=async 需要等数据加载完），所以 boot 改为 async，其余启动流程保持不变。
+  // 极端情况下（后端都不可用）退回纯内存 store，界面仍可用。
+  let storage = null;
+  let store;
+  try {
+    storage = await createAppStorage();
+    store = createStore(storage);
+  } catch {
+    store = createStore();
+  }
   const view = doc.getElementById('view');
   const tabbar = doc.querySelector('[data-testid="tabbar"]');
   const themeMeta = doc.querySelector('meta[name="theme-color"]');
@@ -503,6 +508,22 @@ function boot() {
   doc.addEventListener('visibilitychange', applyDueRulesWhenVisible);
   window.addEventListener('pageshow', applyDueRulesWhenVisible);
 
+  // 存储落盘（T-230）：页面被隐藏或卸载时立即 flush，把防抖窗口内尚未落盘的最后一次修改写下去（异步后端/原生桥尤其需要）。
+  // 可见期间的连续修改由 storage 门面按 ≤30ms 防抖合并落盘；这里只负责「离开页面」这一时机。
+  function flushStorage() {
+    if (!storage || typeof storage.flush !== 'function') return;
+    try {
+      void storage.flush();
+    } catch {
+      // flush 返回的 Promise 永不 reject；同步异常也不应影响页面生命周期
+    }
+  }
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'hidden') flushStorage();
+  });
+  window.addEventListener('pagehide', flushStorage);
+  window.addEventListener('beforeunload', flushStorage);
+
   applyTheme();
   store.subscribe(applyTheme);
   decorateTabs();
@@ -547,6 +568,10 @@ function boot() {
 
 // 模块脚本在 body 末尾以 type="module" 加载，此时 DOM 已解析完成；不在模块顶层访问 document
 if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
-  else boot();
+  // boot 是 async（T-230）：启动期的异常（理论上不会发生）记录到控制台，避免变成未处理的 Promise 拒绝
+  const start = () => {
+    boot().catch((error) => console.error(error));
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
 }

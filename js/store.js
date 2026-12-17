@@ -1,5 +1,7 @@
-// js/store.js — 存储层：localStorage 持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
+// js/store.js — 存储层：键值存储持久化 + 记录/分类/账户/模板/预算/设置的 CRUD + 导入导出 + 订阅通知
 // 纯数据逻辑，不碰 DOM；所有 API 同步。金额一律为整数分（见 money.js），校验复用 domain.js / categories.js。
+// 存储适配（T-230）：本模块不直接接触 localStorage，只读写传给 createStore(storage) 的 localStorage 兼容门面（由 js/storage.js 提供；
+// 真实落盘时机——防抖合并、异步后端、原生桥——都封装在门面里，见 js/storage.js 文件头）。不传 storage（或对象不可用）时退回纯内存 Map。
 // 持久化：键 qingji.v1，内容 { version: 1, records, categories, accounts, budgets: { 'YYYY-MM': 分 }, settings, templates, rules, trash, books, activeBookId }，每次变更整体写回。
 // settings.categoryBudgets：{ 分类 id: 每月预算（分） }（分类预算，接口 getCategoryBudgets / setCategoryBudget），随 settings 一起备份与导入。
 // 转账记录（kind = 'transfer'）：categoryId 为 ''，account 为转出账户、toAccount 为转入账户（非转账记录的 toAccount 为 ''）。
@@ -534,8 +536,9 @@ function defaultState() {
 
 // ---------- 存储后端 ----------
 
-// 把 localStorage 兼容对象包成永不抛错的读/写：读失败按“没有数据”处理，写失败（超配额、隐私模式等）静默忽略。
+// 把 localStorage 兼容对象（通常是 js/storage.js 的存储门面）包成永不抛错的读/写：读失败按“没有数据”处理，写失败静默忽略。
 // 只要求对象提供 getItem / setItem（removeItem 用不到，可有可无）；未传入或对象不可用时退回纯内存 Map，所有功能照常可用。
+// 注意：这里只接受传入的 storage 参数，模块内任何地方都不直接引用 window.localStorage（测试会以无参方式在 Node 里创建纯内存 store）。
 function createBackend(storage) {
   const usable = isObject(storage)
     && typeof storage.getItem === 'function'
@@ -614,8 +617,8 @@ function csvCell(value) {
 }
 
 /**
- * 创建一个数据仓库实例（应用内应全局唯一，例如 createStore(localStorage)）。
- * @param {{getItem: Function, setItem: Function, removeItem?: Function}} [storage] localStorage 兼容对象；省略则为纯内存
+ * 创建一个数据仓库实例（应用内应全局唯一；app.js 传入 js/storage.js 的 createAppStorage() 结果，测试里也常传 window.localStorage）。
+ * @param {{getItem: Function, setItem: Function, removeItem?: Function}} [storage] localStorage 兼容对象（同步门面）；省略则为纯内存
  * @returns {{
  *   listRecords: Function, getRecord: Function, listTags: Function, addRecord: Function, updateRecord: Function, deleteRecord: Function,
  *   getCategories: Function, getCategory: Function, addCategory: Function, updateCategory: Function,
