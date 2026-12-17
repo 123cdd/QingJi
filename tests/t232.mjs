@@ -28,13 +28,13 @@ try {
     await page.waitForTimeout(100);
     const g = await page.locator('[data-testid="home-greeting"]').boundingBox();
     const a = await page.locator('[data-testid="home-add"]').boundingBox();
-    assert(g && g.top >= 44, `greeting top=${g && g.top} should be >= 44`);
-    assert(a && a.top >= 44, `home-add top=${a && a.top} should be >= 44`);
+    assert(g && g.y >= 44, `greeting top=${g && g.y} should be >= 44`);
+    assert(a && a.y >= 44, `home-add top=${a && a.y} should be >= 44`);
     await shot(page, 't232-home-safe');
     await page.evaluate(() => document.documentElement.style.setProperty('--safe-top', '0px'));
     await page.waitForTimeout(100);
     const g0 = await page.locator('[data-testid="home-greeting"]').boundingBox();
-    assert(g0 && g0.top < 44, `greeting top=${g0 && g0.top} with 0px safe area`);
+    assert(g0 && g0.y < 44, `greeting top=${g0 && g0.y} with 0px safe area`);
   });
 
   await test('3', '记一笔页：44px 安全区下头卡（hero）顶部 ≥44；明细/统计/设置页页头内容同样在安全区以下', async () => {
@@ -43,22 +43,22 @@ try {
     await waitHash(page, '#/add');
     await page.locator('[data-testid="hero"]').first().waitFor();
     const hero = await page.locator('[data-testid="hero"]').first().boundingBox();
-    assert(hero && hero.top >= 44, `add hero top=${hero && hero.top}`);
+    assert(hero && hero.y >= 44, `add hero top=${hero && hero.y}`);
 
     await tap(page, 'tab-list');
     await waitHash(page, '#/list');
     const prev = await page.locator('[data-testid="month-prev"]').first().boundingBox();
-    assert(prev && prev.top >= 44, `list month-prev top=${prev && prev.top}`);
+    assert(prev && prev.y >= 44, `list month-prev top=${prev && prev.y}`);
 
     await tap(page, 'tab-stats');
     await waitHash(page, '#/stats');
     const statsTitle = await page.locator('.header .header-title').first().boundingBox();
-    assert(statsTitle && statsTitle.top >= 44, `stats title top=${statsTitle && statsTitle.top}`);
+    assert(statsTitle && statsTitle.y >= 44, `stats title top=${statsTitle && statsTitle.y}`);
 
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
     const profile = await page.locator('[data-testid="profile"]').boundingBox();
-    assert(profile && profile.top >= 44, `settings profile top=${profile && profile.top}`);
+    assert(profile && profile.y >= 44, `settings profile top=${profile && profile.y}`);
 
     await page.evaluate(() => document.documentElement.style.setProperty('--safe-top', '0px'));
   });
