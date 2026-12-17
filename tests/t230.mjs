@@ -1,7 +1,7 @@
 // T-230 存储适配层：store 不再直接依赖 localStorage —— js/storage.js 在启动时选择后端（localStorage / 异步后端 / 原生桥），
 // 对 store 提供同步的 {getItem,setItem,removeItem} 门面；数据在异步后端下也能跨刷新保留
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, noErrors, rec, seedRecords } from './e2e.mjs';
+import { launchApp, tap, text, rec, seedRecords } from './e2e.mjs';
 
 const storeEval = (page, fn) => page.evaluate(async (src) => { const { createStore } = await import('/js/store.js'); const s = createStore(window.localStorage); return new Function('s', `return (${src})(s)`)(s); }, fn.toString());
 
