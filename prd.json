@@ -993,6 +993,31 @@
         "log": "runs/T-235-20261217-171729/verify.log",
         "seconds": 16.6
       }
+    },
+    {
+      "id": "T-236",
+      "title": "统计页分页（缩短篇幅）：头卡之下增加「分类 / 趋势 / 资产 / 报告」页签，仅当前页内容可见",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/stats.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t236 t207 t215 t227 t234",
+      "acceptance": [
+        "头卡之下 [data-testid=\"stats-tabs\"]（role=tablist，aria-label=统计分区）含 4 个按钮 [data-testid=\"stats-tab\"][data-tab=category|trend|asset|report]，文案顺序 分类 / 趋势 / 资产 / 报告，aria-selected 唯一选中，缺省 category",
+        "四个页签面板 [data-testid=\"stats-panel\"][data-panel=...] 只显示当前页：分类=分类占比+分类预算；趋势=月模式下每日支出+近6月趋势、年模式下年度图表；资产=净资产；报告=本月报告",
+        "月/年切换不丢失页签；年模式下「报告」页签隐藏，若当前在报告页自动回落到分类；切回月模式后报告页签恢复",
+        "切页签与切月份保持状态（月份标签、月份数据不重置）；默认分类页整页高度明显缩短（< 1500px）",
+        "所有页签控件 ≥44×44 CSS px，无横向溢出，无 JS 错误；深色/浅色样式沿用现有页签风格"
+      ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T10:24:41.211Z",
+        "exitCode": 0,
+        "log": "runs/T-236-20261217-182350/verify.log",
+        "seconds": 50.5
+      }
     }
   ]
 }

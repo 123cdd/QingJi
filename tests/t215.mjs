@@ -1,6 +1,6 @@
 // T-215 统计页 2.0：月/年模式、环图中心合计与笔数、图例占比条、每日柱（星期/今天/点按提示）、趋势折线双系列、本月报告、年度图表
 import { suite, test, finish, assert, eq, read } from './harness.mjs';
-import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, shiftMonth, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, shiftMonth, waitHash, statTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const prev = shiftMonth(now.year, now.month, -1);
@@ -38,6 +38,7 @@ try {
   });
 
   await test('2', '每日支出柱：整月天数、今天高亮、未来日期低柱、点按柱子显示“日 · 金额”', async () => {
+    await statTab(page, 'trend');
     const bars = page.locator('[data-testid="daily-bars"] [data-testid="bar"]');
     const days = new Date(now.year, now.month, 0).getDate();
     eq(await bars.count(), days, 'one bar per day of the month');
@@ -74,6 +75,7 @@ try {
   const expAvg = Math.round(13140 / now.day);
   const expProjected = expAvg * daysInMonth;
   await test('4', `本月报告：日均 ${money(expAvg)}、最大单笔 89.00、较上月 ↓34%、结余率 98%、预计月末 ${money(expProjected)}（按今天 ${now.day} 日动态计算）`, async () => {
+    await statTab(page, 'report');
     const report = page.locator('[data-testid="report"]');
     assert(await report.isVisible(), 'report visible in month mode');
     const avg = await text(page, 'report-avg');
@@ -86,6 +88,7 @@ try {
   });
 
   await test('5', '切换收入：环图中心与图例按收入重算', async () => {
+    await statTab(page, 'category');
     await tap(page, 'stat-kind-income');
     await page.waitForTimeout(200);
     assert((await text(page, 'donut')).includes('8000.00'), 'income total in donut');
@@ -98,6 +101,7 @@ try {
     await tap(page, 'stat-mode-year');
     await page.waitForTimeout(200);
     eq(await page.locator('[data-testid="stat-mode-year"]').first().getAttribute('aria-pressed'), 'true');
+    await statTab(page, 'trend');
     assert(await page.locator('[data-testid="year-chart"]').isVisible(), 'year chart visible');
     eq(await page.locator('[data-testid="year-chart"] [data-testid="year-bar"]').count(), 12, '12 months');
     const total = await text(page, 'year-total');
@@ -105,9 +109,10 @@ try {
     assert(total.includes(yearExpense) && total.includes('8000.00'), `year totals: ${total}`);
     const y = await page.locator('[data-testid="year-chart"]').innerText();
     assert(y.includes('27.53') || y.includes('10.95'), `monthly average = yearly expense / 12: ${y}`);
-    eq(await page.locator('[data-testid="report"]').count(), 0, 'report hidden in year mode');
+    eq(await page.locator('[data-testid="report"]').isVisible(), false, 'report hidden in year mode');
     await tap(page, 'stat-mode-month');
     await page.waitForTimeout(200);
+    await statTab(page, 'report');
     assert(await page.locator('[data-testid="report"]').isVisible(), 'report back in month mode');
   });
 

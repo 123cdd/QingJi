@@ -150,6 +150,16 @@ export async function settingsTab(page, name) {
   await page.waitForTimeout(220); // let tab highlight color transition settle before screenshots / visual checks
 }
 
+// T-236: switch the stats page tab (category / trend / asset / report) and wait for its panel.
+export async function statTab(page, name) {
+  const tab = page.locator(`[data-testid="stats-tab"][data-tab="${name}"]`).first();
+  await tab.waitFor({ state: 'visible', timeout: 5000 });
+  await tab.tap();
+  await page.locator(`[data-testid="stats-panel"][data-panel="${name}"]`).first().waitFor({ state: 'visible', timeout: 5000 });
+  assert((await tab.getAttribute('aria-selected')) === 'true', `stats tab ${name} should be aria-selected=true`);
+  await page.waitForTimeout(220); // let tab highlight color transition settle before screenshots / visual checks
+}
+
 // T-234: custom option picker — tap the trigger button (data-testid) and choose an option in the picker sheet.
 export async function pickOption(page, trigger, value) {
   await page.locator(`[data-testid="${trigger}"]`).first().tap();

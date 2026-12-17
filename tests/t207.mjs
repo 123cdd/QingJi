@@ -1,6 +1,6 @@
 // T-207 统计页：js/views/stats.js + js/charts.js（SVG 环图 / 每日柱状 / 6 个月趋势）
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, noOverflow, tapTargets, shot, expectCount, seedRecords, rec, shanghaiNow, shiftMonth, pad2, waitHash } from './e2e.mjs';
+import { launchApp, tap, text, noOverflow, tapTargets, shot, expectCount, seedRecords, rec, shanghaiNow, shiftMonth, pad2, waitHash, statTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const prev = shiftMonth(now.year, now.month, -1);
@@ -50,6 +50,7 @@ try {
   });
 
   await test('4', '每日支出柱状图：当月每天一根柱（data-day/data-total），有消费的柱子高度 > 0', async () => {
+    await statTab(page, 'trend');
     const days = new Date(now.year, now.month, 0).getDate();
     await expectCount(page, '[data-testid="daily-bars"] rect[data-day]', days);
     const bar15 = page.locator('[data-testid="daily-bars"] rect[data-day="15"]');

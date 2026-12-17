@@ -1,6 +1,6 @@
 // T-227 资产走势 + 分类预算：统计页新增「净资产」卡片（近 12 个月月末净资产折线）与「分类预算」卡片（每个设了预算的分类一条进度），分类预算可设置/清除
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, pad2, shiftMonth, pickOption } from './e2e.mjs';
+import { launchApp, tap, text, fill, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, pad2, shiftMonth, pickOption, statTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const ym = (delta) => { const m = shiftMonth(now.year, now.month, delta); return `${m.year}-${pad2(m.month)}`; };
@@ -32,6 +32,7 @@ try {
 
   await test('2', '统计页月视图有「净资产」卡片：SVG 折线含 12 个数据点、最新值显示 1932.50', async () => {
     await tap(page, 'tab-stats');
+    await statTab(page, 'asset');
     await page.locator('[data-testid="net-worth"]').waitFor();
     const svg = page.locator('[data-testid="net-worth-chart"]');
     eq(await svg.locator('circle').count(), 12, 'points');
@@ -42,6 +43,7 @@ try {
   });
 
   await test('3', '分类预算：没有设置时卡片显示空态；设置 餐饮 100.00、交通 50.00 后两行进度（餐饮已用 60.50 / 100.00，交通 7.00 / 50.00），data-spent/data-limit 正确', async () => {
+    await statTab(page, 'category');
     const card = page.locator('[data-testid="cat-budgets"]');
     await card.waitFor();
     eq(await card.locator('[data-testid="cat-budget-row"]').count(), 0, 'empty');
