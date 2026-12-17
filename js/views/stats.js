@@ -30,6 +30,14 @@ const TREND = { w: 330, h: 150, top: 18, bottom: 112 };
 const YEAR = { w: 341, h: 150, top: 12, bottom: 112 };
 // 净资产折线：viewBox 330×150，左侧留出纵轴刻度的位置，共 12 个月
 const NET_WORTH = { w: 330, h: 150, left: 52, right: 6, top: 20, bottom: 112, months: 12 };
+// 统计分区页签（T-236）：头卡之下按「分类 / 趋势 / 资产 / 报告」分页，只显示当前页，缩短整页篇幅。
+// 顺序即展示顺序；「报告」仅月模式可见（年模式隐藏并在需要时回落到分类页）。
+const STATS_TABS = [
+  ['category', '分类'],
+  ['trend', '趋势'],
+  ['asset', '资产'],
+  ['report', '报告'],
+];
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const keyOf = (ym) => `${ym.year}-${pad2(ym.month)}`;
@@ -162,6 +170,7 @@ export function mount(container, ctx) {
     month: now.getMonth() + 1,
     kind: 'expense',
     mode: 'month',
+    tab: 'category', // 当前页签：category / trend / asset / report
     day: 0, // 每日柱中选中的日期（0 = 未选中）
     focusCat: '', // 图例中高亮的分类
     trendKey: '', // 趋势图中选中的月份（YYYY-MM）
@@ -359,9 +368,46 @@ export function mount(container, ctx) {
     yearLabels,
     h('p', { class: 'trend-note' }, '各按自身峰值缩放 · 点按某月查看该月明细'));
 
-  const monthCards = [breakdownCard, catBudgetsCard, dailyCard, netWorthCard, trendCard, reportCard];
+  // ---------- 分区页签：分类 / 趋势 / 资产 / 报告（T-236）----------
+  // 只显示当前页签的面板；切页签只切 hidden 可见性，不重新挂载，月份 / 类型 / 图表选中值全部保留。
+  const tabButtons = new Map();
+  const tabBar = h('div', { class: 'stats-tabs', role: 'tablist', 'aria-label': '统计分区', 'data-testid': 'stats-tabs' },
+    ...STATS_TABS.map(([name, label]) => {
+      const button = h('button', {
+        class: 'stats-tab',
+        type: 'button',
+        role: 'tab',
+        id: `stats-tab-${name}`,
+        'data-testid': 'stats-tab',
+        'data-tab': name,
+        'aria-selected': 'false',
+        'aria-controls': `stats-panel-${name}`,
+        tabindex: '-1',
+        onclick: () => setTab(name),
+        onkeydown: (event) => onTabKeydown(event, name),
+      }, label);
+      tabButtons.set(name, button);
+      return button;
+    }));
+
+  const makePanel = (name, ...cards) => h('div', {
+    class: 'stats-pane',
+    role: 'tabpanel',
+    id: `stats-panel-${name}`,
+    'data-testid': 'stats-panel',
+    'data-panel': name,
+    'aria-labelledby': `stats-tab-${name}`,
+    hidden: true,
+  }, ...cards);
+  const panels = {
+    category: makePanel('category', breakdownCard, catBudgetsCard),
+    trend: makePanel('trend', dailyCard, trendCard, yearCard),
+    asset: makePanel('asset', netWorthCard),
+    report: makePanel('report', reportCard),
+  };
   const section = h('section', { class: 'page stats-page', 'data-testid': 'stats-view' },
-    header, hero, ...monthCards);
+    header, hero, tabBar, ...Object.values(panels));
+  syncMode();
   mountView(container, section);
 
   function reportTile(testid, variant, iconName, labelText, valueEl, noteEl, onclick) {
@@ -465,19 +511,63 @@ export function mount(container, ctx) {
     });
   }
 
+  // ---------- 页签切换 ----------
+  // 只同步页签按钮与面板的可见状态；面板与卡片始终留在 DOM 里，切回时状态不丢。
+  function applyTab(name) {
+    state.tab = name;
+    for (const [tabName, button] of tabButtons) {
+      const selected = tabName === name;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    for (const [panelName, panel] of Object.entries(panels)) panel.hidden = panelName !== name;
+  }
+
+  // 点按页签：仅切可见性（不重绘、不重新挂载）；新页签首次显示时卡片直接出现（不重播首屏错峰上浮）。
+  function setTab(name) {
+    if (!panels[name] || state.tab === name) return;
+    if (name === 'report' && state.mode === 'year') return;
+    panels[name].classList.add('is-instant');
+    applyTab(name);
+  }
+
+  // 页签键盘操作：←/→ 在可见页签间循环，Home/End 跳到首尾，焦点跟随新页签
+  function onTabKeydown(event, name) {
+    const visible = STATS_TABS.map(([tabName]) => tabName)
+      .filter((tabName) => !(tabName === 'report' && state.mode === 'year'));
+    const index = visible.indexOf(name);
+    if (index < 0) return;
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (index + 1) % visible.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + visible.length) % visible.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = visible.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    const nextName = visible[next];
+    panels[nextName].classList.add('is-instant');
+    applyTab(nextName);
+    tabButtons.get(nextName).focus();
+  }
+
   // ---------- 绘制 ----------
+  // 月 / 年模式与页签联动：年模式只显示 trend 页里的年度图表，并隐藏「报告」页签；
+  // 若切换时正停在报告页，则自动回落到分类页（改回月模式后报告页签恢复，当前页签保持不变）。
   function syncMode() {
     const year = state.mode === 'year';
     yearBody.hidden = !year;
     monthBody.hidden = year;
-    if (year) {
-      monthCards.forEach((el) => el.remove());
-      if (!yearCard.isConnected) section.appendChild(yearCard);
+    // 趋势页：月模式显示每日支出 + 近 6 个月趋势，年模式只显示年度图表
+    dailyCard.hidden = year;
+    trendCard.hidden = year;
+    yearCard.hidden = !year;
+    tabButtons.get('report').hidden = year;
+    if (year && state.tab === 'report') {
+      panels.category.classList.add('is-instant');
+      applyTab('category');
     } else {
-      yearCard.remove();
-      monthCards.forEach((el) => {
-        if (!el.isConnected) section.appendChild(el);
-      });
+      applyTab(state.tab);
     }
   }
 
