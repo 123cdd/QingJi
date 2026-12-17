@@ -5337,12 +5337,14 @@ button:active:not(:disabled),
 
 /* =====================================================================
    设置页 2.0（T-216 · js/views/settings.js）
-   结构：品牌头卡 .settings-hero → 分组卡片 .settings-group（账本 / 偏好 / 数据 / 关于）
+   结构：品牌头卡 .settings-hero → 页签栏 .settings-tabs（5 个 .settings-tab：账本 / 偏好 / 安全 / 数据 / 关于）
+        → 分组卡片 .settings-group（同一时刻只挂载当前页签的一组；其余组不在 DOM 里）
         → 每行 .settings-row（可点行为按钮 .settings-row-btn）：图标方块 .settings-row-icon
           | 标题 / 副标题 | 右侧值 / 控件 / 箭头（箭头与对勾全部用 CSS 画，行内只有一个 <svg>）
         → 行下方功能面板 .settings-row-block（预算 .budget-editor / 分类 .cat-panel / 导入 .import-panel / 关于 .about-brand）
         → 账户弹层 .accounts-sheet（底部滑入，与明细页筛选弹层同款）+ 初始余额对话框 .account-dialog
-   动效：头卡高光扫过 + 水印漂浮、卡片错峰上浮（--i）、数字 .pop、图标选项错峰弹入、预算进度条增长、数据条生长
+   动效：头卡高光扫过 + 水印漂浮、首屏卡片错峰上浮（--i；切页签与重新挂载用 .is-instant 立即可见）、数字 .pop、
+        图标选项错峰弹入、预算进度条增长、数据条生长
    ===================================================================== */
 
 /* ---------- 品牌头卡（与统计页头卡同一套渐变 / 高光 / 水印） ---------- */
@@ -5548,12 +5550,74 @@ button:active:not(:disabled),
   animation: list-pop 0.46s var(--ease);
 }
 
+/* ---------- 页签栏（T-233：头卡之下，5 个等宽页签切分组卡片） ---------- */
+/* 分段胶囊：父容器 surface-2 底 + 4px 内边距，选中项浮起为 surface 底、primary 文字；容器与按钮都 ≥ 44px 可点高度 */
+.settings-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin: 12px 16px 0;
+  padding: 4px;
+  background: var(--surface-2);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.settings-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s var(--ease), background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.settings-tab.is-active,
+.settings-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 2px 8px rgba(20, 24, 40, 0.12);
+}
+
+[data-theme="dark"] .settings-tab.is-active,
+[data-theme="dark"] .settings-tab[aria-selected="true"] {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-tab.is-active,
+  :root:not([data-theme="light"]) .settings-tab[aria-selected="true"] {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+}
+
 /* ---------- 分组卡片：错峰上浮 ---------- */
 .settings-group {
   padding: 14px 0 6px;
   overflow: hidden;
   animation: stats-rise-in 0.5s var(--ease) both;
   animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+
+/* 切页签与“导入 / 清空”后的重新挂载：分组卡片立即可见，不重播进场动画（首屏进入仍保留错峰上浮） */
+.settings-group.is-instant {
+  animation: none;
 }
 
 .settings-group-title {

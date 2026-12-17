@@ -1,4 +1,5 @@
-// js/views/settings.js — 设置页 2.0：品牌头卡（今日 / 本月概览、净资产）、分组卡片（账本 / 偏好 / 数据 / 关于）、
+// js/views/settings.js — 设置页 2.0：品牌头卡（今日 / 本月概览、净资产）、页签栏（账本 / 偏好 / 安全 / 数据 / 关于，
+//      同一时刻只挂载当前页签的分组卡片）、
 //      本月预算（摘要行 + 编辑面板：输入 / 保存 / 已花 / 剩余 / 进度条 / 日均可用）、账户管理（底部弹层：各账户余额，
 //      点行弹出“初始余额”对话框）、分类管理（内联编辑器 + SVG 图标选择器 + 列表：按类型筛选 / 隐藏 / 删除）、
 //      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）、
@@ -11,6 +12,9 @@
 //      tests/t223.mjs（回收站：trash-open 行 / trash-sheet 弹层 / trash-row / trash-restore / trash-delete / trash-empty）、
 //      tests/t224.mjs（多账本：book-open 行 / book-sheet 弹层 / book-row（data-name）/ book-add / book-dialog 表单（book-name / book-save）/
 //      book-rename / book-delete（拒绝时提示中文原因））。
+//      tests/t233.mjs（页签：settings-tabs 容器 / settings-tab[data-tab=ledger|prefs|security|data|about]、aria-selected 与 .is-active、
+//      同一时刻 DOM 里只有一个 [data-testid="group"]；其余页签的行与控件不在 DOM 里；切页签不改 location.hash、不压 history，
+//      路由重新挂载默认回到「账本」；「导入 / 清空」后 ctx.refresh() 重新挂载仍停在「数据」页签）。
 //      安全与提醒（T-228：security 组 / lock-open 行「应用锁」/ lock-dialog 表单（lock-pin / lock-confirm / lock-save，
 //      已开启时 lock-disable → lock-pin → lock-disable-confirm）/ reminder-toggle 开关 / reminder-time）；
 //      PIN 的加盐哈希在 store.setLock 里，页面只负责收集输入；锁屏本身在 js/app.js）
@@ -24,6 +28,11 @@
 //   - 账户弹层 [data-testid="accounts-sheet"] 关闭后约 120ms 内移出 DOM；每个 account-row 内恰好一个 <svg>。
 //   - 周期记账弹层 [data-testid="rules-sheet"] 与账户弹层同一个外壳（presentSheet）；空态文案「还没有周期规则」；
 //     表单 [data-testid="rule-dialog"] 由 openModal 打开（closeOnBackdrop: false），校验失败在表单内显示中文错误（rule-error）。
+//   - 页签（T-233）：头卡 [data-testid="profile"] 之下是 [data-testid="settings-tabs"]（role="tablist"），
+//     5 个按钮 settings-tab[data-tab] 顺序为 账本 / 偏好 / 安全 / 数据 / 关于；缺省「账本」。
+//     5 组卡片在挂载时一次构建（闭包 / sync 继续更新同一批节点），切页签只把当前组 replaceChildren 进 groupsHost（.settings-groups），
+//     其余组留在内存里不进入 DOM；切换只改内部状态与 DOM（不写 hash、不 pushState），离开「账本」时收起展开着的分类编辑器。
+//     页签可用 ←/→/Home/End 键盘切换（roving tabindex）；当前页签带 .is-active 与 aria-selected="true"。
 import { h, clear, mountView, openModal, openHistoryLayer, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
@@ -66,6 +75,17 @@ const FREQ_OPTIONS = [['daily', '每日'], ['weekly', '每周'], ['monthly', '�
 const WEEKDAY_TEXT = ['日', '一', '二', '三', '四', '五', '六'];
 // 规则行左侧色块的配色：按类型（与分类色一致：支出暖色、收入冷色、转账靛蓝）
 const RULE_KIND_COLORS = { expense: '#e8590c', income: '#1971c2', transfer: '#6366f1' };
+// 设置页页签（T-233）：顺序、data-tab 名与按钮文案；缺省停在「账本」
+const TABS = [
+  ['ledger', '账本'],
+  ['prefs', '偏好'],
+  ['security', '安全'],
+  ['data', '数据'],
+  ['about', '关于'],
+];
+// 同一路由内 ctx.refresh() 重新挂载前记下的当前页签（导入 / 清空后留在原页签）；路由切换或刷新页面不会设置它，
+// 所以切走再回来、刷新后都回到缺省「账本」。mount() 读取后立刻清空。
+let pendingSettingsTab = null;
 
 function tint(color) {
   return `${HEX_COLOR_RE.test(color || '') ? color : FALLBACK_COLOR}24`;
@@ -204,6 +224,8 @@ export function mount(container, ctx) {
   // 账本弹层（presentSheet 的返回值）与其中的列表；弹层关闭后 bookSheet / bookListEl 置回 null
   let bookSheet = null;
   let bookListEl = null;
+  // 当前页签（T-233）：ledger / prefs / security / data / about；页签栏、分组卡片与 activateTab 见文件末尾「页签与挂载」
+  let activeTab = null;
 
   // ---------- 头卡 ----------
 
@@ -1425,6 +1447,8 @@ export function mount(container, ctx) {
           ctx.toast(messageOf(error, '导入失败，请检查文件'));
           return;
         }
+        // 成功导入后重新挂载本页（ctx.refresh()）：记下当前页签，重新挂载时仍停在「数据」，不跳回「账本」
+        pendingSettingsTab = activeTab;
         ctx.refresh();
         ctx.toast(`导入完成：新增 ${result.added} 条，更新 ${result.updated} 条`);
       })
@@ -1442,6 +1466,8 @@ export function mount(container, ctx) {
       const ok = await ctx.confirm({ title: '清空所有数据？', message: '记录、预算、设置都会被删除，且无法恢复。建议先导出备份。', confirmText: '清空', danger: true });
       if (!ok) return;
       store.clearAll();
+      // 清空后同样重新挂载本页：留在「数据」页签（清空按钮就在这里），方便继续操作
+      pendingSettingsTab = activeTab;
       ctx.refresh();
       ctx.toast('已清空');
     },
@@ -1929,28 +1955,99 @@ export function mount(container, ctx) {
     renderSecurity();
   }
 
+  // ---------- 页签与挂载（T-233） ----------
+
+  // 头卡之下的 5 组卡片在挂载时一次构建：闭包、sync() 与各 render* 继续更新同一批节点；
+  // 同一时刻只有当前页签的那一组挂进 groupsHost（replaceChildren），其余组留在内存里、不在 DOM 中
+  // （所以非当前页签的行与控件 count() === 0，而不是隐藏）。切页签只改内部状态与 DOM：不写 location.hash、不压 history，
+  // 页面地址始终是 #/settings；路由重新挂载（切走再回来、刷新）时回到缺省页签「账本」。
+  const groups = {
+    ledger: group('ledger', '账本', 0, bookRow, budgetRow, accountsRow, catRow, catBlock, rulesRow),
+    prefs: group(
+      'prefs',
+      '偏好',
+      1,
+      row({ iconName: 'moon', tone: 'violet', title: '外观', sub: '浅色 / 深色 / 跟随系统', end: themeSelect }),
+      row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
+    ),
+    security: group('security', '安全与提醒', 2, lockRow, reminderRow, reminderTimeRow),
+    data: group('data', '数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
+    about: group('about', '关于轻记', 4, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
+  };
+  for (const [name, card] of Object.entries(groups)) card.id = `settings-group-${name}`;
+  const groupsHost = h('div', { class: 'settings-groups' });
+  const tabButtons = new Map();
+
+  // 页签键盘操作：←/→ 循环、Home/End 跳到首尾；焦点跟着新页签走（roving tabindex：只有当前页签 Tab 可聚焦）
+  function onTabKeydown(event, name) {
+    const index = TABS.findIndex(([tabName]) => tabName === name);
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (index + 1) % TABS.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = TABS.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    const nextName = TABS[next][0];
+    activateTab(nextName);
+    tabButtons.get(nextName).focus();
+  }
+
+  const tabBar = h(
+    'div',
+    { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分区', 'data-testid': 'settings-tabs' },
+    ...TABS.map(([name, label]) => {
+      const button = h(
+        'button',
+        {
+          class: 'settings-tab',
+          type: 'button',
+          role: 'tab',
+          'data-testid': 'settings-tab',
+          'data-tab': name,
+          'aria-selected': 'false',
+          'aria-controls': `settings-group-${name}`,
+          tabindex: '-1',
+          onclick: () => activateTab(name),
+          onkeydown: (event) => onTabKeydown(event, name),
+        },
+        label,
+      );
+      tabButtons.set(name, button);
+      return button;
+    }),
+  );
+
+  // 切到某个页签：把它的分组卡片挂进 groupsHost（replaceChildren 自动把上一张卡片移出 DOM），更新 .is-active / aria-selected。
+  // instant 只影响进场动画：首屏进入保留卡片的错峰上浮（--i 的延迟），切页签与「导入 / 清空」后的重新挂载立即可见、不重播。
+  function activateTab(name, { instant = false } = {}) {
+    if (!groups[name]) return;
+    if (name === activeTab && groupsHost.firstChild === groups[name]) return;
+    // 离开「账本」时收起展开着的分类编辑器：它占着一条历史记录（openHistoryLayer），留在内存里的卡片里会变成“按返回键没反应”
+    if (activeTab === 'ledger' && name !== 'ledger') collapseEditor();
+    activeTab = name;
+    for (const [tabName, button] of tabButtons) {
+      const selected = tabName === name;
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    const card = groups[name];
+    card.classList.toggle('is-instant', instant);
+    groupsHost.replaceChildren(card);
+  }
+
   // ---------- 挂载 ----------
 
   mountView(
     container,
-    h(
-      'section',
-      { class: 'page settings-page', 'data-testid': 'settings-view' },
-      h('h1', { class: 'visually-hidden' }, '设置'),
-      heroEl,
-      group('ledger', '账本', 0, bookRow, budgetRow, accountsRow, catRow, catBlock, rulesRow),
-      group(
-        'prefs',
-        '偏好',
-        1,
-        row({ iconName: 'moon', tone: 'violet', title: '外观', sub: '浅色 / 深色 / 跟随系统', end: themeSelect }),
-        row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
-      ),
-      group('security', '安全与提醒', 2, lockRow, reminderRow, reminderTimeRow),
-      group('data', '数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
-      group('about', '关于轻记', 4, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
-    ),
+    h('section', { class: 'page settings-page', 'data-testid': 'settings-view' }, h('h1', { class: 'visually-hidden' }, '设置'), heroEl, tabBar, groupsHost),
   );
+  // 首屏与同一路由内重新挂载（ctx.refresh()，导入 / 清空后）时确定当前页签：刷新前记下的页签优先（pendingSettingsTab），
+  // 否则回到缺省「账本」。路由切换不会设置 pendingSettingsTab，所以切走再回来、刷新页面都从「账本」开始。
+  const restoredTab = pendingSettingsTab && groups[pendingSettingsTab] ? pendingSettingsTab : null;
+  pendingSettingsTab = null;
+  activateTab(restoredTab || 'ledger', { instant: restoredTab !== null });
   themeSelect.value = store.getSettings().theme || 'auto';
   if (![...currencySelect.options].some((option) => option.value === currentCurrency)) currencySelect.value = currentCurrency;
   else currencySelect.value = currentCurrency;
