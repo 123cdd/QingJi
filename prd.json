@@ -985,8 +985,14 @@
         "全站不再出现原生 <input type=\"date\"> / <input type=\"time\">；面板无横向溢出、控件 ≥44px，深色主题可用",
         "tests/t235.mjs 全部通过（含改后的 t205/t228 相关日期/时间断言）"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-17T09:17:46.266Z",
+        "exitCode": 0,
+        "log": "runs/T-235-20261217-171729/verify.log",
+        "seconds": 16.6
+      }
     }
   ]
 }

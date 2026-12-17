@@ -100,11 +100,11 @@ try {
     assert(!label.includes('今天'), 'no longer 今天');
 
     for (const k of ['1', '2']) {
-      await page.locator(`[data-testid="key"][data-value="${k}"]`).tap();
+      await page.locator(`[data-testid="keypad"] [data-key="${k}"]`).tap();
     }
     await tap(page, 'save');
     const list = await storeList(page);
-    const saved = list.find((r) => r.amountCents === 12);
+    const saved = list.find((r) => r.amountCents === 1200);
     assert(saved, 'record saved');
     eq(saved.date, iso, 'saved date');
   });
