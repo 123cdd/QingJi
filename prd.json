@@ -1442,8 +1442,14 @@
         "兼容与质量：保持 T-251 的锁定/目标/弹性额度与 T-252 的自动存入/手动预留/月结全部行为，保持 t202/t208/t228/t229/t250 回归；定位/天气逻辑在浏览器测试中必须命中上述 stub。原生定位桥（@capacitor/geolocation）与 Android 权限清单由后续卡处理，本卡不修改 native/、scripts/、AndroidManifest.xml、package.json；无外部库，无 console/page 错误，无横向溢出。",
         "仅修改 allowed_paths 内的文件；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、package.json、构建与打包脚本。测试契约是 tests/t253.mjs，verify 必须全部通过。"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T13:28:16.265Z",
+        "exitCode": 0,
+        "log": "runs/T-253-20261218-212708/verify.log",
+        "seconds": 67.2
+      }
     }
   ]
 }
