@@ -9,6 +9,8 @@
 //   <scope>reminder-config      { enabled: boolean, time: 'HH:MM' | null }
 //   <scope>reminder-last-fired  { date: 'YYYY-MM-DD' }   最近一次提醒的日期（本地时区），保证同一天只提醒一次
 // 本模块不碰 DOM；三个导出函数都不会把异常抛给调用方（内部全部兜住，返回 false 表示“没排上”）。
+// T-254 每日预算提示通知复用同一条通道，但用自己的一对记录：tip-config / tip-last-fired，
+// periodicsync 与通知 tag 都是 'daily-tip'（标题「轻记 · 今日预算提示已揭晓」、body「点开小惊喜」、data.url 指向首页）。
 
 const SYNC_TAG = 'daily-reminder'; // periodicsync 事件的标签
 const MIN_INTERVAL_MS = 12 * 60 * 60 * 1000; // 周期同步的最小间隔：12 小时（浏览器的下限）
@@ -19,9 +21,16 @@ const REMINDER_CACHE = 'qingji-reminder'; // 与 sw.js 共用的 Cache 名
 const CONFIG_NAME = 'reminder-config';
 const LAST_FIRED_NAME = 'reminder-last-fired';
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const TIP_SYNC_TAG = 'daily-tip';
+const TIP_CONFIG_NAME = 'tip-config';
+const TIP_LAST_FIRED_NAME = 'tip-last-fired';
+const TIP_TITLE = '轻记 · 今日预算提示已揭晓';
+const TIP_BODY = '点开小惊喜';
 
 let timer = null; // 兜底检查的 setInterval 句柄
 let scheduledTime = null; // 当前已排期的提醒时间 'HH:MM'（未排期为 null）
+let tipTimer = null;
+let tipScheduledTime = null;
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -114,10 +123,44 @@ function notificationOptions(registration) {
   };
 }
 
+function tipNotificationOptions(registration) {
+  return {
+    tag: TIP_SYNC_TAG,
+    icon: new URL('icons/icon-192.png', registration.scope).href,
+    badge: new URL('icons/icon-192.png', registration.scope).href,
+    body: TIP_BODY,
+    data: { url: new URL('./#/', registration.scope).href },
+  };
+}
+
+// 每日预算提示的页面可见兜底：与 daily-reminder 的 fireIfDue 同款规则，读写 tip-last-fired 去重
+async function fireTipIfDue(now = new Date()) {
+  if (!tipScheduledTime || typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+  const deltaMs = (minutesOfDay(localHHMM(now)) - minutesOfDay(tipScheduledTime)) * 60 * 1000;
+  if (deltaMs < 0 || deltaMs >= FIRE_WINDOW_MS) return false;
+  const registration = await readyRegistration();
+  if (!registration || typeof registration.showNotification !== 'function') return false;
+  const lastFiredUrl = cacheUrl(registration, TIP_LAST_FIRED_NAME);
+  const today = localDateKey(now);
+  const last = await readReminderJson(lastFiredUrl);
+  if (last && last.date === today) return false;
+  try {
+    await registration.showNotification(TIP_TITLE, tipNotificationOptions(registration));
+  } catch {
+    return false;
+  }
+  await writeReminderJson(lastFiredUrl, { date: today });
+  return true;
+}
+
 // 页面从后台回到前台时立刻查一次（后台的定时器会被浏览器节流）
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') fireIfDue().catch(() => {});
+    if (document.visibilityState === 'visible') {
+      fireIfDue().catch(() => {});
+      fireTipIfDue().catch(() => {});
+    }
   });
 }
 
@@ -189,4 +232,110 @@ export function unregisterDailyReminder() {
     await writeReminderJson(cacheUrl(registration, CONFIG_NAME), { enabled: false, time: null });
     return true;
   })().catch(() => false);
+}
+
+/**
+ * 每日预算提示通知的排期条件（纯判断，不含权限）：有当月预算 + tips.enabled + tips.notify。
+ * @param {object | null} tipSettings store.getTipSettings()
+ * @param {number} budgetCents 当月预算（分）
+ */
+export function tipNotificationEligible(tipSettings, budgetCents) {
+  return Boolean(tipSettings)
+    && tipSettings.enabled === true
+    && tipSettings.notify === true
+    && Number.isFinite(budgetCents)
+    && budgetCents > 0;
+}
+
+/**
+ * 开启每日预算提示通知：写入 tip-config、注册 'daily-tip' 的 periodicsync，并启动页面内的兜底检查。
+ * 和 scheduleDailyReminder 一样，同一天是否已经弹过由 tip-last-fired 去重。
+ * @param {string} time 'HH:MM'
+ * @returns {Promise<boolean>}
+ */
+export function scheduleDailyTip(time) {
+  tipScheduledTime = typeof time === 'string' && TIME_RE.test(time) ? time : null;
+  if (tipTimer !== null) {
+    clearInterval(tipTimer);
+    tipTimer = null;
+  }
+  if (tipScheduledTime === null) return Promise.resolve(false);
+  tipTimer = setInterval(() => {
+    fireTipIfDue().catch(() => {});
+  }, CHECK_INTERVAL_MS);
+  return (async () => {
+    const registration = await readyRegistration();
+    if (!registration) return false;
+    await writeReminderJson(cacheUrl(registration, TIP_CONFIG_NAME), { enabled: true, time: tipScheduledTime });
+    try {
+      if ('periodicSync' in registration) await registration.periodicSync.register(TIP_SYNC_TAG, { minInterval: MIN_INTERVAL_MS });
+    } catch {
+      // 浏览器不支持或没有授权周期同步：只靠页面可见时的兜底
+    }
+    const now = new Date();
+    if (localHHMM(now) >= tipScheduledTime) await writeReminderJson(cacheUrl(registration, TIP_LAST_FIRED_NAME), { date: localDateKey(now) });
+    return true;
+  })().catch(() => false);
+}
+
+/**
+ * 关闭每日预算提示通知：取消 'daily-tip' 的周期同步、清掉 tip-config 的开关、停止兜底检查。
+ * @returns {Promise<boolean>}
+ */
+export function unregisterDailyTip() {
+  tipScheduledTime = null;
+  if (tipTimer !== null) {
+    clearInterval(tipTimer);
+    tipTimer = null;
+  }
+  return (async () => {
+    const registration = await readyRegistration();
+    if (!registration) return false;
+    try {
+      if ('periodicSync' in registration) await registration.periodicSync.unregister(TIP_SYNC_TAG);
+    } catch {
+      // 没注册过或不支持：忽略
+    }
+    await writeReminderJson(cacheUrl(registration, TIP_CONFIG_NAME), { enabled: false, time: null });
+    return true;
+  })().catch(() => false);
+}
+
+/**
+ * 按当前设置同步每日预算提示通知（T-254）。
+ * - 条件（当月预算 / tips.enabled / tips.notify）不满足 → 取消排期，不申请权限；
+ * - 已授权 → 立即按 tips.notifyTime 写 tip-config + 注册 periodicsync；
+ * - 权限 default 且 requestPermission=true → 申请；申请后仍非 granted 则调用 onDenied（调用方据此持久化 tips.notify=false）；
+ * - 权限 denied → 调用 onDenied 并取消排期，不自动再次申请。
+ * @returns {Promise<'scheduled' | 'cancelled' | 'granted' | 'denied' | 'default' | 'unsupported' | 'failed'>}
+ */
+export async function syncDailyTipNotification({ tipSettings, budgetCents = 0, requestPermission = false, onDenied = null } = {}) {
+  if (!tipNotificationEligible(tipSettings, budgetCents) || !TIME_RE.test(String(tipSettings && tipSettings.notifyTime))) {
+    await unregisterDailyTip();
+    return 'cancelled';
+  }
+  if (typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
+    await unregisterDailyTip();
+    return 'unsupported';
+  }
+  let permission = Notification.permission;
+  if (permission === 'default' && requestPermission) {
+    permission = await requestReminderPermission();
+  }
+  if (permission === 'granted') {
+    const ok = await scheduleDailyTip(tipSettings.notifyTime);
+    return ok ? 'scheduled' : 'failed';
+  }
+  if (permission === 'denied' || requestPermission) {
+    // 权限被拒（或申请后仍未授权）：持久化关闭提示通知，避免每次进首页都自动重弹
+    if (typeof onDenied === 'function') {
+      try {
+        onDenied(permission);
+      } catch {
+        // 调用方持久化失败不影响取消排期
+      }
+    }
+  }
+  await unregisterDailyTip();
+  return permission;
 }

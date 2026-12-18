@@ -46,7 +46,7 @@ import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
 import { DEFAULT_BOOK_ID, createStore } from '../store.js';
-import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder } from '../reminders.js';
+import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder, syncDailyTipNotification, unregisterDailyTip } from '../reminders.js';
 import { dailyBaseForBudget, monthCapForBudget } from '../tips.js';
 import { clearWeatherFailure } from '../weather.js';
 
@@ -662,6 +662,7 @@ export function mount(container, ctx) {
     ctx.toast('预算已保存');
     budgetInput.value = '';
     sync();
+    reconcileTipNotification();
   }
 
   function saveGoal() {
@@ -704,6 +705,7 @@ export function mount(container, ctx) {
     budgetInput.value = '';
     ctx.toast('已清除本月预算');
     sync();
+    reconcileTipNotification();
   }
 
   function renderBudget(currency, animate) {
@@ -2321,6 +2323,35 @@ export function mount(container, ctx) {
   const tipEnabledRow = row({ iconName: 'sparkles', tone: 'primary', title: '每日预算提示', sub: '在首页显示今天可以花的金额与比较', end: tipEnabledToggle });
   const tipWeatherRow = row({ iconName: 'sun', tone: 'amber', title: '天气与大致定位', sub: '按天气调整提示文案，使用大致位置与 Open-Meteo', end: tipWeatherToggle });
 
+  // 每日预算提示通知（T-254）：在同一个「安全与提醒」组里加两个控件，默认时间 08:30
+  const tipNotifyToggle = h('input', {
+    type: 'checkbox',
+    class: 'switch-input',
+    id: 'settings-tip-notify',
+    'data-testid': 'tip-notify',
+    'aria-label': '每日预算提示通知',
+    onchange: () => onTipNotifyToggle(),
+  });
+  let tipNotifyTimeValue = store.getTipSettings().notifyTime || '08:30';
+  const tipNotifyTime = pickerTrigger({
+    id: 'settings-tip-notify-time',
+    testId: 'tip-notify-time',
+    value: tipNotifyTimeValue,
+    label: tipNotifyTimeValue,
+    ariaLabel: '每日预算提示通知时间',
+    className: 'picker-trigger settings-row-select reminder-time-trigger tip-notify-time-trigger',
+    onClick: () => openTimePicker({
+      title: '每日预算提示通知时间',
+      value: tipNotifyTimeValue,
+      onPick: (value) => {
+        tipNotifyTimeValue = value;
+        onTipNotifyTimeChange();
+      },
+    }),
+  });
+  const tipNotifyRow = row({ iconName: 'receipt', tone: 'emerald', title: '每日预算提示通知', sub: '到点通知你今天可以花多少', end: tipNotifyToggle });
+  const tipNotifyTimeRow = row({ iconName: 'repeat', tone: 'violet', title: '通知时间', sub: '通知关闭时不可用', end: tipNotifyTime });
+
   function renderSecurity() {
     const lock = store.getLock();
     lockSubEl.textContent = `安全锁 · ${lock ? '已开启' : '未开启'}`;
@@ -2334,11 +2365,26 @@ export function mount(container, ctx) {
     const tipSettings = store.getTipSettings();
     tipEnabledToggle.checked = tipSettings.enabled;
     tipWeatherToggle.checked = tipSettings.weather;
+    tipNotifyToggle.checked = tipSettings.notify;
+    tipNotifyTimeValue = tipSettings.notifyTime || '08:30';
+    setPickerTrigger(tipNotifyTime, tipNotifyTimeValue, tipNotifyTimeValue);
+    tipNotifyTime.disabled = !tipSettings.notify;
+    tipNotifyTimeRow.classList.toggle('is-muted', !tipSettings.notify);
+  }
+
+  // 按当前设置同步每日预算提示通知（不主动申请权限，只做排期 / 取消）
+  function reconcileTipNotification() {
+    return syncDailyTipNotification({
+      tipSettings: store.getTipSettings(),
+      budgetCents: store.getBudget(monthKeyText) || 0,
+      requestPermission: false,
+    }).catch(() => {});
   }
 
   function onTipEnabledToggle() {
     store.setTipSettings({ enabled: tipEnabledToggle.checked });
     renderSecurity();
+    reconcileTipNotification();
   }
 
   function onTipWeatherToggle() {
@@ -2347,6 +2393,64 @@ export function mount(container, ctx) {
     // 重新开启视为手动重试：只清掉当天的失败记录，已成功的当天天气缓存继续复用。
     if (enabled) clearWeatherFailure(todayISO());
     renderSecurity();
+  }
+
+  function onTipNotifyTimeChange() {
+    try {
+      store.setTipSettings({ notifyTime: tipNotifyTimeValue });
+    } catch (error) {
+      console.error(error);
+      ctx.toast('通知时间保存失败，请重试');
+    }
+    renderSecurity();
+    reconcileTipNotification();
+  }
+
+  // 手动开启通知 = 可重试：权限不是 granted 时重新申请；拒绝写回 tips.notify=false 并取消排期
+  async function onTipNotifyToggle() {
+    const enabled = tipNotifyToggle.checked;
+    if (!enabled) {
+      try {
+        store.setTipSettings({ notify: false });
+      } catch (error) {
+        console.error(error);
+      }
+      await unregisterDailyTip();
+      renderSecurity();
+      ctx.toast('每日预算提示通知已关闭');
+      return;
+    }
+    tipNotifyToggle.disabled = true;
+    let permission = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
+    try {
+      if (permission !== 'granted') permission = await requestReminderPermission();
+    } catch (error) {
+      console.error(error);
+      permission = 'denied';
+    }
+    tipNotifyToggle.disabled = false;
+    if (permission !== 'granted') {
+      try {
+        store.setTipSettings({ notify: false });
+      } catch (error) {
+        console.error(error);
+      }
+      await unregisterDailyTip();
+      renderSecurity();
+      ctx.toast(permission === 'unsupported' ? '当前环境不支持通知，无法开启每日预算提示' : '未获得通知权限，无法开启每日预算提示通知');
+      return;
+    }
+    try {
+      store.setTipSettings({ notify: true });
+    } catch (error) {
+      console.error(error);
+      renderSecurity();
+      ctx.toast('每日预算提示通知设置保存失败，请重试');
+      return;
+    }
+    renderSecurity();
+    await reconcileTipNotification();
+    ctx.toast('每日预算提示通知已开启');
   }
 
   async function onReminderToggle() {
@@ -2636,7 +2740,19 @@ export function mount(container, ctx) {
       row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
       h('div', { class: 'settings-row-block settings-preview-block' }, previewEl),
     ),
-    security: group('security', '安全与提醒', '应用锁、每日提醒与首页提示设置', 2, lockRow, reminderRow, reminderTimeRow, tipEnabledRow, tipWeatherRow),
+    security: group(
+      'security',
+      '安全与提醒',
+      '应用锁、每日提醒与首页提示设置',
+      2,
+      lockRow,
+      reminderRow,
+      reminderTimeRow,
+      tipEnabledRow,
+      tipWeatherRow,
+      tipNotifyRow,
+      tipNotifyTimeRow,
+    ),
     data: group('data', '数据', '导入导出、回收站与本机数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
     about: group('about', '关于轻记', '版本信息、存储占用与使用帮助', 4, versionRow, storageRow, helpRow),
   };
@@ -2733,6 +2849,7 @@ export function mount(container, ctx) {
   pendingSettingsTab = null;
   activateTab(restoredTab || 'ledger', { instant: restoredTab !== null });
   sync({ animate: false });
+  reconcileTipNotification();
   // 进场后让进度条从 0 长到实际比例
   requestAnimationFrame(() => renderBudget(ctx.settings().currency || '¥', true));
 

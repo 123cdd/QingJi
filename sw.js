@@ -11,6 +11,8 @@
 // 每日提醒（T-228）：提醒设置由页面（js/reminders.js）写进 Cache REMINDER_CACHE，这里在 periodicsync（Periodic Background Sync，
 //              最小间隔 12 小时，只有已安装的 PWA 才会触发）事件里按设定的时间判断要不要 showNotification；
 //              同一天只提醒一次（提醒过的日期也记在那个 Cache 里）。点通知 → 聚焦已打开的页面，没有则打开「记一笔」。
+// 每日预算提示通知（T-254）：同一个 Cache、同一个 periodicsync 通道，但用 tip-config / tip-last-fired 一对记录、
+//              periodicsync tag 'daily-tip'，通知 tag 'daily-tip'，点开指向首页；与上面的记账提醒互不影响。
 // 快捷方式：manifest 的 shortcuts（/?shortcut=expense|income）只是带参数打开应用，由 js/app.js 解析，Service Worker 不做特殊处理。
 const CACHE = 'qingji-v1';
 // 只清理本应用的缓存（同一源下可能还托管着别的站点）
@@ -18,6 +20,7 @@ const CACHE_PREFIX = 'qingji-';
 // 与页面共享的提醒记录（设置 + 最近一次提醒的日期）；升级时不清理
 const REMINDER_CACHE = 'qingji-reminder';
 const REMINDER_SYNC_TAG = 'daily-reminder';
+const TIP_SYNC_TAG = 'daily-tip';
 const REMINDER_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 // 预缓存清单：应用运行所需的全部文件（新增 js/views 模块或图标时要同步补充）
 const PRECACHE = [
@@ -178,10 +181,34 @@ async function showDailyReminder() {
   await writeReminderJson('reminder-last-fired', { date: today });
 }
 
+// 每日预算提示（T-254）：配置在 tip-config，去重在 tip-last-fired；未到时间或今天已弹过都不弹
+async function showDailyTip() {
+  const config = await readReminderJson('tip-config');
+  if (!config || config.enabled !== true || typeof config.time !== 'string' || !REMINDER_TIME_RE.test(config.time)) return;
+  const now = new Date();
+  if (localHHMM(now) < config.time) return; // 还没到设定的时间
+  const today = localDateKey(now);
+  const last = await readReminderJson('tip-last-fired');
+  if (last && last.date === today) return; // 今天已经提示过
+  const scope = self.registration.scope;
+  try {
+    await self.registration.showNotification('轻记 · 今日预算提示已揭晓', {
+      tag: 'daily-tip',
+      icon: new URL('icons/icon-192.png', scope).href,
+      badge: new URL('icons/icon-192.png', scope).href,
+      body: '点开小惊喜',
+      data: { url: new URL('./#/', scope).href },
+    });
+  } catch {
+    return; // 通知权限被收回等情况：静默
+  }
+  await writeReminderJson('tip-last-fired', { date: today });
+}
+
 // 周期同步：浏览器大约每 12 小时（或更久）给一次机会，具体几点由浏览器决定，所以这里要自己判断时间
 self.addEventListener('periodicsync', (event) => {
-  if (event.tag !== REMINDER_SYNC_TAG) return;
-  event.waitUntil(showDailyReminder());
+  if (event.tag === REMINDER_SYNC_TAG) event.waitUntil(showDailyReminder());
+  else if (event.tag === TIP_SYNC_TAG) event.waitUntil(showDailyTip());
 });
 
 // 点通知：聚焦已打开的页面；没有打开的页面就打开「记一笔」

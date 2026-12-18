@@ -13,6 +13,7 @@ import { formatAmount, formatMoney, parseAmount } from '../money.js';
 import { accountBalances, budgetProgress, monthKey, monthReport } from '../stats.js';
 import { buildTipSnapshot, dailyBaseForBudget, weeklyBaseSummary } from '../tips.js';
 import { buildTipCopy, loadWeatherForDate, readWeatherDay } from '../weather.js';
+import { syncDailyTipNotification } from '../reminders.js';
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
@@ -681,7 +682,35 @@ export function mount(container, ctx) {
   }
 
   ui.mountView(container, h('section', { class: 'page home', 'data-testid': 'home' }, header, hero, todayCard, quick, recentCard, accountsCard, weekCard, budgetCard, tipCard));
-  if (weatherStart) weatherStart().catch(() => {});
+  // T-254：每日预算提示通知。有当月预算 + tips.enabled + tips.notify 时才走到权限判断；
+  // 首页同时要定位时先等定位结果（geo-ok → notify），再申请通知权限；拒绝后由回调持久化 tips.notify=false，不自动重弹。
+  const startTipNotification = async () => {
+    if (weatherStart) {
+      try {
+        await weatherStart();
+      } catch {
+        // 定位失败不阻断下面按当前设置进行的权限判断
+      }
+    }
+    if (disposed) return;
+    try {
+      await syncDailyTipNotification({
+        tipSettings: store.getTipSettings(),
+        budgetCents,
+        requestPermission: true,
+        onDenied: () => {
+          try {
+            if (store.getTipSettings().notify) store.setTipSettings({ notify: false });
+          } catch {
+            // 设置写入失败时不打断页面
+          }
+        },
+      });
+    } catch {
+      // 通知是增强功能：任何失败都不影响首页
+    }
+  };
+  startTipNotification().catch(() => {});
   return {
     unmount() {
       disposed = true;
