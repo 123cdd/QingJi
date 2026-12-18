@@ -1159,8 +1159,14 @@
         "明细记录行与编辑对话框对 account 为空的记录显示「未指定账户」；编辑时可将空账户补选为有效账户，保存后 store 与列表同步更新",
         "不改 store/domain 对历史或导入空账户的兼容（t201 等直接 API 语义不变）；393px 无横向溢出、可点控件≥44px、无控制台错误；t242 与既有 t205/t213/t221/t234 通过"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T03:01:09.651Z",
+        "exitCode": 0,
+        "log": "runs/T-242-20261218-110028/verify.log",
+        "seconds": 41.1
+      }
     },
     {
       "id": "T-243",
