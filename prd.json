@@ -1161,6 +1161,25 @@
       ],
       "passes": false,
       "attempted": 0
+    },
+    {
+      "id": "T-243",
+      "title": "忘记 PIN：锁屏恢复面板、二次确认清除重置、设置提示改写（F12）",
+      "priority": 1,
+      "allowed_paths": [
+        "js/app.js",
+        "js/views/settings.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t243 t228",
+      "acceptance": [
+        "设置应用锁对话框提示改为：PIN 只以加盐哈希存本机、无法找回；忘记后只能清除本机全部数据并重置；建议先在「设置 → 数据」导出备份，重置后可导入；不得再出现「清除浏览器数据」",
+        "锁屏新增「忘记 PIN？」入口（data-testid=lock-forgot）；打开的恢复面板（data-testid=lock-forgot-panel，role=alertdialog、aria-modal=true，焦点进入面板）说明无法找回、只能清除本机全部数据并重置、可先导出备份后导入，并提供 lock-forgot-cancel 与 lock-forgot-reset 两个 ≥44px 按钮；取消后回到 PIN 键盘，锁与数据不变",
+        "清除必须二次确认：data-testid=lock-forgot-confirm（role=alertdialog、aria-modal=true）文案含「无法恢复」「清除」；取消回到恢复面板且数据不变；确认后清空全部数据（含应用锁）并直接解锁进入空首页，重载后无锁且无记录",
+        "恢复面板/确认面板/锁屏在 393px 下无横向溢出、可点控件 ≥44px、无控制台错误；t243 与 t228 通过"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
