@@ -99,9 +99,9 @@ try {
       assert(b.label.includes(`${b.day}日`), `day-pick ${b.day} aria-label should include the day: ${b.label}`);
       assert(b.pressed === 'false', `day-pick ${b.day} should start with aria-pressed=false`);
     }
-    const day5Label = picks.find((b) => b.day === 5)?.label || '';
-    const day15Label = picks.find((b) => b.day === 15)?.label || '';
-    const day6Label = picks.find((b) => b.day === 6)?.label || '';
+    const day5Label = picks.find((b) => b.day === '5')?.label || '';
+    const day15Label = picks.find((b) => b.day === '15')?.label || '';
+    const day6Label = picks.find((b) => b.day === '6')?.label || '';
     assert(day5Label.includes('12.50'), `day 5 aria-label should include 12.50: ${day5Label}`);
     assert(day15Label.includes('89.00'), `day 15 aria-label should include 89.00: ${day15Label}`);
     assert(/没有支出|无支出/.test(day6Label), `day 6 aria-label should say no spending: ${day6Label}`);
