@@ -1450,6 +1450,31 @@
         "log": "runs/T-253-20261218-212708/verify.log",
         "seconds": 67.2
       }
+    },
+    {
+      "id": "T-254",
+      "title": "每日预算提示通知：PWA 权限/排期/开关、Service Worker 与原生本地通知适配",
+      "priority": 25,
+      "allowed_paths": [
+        "js/reminders.js",
+        "js/app.js",
+        "js/store.js",
+        "js/views/home.js",
+        "js/views/settings.js",
+        "sw.js",
+        "css/app.css",
+        "native/notifications.js"
+      ],
+      "verify": "node tests/run-all.mjs t254 t253 t252 t251 t202 t208 t228 t229 t250 t209",
+      "acceptance": [
+        "通知权限流程：仅当有当月预算且 tips.enabled、tips.notify 为真时，首次进入首页申请系统通知权限；无预算不申请。若首页同时需要定位，必须先等定位授权结果，再申请通知权限（测试桩顺序 geo-ok → notify）。权限被拒后将 tips.notify 持久化置 false，不写启用的通知排期，不隐藏每日提示；重载不自动再次弹，设置中重新开启可手动重试并重新申请。授权后立即按当前设置写排期。",
+        "PWA 排期：复用 js/reminders.js/sw.js，Cache 'qingji-reminder' 下新增 tip-config {enabled,time:'HH:MM'} 与 tip-last-fired {date:'YYYY-MM-DD'}，periodicSync tag 和通知 tag 均为 'daily-tip'；通知标题 '轻记 · 今日预算提示已揭晓'、body '点开小惊喜'、data.url 指向首页 '#/'；enabled!==true 或未到 time 不弹、同一天最多弹一次。既有 reminder-config/reminder-last-fired、daily-reminder、tag qingji-reminder、标题/body/data #/add 全部保持不变。",
+        "设置：偏好页 security 组内新增 tip-notify checkbox 与 tip-notify-time 时间选择器（沿用现有 picker 交互，testid 如上），不新增页签/分组；时间默认 '08:30'，通知开关默认 true（store 已锁定的 tips 默认值）。切换/改时间立即持久化并重排；关闭 tip-notify 或 tip-enabled 取消排期（tip-config.enabled 不应为 true），重新开启且权限仍有时恢复；关闭 tip-enabled 不得改变独立的 notify 值。控件 ≥44px、无横向溢出，无 console/page 错误。",
+        "原生适配：新增 native/notifications.js，使用 @capacitor/local-notifications 的 LocalNotifications（checkPermissions/requestPermissions/schedule/cancel）；每日排期两条本地通知：记账提醒 id 1001（保留现有标题/body、指向 #/add）与每日预算提示 id 1002（标题/body 同上、指向 #/）；均 allowWhileIdle:true、isExactNotification:false（避免 Android 12+ 精确闹钟授权页）。本卡不改 package.json、AndroidManifest 或构建脚本；APK 权限/打包由后续卡完成。",
+        "兼容与质量：保持 T-251 锁定/目标/弹性额度、T-252 额度结算/预留/月结、T-253 天气/定位文案与权限降级；不破坏 t202/t208/t228/t229/t250/t209 等回归；不新增外部依赖，不改 tests、prd.json、progress.txt、AGENTS.md、loop.mjs、server.mjs、package.json；只改 allowed_paths 内文件，不 commit。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
