@@ -1090,6 +1090,33 @@
         "log": "runs/T-239-20261218-091312/verify.log",
         "seconds": 5.5
       }
+    },
+    {
+      "id": "T-240",
+      "title": "数字口径自洽：首页当前余额、今日卡比较昨日、月/年笔数只算支出（F1/F2/F3）",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/home.js",
+        "js/views/stats.js",
+        "js/views/list.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t240 t229",
+      "acceptance": [
+        "首页账户余额按全部记录（含上月与转账）计算，与记一笔、设置账户弹层一致；账户区标题与 aria-label 不再声称「本月」",
+        "首页今日支出卡改为与昨日比较（有昨日记录显示「比昨日多/少 X%」与昨日金额，无则显示「昨日无支出」），不再出现「上月」；统计报告的「较上月」保留",
+        "首页「本月已记 N 笔」保留全部记录并在有转账时注明「（含转账 M 笔）」",
+        "列表与统计头卡「共 N 笔」只统计支出（统计含月/年模式），分别提供 list-count、stats-count 测试标识",
+        "不改 store.summarize 返回契约；无横向溢出、控件≥44px、无 JS 错误；t240 与调整后的 t229 通过"
+      ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T02:23:45.249Z",
+        "exitCode": 0,
+        "log": "runs/T-240-20261218-102321/verify.log",
+        "seconds": 22.6
+      }
     }
   ]
 }

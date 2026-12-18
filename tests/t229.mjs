@@ -33,13 +33,15 @@ try {
     assert((await text(page, 'home-date')).includes(`${now.month}月`), `date: ${await text(page, 'home-date')}`);
   });
 
-  await test('2', '本月概览：支出 15.50（上月 b1 不计）、收入 5000.00、结余 4984.50；今日支出 15.50；有较上月对比', async () => {
+  await test('2', '本月概览：支出 15.50（上月 b1 不计）、收入 5000.00、结余 4984.50；今日支出 15.50；今日卡只显示昨日比较（无昨日记录时为昨日无支出）', async () => {
     assert((await text(page, 'home-month-expense')).includes('15.50'), `expense: ${await text(page, 'home-month-expense')}`);
     assert(!(await text(page, 'home-month-expense')).includes('203.00'), 'last month excluded');
     assert((await text(page, 'home-month-income')).includes('5000.00'), 'income');
     assert((await text(page, 'home-month-balance')).includes('4984.50'), `balance: ${await text(page, 'home-month-balance')}`);
     assert((await text(page, 'home-today-expense')).includes('15.50'), `today: ${await text(page, 'home-today-expense')}`);
-    assert((await text(page, 'home-expense-delta')).includes('上月'), `delta: ${await text(page, 'home-expense-delta')}`);
+    const delta = await text(page, 'home-expense-delta');
+    assert(delta.includes('昨日'), `delta: ${delta}`);
+    assert(!delta.includes('上月'), `delta should not be monthly: ${delta}`);
     await shot(page, 't229-home');
   });
 
@@ -73,10 +75,10 @@ try {
     await waitHash(page, '#/list');
   });
 
-  await test('5', '账户余额：现金 -3.00、微信 5000.00、支付宝 -12.50；本周小图 7 根柱子（周一到周日，今天高亮）；预算条存在', async () => {
+  await test('5', '账户余额：现金 -3.00、微信 4800.00、支付宝 -12.50；本周小图 7 根柱子（周一到周日，今天高亮）；预算条存在', async () => {
     await tap(page, 'tab-home');
     await waitHash(page, '#/');
-    for (const [id, expect] of [['现金', '-3.00'], ['微信', '5000.00'], ['支付宝', '-12.50']]) {
+    for (const [id, expect] of [['现金', '-3.00'], ['微信', '4800.00'], ['支付宝', '-12.50']]) {
       const el = page.locator(`[data-testid="home-account"][data-id="${id}"]`);
       assert((await el.innerText()).includes(expect), `${id}: ${await el.innerText()}`);
     }
