@@ -1184,8 +1184,14 @@
         "清除必须二次确认：data-testid=lock-forgot-confirm（role=alertdialog、aria-modal=true）文案含「无法恢复」「清除」；取消回到恢复面板且数据不变；确认后清空全部数据（含应用锁）并直接解锁进入空首页，重载后无锁且无记录",
         "恢复面板/确认面板/锁屏在 393px 下无横向溢出、可点控件 ≥44px、无控制台错误；t243 与 t228 通过"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T03:21:59.598Z",
+        "exitCode": 0,
+        "log": "runs/T-243-20261218-112145/verify.log",
+        "seconds": 14.2
+      }
     }
   ]
 }
