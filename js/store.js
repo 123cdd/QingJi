@@ -343,6 +343,34 @@ function normalizeTipDays(raw) {
   return out;
 }
 
+// 弹性额度池（T-252）：{ month: 'YYYY-MM' | null, balanceCents }；缺失或非法时回默认零
+function normalizeTipPool(raw) {
+  if (!isObject(raw)) return { month: null, balanceCents: 0 };
+  const month = typeof raw.month === 'string' && MONTH_RE.test(raw.month) ? raw.month : null;
+  const balanceCents = Number.isInteger(raw.balanceCents) && raw.balanceCents >= 0 ? raw.balanceCents : 0;
+  return { month, balanceCents };
+}
+
+// 当日已预留额度（T-252）：{ 'YYYY-MM-DD': 分 }；只保留合法日期与正整数
+function normalizeTipUses(raw) {
+  const out = {};
+  if (!isObject(raw)) return out;
+  for (const [date, cents] of Object.entries(raw)) {
+    if (isValidDate(date) && Number.isInteger(cents) && cents > 0) out[date] = cents;
+  }
+  return out;
+}
+
+// 已结算过的快照日（T-252）：{ 'YYYY-MM-DD': true }；已结算日补记 / 修改支出不追溯
+function normalizeTipSettled(raw) {
+  const out = {};
+  if (!isObject(raw)) return out;
+  for (const [date, settled] of Object.entries(raw)) {
+    if (isValidDate(date) && settled === true) out[date] = true;
+  }
+  return out;
+}
+
 // 统一记录的字段形状（不校验业务合法性，那由 validateRecord 负责）；
 // 转账没有分类（categoryId 置空），非转账记录没有转入账户（toAccount 置空），与 createRecord 一致
 // ruleId：由周期规则补记的记录指向它的规则（普通记录没有这个字段）；updateRecord 的 patch 改不到它
@@ -576,6 +604,9 @@ function defaultState() {
     budgets: {},
     goals: {},
     tipDays: {},
+    tipPool: { month: null, balanceCents: 0 },
+    tipUses: {},
+    tipSettled: {},
     settings: normalizeSettings(),
     templates: [],
     rules: [],
@@ -655,6 +686,9 @@ function loadState(backend) {
     budgets: normalizeBudgets(parsed.budgets),
     goals: normalizeGoals(parsed.goals),
     tipDays: normalizeTipDays(parsed.tipDays),
+    tipPool: normalizeTipPool(parsed.tipPool),
+    tipUses: normalizeTipUses(parsed.tipUses),
+    tipSettled: normalizeTipSettled(parsed.tipSettled),
     settings: normalizeSettings(parsed.settings),
     templates: normalizeTemplates(parsed.templates, now),
     rules,
@@ -704,7 +738,7 @@ export function createStore(storage) {
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, goals: state.goals, tipDays: state.tipDays, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash, books: state.books, activeBookId: state.activeBookId };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, goals: state.goals, tipDays: state.tipDays, tipPool: state.tipPool, tipUses: state.tipUses, tipSettled: state.tipSettled, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash, books: state.books, activeBookId: state.activeBookId };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -1147,6 +1181,90 @@ export function createStore(storage) {
     return getTipDay(date);
   }
 
+  // ---------- 弹性额度池（T-252）----------
+
+  // 与首页月预算的 spent 同口径：当前账本、kind=expense、整数金额
+  const expenseCentsOnDate = (date) => state.records.reduce(
+    (sum, record) => (record.bookId === state.activeBookId && record.kind === 'expense' && record.date === date && Number.isInteger(record.amountCents) ? sum + record.amountCents : sum),
+    0,
+  );
+  const expenseCentsInMonth = (month) => state.records.reduce(
+    (sum, record) => (record.bookId === state.activeBookId && record.kind === 'expense' && typeof record.date === 'string' && record.date.slice(0, 7) === month && Number.isInteger(record.amountCents) ? sum + record.amountCents : sum),
+    0,
+  );
+
+  function getTipPool() {
+    return { month: state.tipPool.month, balanceCents: state.tipPool.balanceCents };
+  }
+
+  function getTipUse(date) {
+    const cents = state.tipUses[date];
+    return Number.isInteger(cents) && cents > 0 ? cents : 0;
+  }
+
+  // 预留当天可多花的额度：不立即扣余额；0 表示清除。校验先于写入，失败不改动任何状态
+  async function reserveTipUse(date, cents) {
+    if (!isValidDate(date)) throw new Error('日期格式不正确，应为 YYYY-MM-DD');
+    if (!Number.isInteger(cents) || cents < 0) throw new Error('预留金额必须是不小于 0 的整数（单位：分）');
+    const month = date.slice(0, 7);
+    if (state.tipPool.month !== month) throw new Error('只有当前月的快照日才能预留弹性额度');
+    const snapshot = state.tipDays[date];
+    if (!snapshot) throw new Error('这一天还没有今日提示快照，请先打开首页揭晓');
+    if (state.tipSettled[date]) throw new Error('这一天已经结算，不能再预留弹性额度');
+    if (cents === 0) {
+      delete state.tipUses[date];
+      commit('tipPool', 'reserve');
+      return 0;
+    }
+    const capCents = Number.isInteger(snapshot.capCents) ? snapshot.capCents : Infinity;
+    const tipCents = Number.isInteger(snapshot.tipCents) ? snapshot.tipCents : 0;
+    const monthLeft = Math.max(0, capCents - expenseCentsInMonth(month) - tipCents);
+    const limit = Math.min(state.tipPool.balanceCents, monthLeft);
+    if (cents > limit) throw new Error(`预留金额超出可用额度（最多 ${formatAmount(limit)} 元）`);
+    state.tipUses[date] = cents;
+    commit('tipPool', 'reserve');
+    return cents;
+  }
+
+  // 月结：按日期升序结算当月所有 < today 且未结算的快照日。
+  // 上一月未结算的快照直接丢弃（标记已结算）；跨月时余额清零、旧月预留清空。
+  async function settleTipPool(today) {
+    if (!isValidDate(today)) throw new Error('日期格式不正确，应为 YYYY-MM-DD');
+    const month = today.slice(0, 7);
+    let changed = false;
+    if (state.tipPool.month !== month) {
+      state.tipPool = { month, balanceCents: 0 };
+      state.tipUses = {};
+      for (const date of Object.keys(state.tipDays)) {
+        if (date.slice(0, 7) < month) state.tipSettled[date] = true;
+      }
+      changed = true;
+    }
+    const dates = Object.keys(state.tipDays)
+      .filter((date) => date.slice(0, 7) === month && date < today && !state.tipSettled[date])
+      .sort();
+    const tips = getTipSettings();
+    for (const date of dates) {
+      const snapshot = state.tipDays[date];
+      const T = Number.isInteger(snapshot.tipCents) ? snapshot.tipCents : 0;
+      const E = Number.isInteger(snapshot.extraCents) ? snapshot.extraCents : 0;
+      const D = expenseCentsOnDate(date);
+      const used = Math.min(getTipUse(date), Math.max(0, D - T));
+      let balance = Math.max(0, state.tipPool.balanceCents - used);
+      const saved = snapshot.percent > 0 ? Math.min(E, Math.max(0, T - D)) : 0;
+      if (tips.savePool && saved > 0) {
+        if (tips.poolCapCents === null) balance += saved;
+        else if (balance < tips.poolCapCents) balance = Math.min(tips.poolCapCents, balance + saved);
+      }
+      state.tipPool.balanceCents = balance;
+      state.tipSettled[date] = true;
+      delete state.tipUses[date];
+      changed = true;
+    }
+    if (changed) commit('tipPool', 'settle');
+    return getTipPool();
+  }
+
   // ---------- 模板 ----------
 
   // 模板列表（浅拷贝）：按创建时间升序，创建时间相同的按存储顺序（先存的排前面）
@@ -1422,6 +1540,9 @@ export function createStore(storage) {
         budgets: { ...state.budgets },
         goals: { ...state.goals },
         tipDays: { ...state.tipDays },
+        tipPool: { ...state.tipPool },
+        tipUses: { ...state.tipUses },
+        tipSettled: { ...state.tipSettled },
         settings: getSettings(),
         templates: listTemplates(),
         rules: listRules(),
@@ -1568,6 +1689,9 @@ export function createStore(storage) {
     const fileBudgets = normalizeBudgets(data.budgets);
     const fileGoals = normalizeGoals(data.goals);
     const fileTipDays = normalizeTipDays(data.tipDays);
+    const fileTipPool = normalizeTipPool(data.tipPool);
+    const fileTipUses = normalizeTipUses(data.tipUses);
+    const fileTipSettled = normalizeTipSettled(data.tipSettled);
     const fileTemplates = parseFileTemplates(data.templates, now);
     const fileRules = parseFileRules(data.rules, [...lookup.values()], now);
 
@@ -1587,6 +1711,9 @@ export function createStore(storage) {
       state.budgets = fileBudgets;
       state.goals = fileGoals;
       state.tipDays = fileTipDays;
+      state.tipPool = fileTipPool;
+      state.tipUses = fileTipUses;
+      state.tipSettled = fileTipSettled;
       state.settings = normalizeSettings(data.settings);
       // 替换：以文件为准；旧版备份没有 templates 字段时模板为空
       state.templates = fileTemplates ?? [];
@@ -1615,6 +1742,17 @@ export function createStore(storage) {
       Object.assign(state.budgets, fileBudgets);
       Object.assign(state.goals, fileGoals);
       Object.assign(state.tipDays, fileTipDays);
+      // 弹性额度：文件带 tipPool 时以文件为准；没有（旧备份）则不动现有池。
+      // 同月的预留合并（文件覆盖同日）；换月时预跟随文件的月份，避免留下旧月预留。
+      if (isObject(data.tipPool)) {
+        const sameMonth = state.tipPool.month === fileTipPool.month;
+        state.tipPool = fileTipPool;
+        state.tipUses = sameMonth ? { ...state.tipUses, ...fileTipUses } : { ...fileTipUses };
+        state.tipSettled = { ...state.tipSettled, ...fileTipSettled };
+      } else {
+        Object.assign(state.tipUses, fileTipUses);
+        Object.assign(state.tipSettled, fileTipSettled);
+      }
       state.settings = normalizeSettings(data.settings, state.settings);
       // 合并：文件里的账本按 id 合并，没有的追加；两边都有时保留较新改动的那一份（避免导入旧备份把改过的名字改回去）
       for (const book of fileBooks) {
@@ -1662,6 +1800,9 @@ export function createStore(storage) {
     state.budgets = fresh.budgets;
     state.goals = fresh.goals;
     state.tipDays = fresh.tipDays;
+    state.tipPool = fresh.tipPool;
+    state.tipUses = fresh.tipUses;
+    state.tipSettled = fresh.tipSettled;
     state.settings = fresh.settings;
     state.templates = fresh.templates;
     state.rules = fresh.rules;
@@ -1712,6 +1853,10 @@ export function createStore(storage) {
     setTipSettings,
     getTipDay,
     setTipDay,
+    getTipPool,
+    getTipUse,
+    reserveTipUse,
+    settleTipPool,
     listTemplates,
     addTemplate,
     deleteTemplate,

@@ -9,7 +9,7 @@
 // 时间：与项目其他页面一样用设备本地时区（js/ui.js 的 todayISO、js/stats.js 的 monthKey / shiftMonth），手机上即北京时间。
 // 跳转：快捷记账按钮进入 #/add?kind=expense|income|transfer，由 js/app.js 在记一笔页挂载后切到对应类型并去掉参数；其余入口直接 navigate。
 import { icon, iconEl, categoryIconName } from '../icons.js';
-import { formatAmount, formatMoney } from '../money.js';
+import { formatAmount, formatMoney, parseAmount } from '../money.js';
 import { accountBalances, budgetProgress, monthKey, monthReport } from '../stats.js';
 import { buildTipSnapshot, dailyBaseForBudget, weeklyBaseSummary } from '../tips.js';
 
@@ -114,6 +114,8 @@ export function mount(container, ctx) {
   const today = ui.todayISO(now);
   const ym = yearMonthOf(today);
   const monthText = monthKey(today); // 'YYYY-MM'
+  // T-252：进入首页先结算今天之前未结算的快照日（同步生效）；结算完再生成今日快照 / 渲染额度池
+  store.settleTipPool(today).catch(() => {});
   const accounts = store.getAccounts();
   const categories = new Map(store.getCategories().map((category) => [category.id, category]));
   const currency = ctx.settings().currency || '¥';
@@ -521,6 +523,63 @@ export function mount(container, ctx) {
         : snapshot.percent < 0
           ? `比平常少 ${Math.abs(snapshot.percent)}%`
           : '和平常一样';
+      // T-252：今日预留（不扣池余额，只提高今日可花上限）与弹性额度池
+      const reservedCents = store.getTipUse(today);
+      const tipPool = store.getTipPool();
+      const poolBalanceCents = tipPool.month === monthText ? tipPool.balanceCents : 0;
+      const poolInput = h('input', {
+        type: 'text',
+        id: 'home-tip-pool-input',
+        class: 'home-tip-pool-input',
+        'data-testid': 'home-tip-pool-input',
+        inputmode: 'decimal',
+        autocomplete: 'off',
+        enterkeyhint: 'done',
+        value: reservedCents > 0 ? formatAmount(reservedCents) : '',
+        placeholder: '0.00',
+        'aria-label': '今日预留金额（元）',
+      });
+      const poolMessage = h('p', {
+        class: 'home-tip-pool-msg',
+        'data-testid': 'home-tip-pool-message',
+        role: 'status',
+        'aria-live': 'polite',
+      });
+      const setPoolError = (message) => {
+        poolMessage.textContent = message;
+        poolMessage.classList.add('is-error');
+        poolInput.setAttribute('aria-invalid', 'true');
+      };
+      const submitPool = async () => {
+        const cents = parseAmount(poolInput.value.trim());
+        if (cents === null) {
+          setPoolError('请输入正确的金额（元），最多两位小数');
+          return;
+        }
+        try {
+          await store.reserveTipUse(today, cents);
+        } catch (error) {
+          setPoolError(error && error.message ? error.message : '预留失败，请稍后重试');
+          return;
+        }
+        ctx.refresh();
+      };
+      poolInput.addEventListener('input', () => {
+        poolMessage.textContent = '';
+        poolMessage.classList.remove('is-error');
+        poolInput.removeAttribute('aria-invalid');
+      });
+      poolInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          submitPool();
+        }
+      });
+      const poolSave = h(
+        'button',
+        { type: 'button', class: 'btn btn-primary home-tip-pool-save', 'data-testid': 'home-tip-pool-save', onclick: submitPool },
+        '预留',
+      );
       tipCard = h(
         'section',
         { class: 'card home-section home-tip home-rise', style: { '--i': '7' }, 'data-testid': 'home-tip' },
@@ -539,6 +598,24 @@ export function mount(container, ctx) {
           'p',
           { class: 'home-tip-week' },
           `本周 ${weekly.days} 天基准合计 ${formatMoney(weekly.totalCents, currency)}`,
+        ),
+        h(
+          'div',
+          { class: 'home-tip-pool-panel' },
+          h(
+            'p',
+            { class: 'home-tip-today', 'data-testid': 'home-tip-today' },
+            `今日可花 ${formatMoney(snapshot.tipCents + reservedCents, currency)}${reservedCents > 0 ? ` · 已预留 ${formatMoney(reservedCents, currency)}` : ''}`,
+          ),
+          h(
+            'p',
+            { class: 'home-tip-pool', 'data-testid': 'home-tip-pool' },
+            `弹性额度池 ${formatMoney(poolBalanceCents, currency)}`,
+          ),
+          h('p', { class: 'home-tip-pool-hint' }, '每天没花完的弹性额度会自动存入；多花的部分从池里补。'),
+          h('label', { class: 'home-tip-pool-label', for: 'home-tip-pool-input' }, '今日预留（元）'),
+          h('div', { class: 'home-tip-pool-row' }, poolInput, poolSave),
+          poolMessage,
         ),
       );
     }

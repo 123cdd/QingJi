@@ -8916,6 +8916,84 @@ html.has-lock body {
   overflow-wrap: anywhere;
 }
 
+/* 弹性额度池（T-252）：今日可花 / 池余额 / 预留输入；输入框字号 16px，可点区域 ≥ 44px */
+.home-tip-pool-panel {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.home-tip-today {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.home-tip-pool {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.home-tip-pool-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.home-tip-pool-label {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.home-tip-pool-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+
+.home-tip-pool-input {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-tip-pool-save {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  font-size: 15px;
+}
+
+.home-tip-pool-msg {
+  min-height: 20px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.home-tip-pool-msg.is-error {
+  color: var(--danger);
+}
+
 @keyframes home-fill-in {
   from {
     width: 0;
