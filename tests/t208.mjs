@@ -97,7 +97,7 @@ try {
     assert(csv.includes('12.50'));
   });
 
-  await test('7', '导入：merge 模式追加记录，replace 模式整体覆盖', async () => {
+  await test('7', '导入：merge 模式追加记录，replace 模式预览后需确认再整体覆盖', async () => {
     await settingsTab(page, 'data');
     const envelope = (records) => {
       const data = { app: 'qingji', version: 1, exportedAt: new Date().toISOString(), records, categories: [], budgets: {}, settings: { currency: '¥', theme: 'auto' } };
@@ -105,13 +105,17 @@ try {
     };
     await page.locator('[data-testid="import-file"]').setInputFiles(envelope([rec('imp1', 'expense', 500, 'food', d(3), '导入测试')]));
     assert(await page.locator('[data-testid="import-mode-merge"]').isChecked(), 'merge is the default mode');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="import-run"]').disabled, null, { timeout: 5000 });
     await tap(page, 'import-run');
     await page.waitForFunction(async () => (await import('/js/store.js')) && true, null).catch(() => {});
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('qingji.v1') || '{}').records?.some((r) => r.note === '导入测试'), null, { timeout: 5000 });
     eq((await storeList(page)).length, 4);
     await page.locator('[data-testid="import-file"]').setInputFiles(envelope([rec('imp2', 'expense', 700, 'food', d(4), '覆盖')]));
     await tap(page, 'import-mode-replace');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="import-run"]').disabled, null, { timeout: 5000 });
     await tap(page, 'import-run');
+    await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+    await tap(page, 'confirm-ok');
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('qingji.v1') || '{}').records?.length === 1, null, { timeout: 5000 });
     deepEqIds: eq((await storeList(page)).map((r) => r.id).join(','), 'imp2');
   });

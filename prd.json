@@ -1117,6 +1117,50 @@
         "log": "runs/T-240-20261218-102321/verify.log",
         "seconds": 22.6
       }
+    },
+    {
+      "id": "T-241",
+      "title": "导入安全：未选文件禁用、选择后预览、整体覆盖二次确认（F10）",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/settings.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t241 t208",
+      "acceptance": [
+        "数据页导入区提供 data-testid=import-preview（role=status、aria-live=polite）；未选文件时 import-run 禁用，无效 JSON 显示含「导入失败」的错误预览并保持禁用且不改数据",
+        "选中文件后同时显示「当前 N 条 → 导入后 M 条」与「新增 X 条 / 更新 Y 条 / 删除 Z 条」，merge 默认、切换 merge/replace 实时更新计数（3→4 为新增1/更新1/删除0；3→2 为新增1/更新1/删除2）",
+        "提供 import-backup 按钮可先导出当前 JSON 备份，内容为导入前全部记录",
+        "replace 点 import-run 必须经 ctx.confirm 二次确认，正文含「不可恢复」与前后条数；取消不改数据，确认后覆盖并显示含新增/更新/删除条数的结果摘要，刷新后仍停留数据页签且因无文件再次禁用导入",
+        "393px 下含预览时无横向溢出、可点控件≥44px、无控制台错误；t241 与调整后的 t208 通过"
+      ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T02:45:36.961Z",
+        "exitCode": 0,
+        "log": "runs/T-241-20261218-104518/verify.log",
+        "seconds": 18.5
+      }
+    },
+    {
+      "id": "T-242",
+      "title": "账户归属：默认选中并保留、首屏可见、无账户记录显式标注（F4/F5）",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/add.js",
+        "js/views/list.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t242 t205 t213 t221 t234",
+      "acceptance": [
+        "记一笔首次进入、套用无账户最近记录或模板后，始终有且仅有一个有效账户被选中；再次点击已选账户不会清空选择；保存（含普通保存与再记一笔）将选中账户写入记录，且普通保存后选中账户保留、下一次保存仍使用同一账户",
+        "有记录时 393×844 记一笔页首屏（scrollTop=0）当前选中账户完整可见、可被 elementFromPoint 命中且位于 keydock 顶边之上，不再必须滚过分类网格才能看到账户；不得仅用底部内边距/滚动提示代替",
+        "明细记录行与编辑对话框对 account 为空的记录显示「未指定账户」；编辑时可将空账户补选为有效账户，保存后 store 与列表同步更新",
+        "不改 store/domain 对历史或导入空账户的兼容（t201 等直接 API 语义不变）；393px 无横向溢出、可点控件≥44px、无控制台错误；t242 与既有 t205/t213/t221/t234 通过"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
