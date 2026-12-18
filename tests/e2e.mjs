@@ -140,7 +140,8 @@ export async function fill(page, testid, value) {
   return loc;
 }
 
-// T-233: switch the settings page tab (ledger / prefs / security / data / about) and wait for its group.
+// T-233: switch the settings page tab (ledger / prefs / data / about) and wait for its group.
+// The prefs tab renders both the prefs and security groups; settingsTab('prefs') waits for the prefs group.
 export async function settingsTab(page, name) {
   const tab = page.locator(`[data-testid="settings-tab"][data-tab="${name}"]`).first();
   await tab.waitFor({ state: 'visible', timeout: 5000 });

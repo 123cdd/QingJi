@@ -15,7 +15,7 @@ try {
   await seedRecords(page, SEED);
   const noNativeSelect = async (label) => eq(await page.locator('select').count(), 0, `${label}: no native select`);
 
-  await test('1', '源码与运行时都看不到原生 <select>：首页/记一笔（含转账）/明细编辑/统计预算/设置五页签/规则弹窗逐一检查', async () => {
+  await test('1', '源码与运行时都看不到原生 <select>：首页/记一笔（含转账）/明细编辑/统计预算/设置四页签/规则弹窗逐一检查', async () => {
     for (const f of ['js/ui.js', 'js/views/add.js', 'js/views/list.js', 'js/views/settings.js', 'js/views/stats.js']) {
       const src = await readFile(path.join(ROOT, f), 'utf8');
       assert(!/<select\b/.test(src), `${f}: no native <select> tag`);
@@ -49,7 +49,7 @@ try {
 
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
-    for (const tab of ['ledger', 'prefs', 'security', 'data', 'about']) {
+    for (const tab of ['ledger', 'prefs', 'data', 'about']) {
       await settingsTab(page, tab);
       await noNativeSelect(`settings-${tab}`);
     }

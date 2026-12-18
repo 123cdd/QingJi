@@ -18,7 +18,7 @@ try {
   await test('1', '设置 PIN 的提示写明无法找回、需清除本机数据并重置、可先导出备份；PIN 设置成功', async () => {
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
-    await settingsTab(page, 'security');
+    await settingsTab(page, 'prefs');
     await tap(page, 'lock-open');
     const dialog = page.locator('[data-testid="lock-dialog"]');
     await dialog.waitFor();

@@ -1335,6 +1335,26 @@
         "log": "runs/T-249-20261218-163928/verify.log",
         "seconds": 27.6
       }
+    },
+    {
+      "id": "T-250",
+      "title": "设置页视觉与信息架构重做：4 页签、品牌可见、外观预览、分页色彩过渡、卡片说明与紧凑图标",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/settings.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t250 t216 t228 t232 t233 t234 t235 t239 t243 t244 t246 t248 t249 t208",
+      "acceptance": [
+        "设置页改为 4 个页签（账本/偏好/数据/关于）：「偏好」同时挂载偏好的组与安全与提醒的组，5 个组均可达且同一时刻只显示当前页签的组；页签 aria-controls 指向所控组卡片的全部 id，切换页签不改 hash；原安全页的锁、提醒、提醒时间行仍在偏好页可用。",
+        "关于页移除重复的 .about-brand 大卡，.settings-brand-name 仅出现一次且含“轻记”；保留 .settings-hero/.settings-hero-mark .icon 与 settings-twinkle 动画、--safe-top 安全区约束及版本/存储/帮助行；修复自绘徽标，使其浅色 tile 上呈深色可见标记（满足 t250 像素口径）。",
+        "偏好页新增可见的外观预览 [data-testid=\"settings-preview\"]（至少 2 个 preview-row，含示例金额），且切换浅/深主题时预览的计算样式立即真实变化；主题、货币、安全锁、记账提醒行为不回归。",
+        "每个页签有柔和色彩过渡 [data-testid=\"settings-wash\"]（aria-hidden、不拦截点击、高度≥240px），4 个页签的实际绘制颜色互不相同；360px 宽下设置页四页签均无横向溢出、无 JS 错误，并继续满足 T-244 的文字对比度 AA 与 44px 可点目标。",
+        "5 个设置组各有至少 8 个字的说明 .settings-group-desc；.settings-row-icon 收紧到 24–34px 且设置页行图标总数≥9；保留分类折叠 [data-testid=\"cat-fold\"]、帮助面板、真实存储占用等既有行为，不改其他页面。",
+        "仅修改 js/views/settings.js 与 css/app.css；测试契约以 t250.mjs 及改后的 t216/t228/t233/t234/t235/t239/t243/t244/t246 为准；verify 命令全部通过，t249/t248/t232/t208 不回归；不动 tests/、prd.json 等。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }

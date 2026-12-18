@@ -49,8 +49,8 @@ try {
 
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
-    await settingsTab(page, 'security');
-    await noNativeDateTime('settings-security');
+    await settingsTab(page, 'prefs');
+    await noNativeDateTime('settings-prefs');
     eq(await page.locator('[data-testid="reminder-time"]').evaluate((el) => el.tagName), 'BUTTON', 'reminder-time is a button');
     await settingsTab(page, 'ledger');
     await tap(page, 'rules-open');
@@ -181,7 +181,7 @@ try {
 
   await test('4', '记账提醒时间选择器：默认 HH:MM；面板含 24 小时与 60 分钟；取消不改值；选 21:30 确认后写入 store；开关关闭时按钮 disabled', async () => {
     await context.grantPermissions(['notifications'], { origin: new URL(url).origin });
-    await settingsTab(page, 'security');
+    await settingsTab(page, 'prefs');
     const toggle = page.locator('[data-testid="reminder-toggle"]');
     if (await toggle.isChecked()) await toggle.uncheck();
     await page.waitForTimeout(200);
@@ -229,7 +229,7 @@ try {
     await page.locator('[data-testid="date-picker"]').waitFor({ state: 'detached' });
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
-    await settingsTab(page, 'security');
+    await settingsTab(page, 'prefs');
     const toggle = page.locator('[data-testid="reminder-toggle"]');
     await toggle.check();
     await page.waitForTimeout(200);

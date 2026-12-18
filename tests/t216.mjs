@@ -27,14 +27,23 @@ try {
     assert(p.includes('15.50'), `total expense: ${p}`);
   });
 
-  await test('2', '分组分页：5 个页签（账本/偏好/安全与提醒/数据/关于）逐页可见，每组每行有 SVG 图标；账本页预算行显示本月预算 200.00；关于页显示版本与存储占用', async () => {
+  await test('2', '分组分页：4 个页签（账本/偏好/数据/关于）逐页可见，偏好页含偏好与安全两组；每组每行有 SVG 图标；账本页预算行显示本月预算 200.00；关于页显示版本与存储占用', async () => {
     const names = [];
     let total = 0;
-    for (const t of ['ledger', 'prefs', 'security', 'data', 'about']) {
+    const expectedGroups = {
+      ledger: ['ledger'],
+      prefs: ['prefs', 'security'],
+      data: ['data'],
+      about: ['about'],
+    };
+    for (const [t, expected] of Object.entries(expectedGroups)) {
       await settingsTab(page, t);
       const groups = page.locator('[data-testid="group"]');
-      eq(await groups.count(), 1, `${t}: one group`);
-      names.push(await groups.first().getAttribute('data-name'));
+      const visible = await groups.evaluateAll((els) =>
+        els.filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.dataset.name),
+      );
+      eq(visible.join(','), expected.join(','), `${t}: visible groups`);
+      names.push(...visible);
       const rows = page.locator('[data-testid="group"] [data-testid="row"]');
       const n = await rows.count();
       total += n;

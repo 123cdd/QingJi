@@ -15,7 +15,7 @@ try {
   await test('1', '设置页「偏好」组有「安全锁」行（未开启）；设置 PIN 2468 两次一致 → 已开启；localStorage 里找不到明文 2468，settings.lock 含 salt 与 hash', async () => {
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
-    await settingsTab(page, 'security');
+    await settingsTab(page, 'prefs');
     const row = page.locator('[data-testid="lock-open"]');
     await row.waitFor();
     assert((await row.innerText()).includes('安全锁'), 'row');
@@ -50,7 +50,7 @@ try {
   await test('3', '关闭安全锁需要输入当前 PIN；关闭后设置里不再有 lock', async () => {
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
-    await settingsTab(page, 'security');
+    await settingsTab(page, 'prefs');
     await tap(page, 'lock-open');
     await page.locator('[data-testid="lock-dialog"]').waitFor();
     await tap(page, 'lock-disable');
@@ -62,7 +62,7 @@ try {
 
   await test('4', '记账提醒：开关 + 时间；打开时间 21:30 → settings.reminder={enabled:true,time:"21:30"}；关闭后 enabled=false', async () => {
     await context.grantPermissions(['notifications'], { origin: new URL(url).origin });
-    await settingsTab(page, 'security');
+    await settingsTab(page, 'prefs');
     await page.locator('[data-testid="reminder-toggle"]').check();
     await pickTime(page, 'reminder-time', '21:30');
     await page.waitForTimeout(300);

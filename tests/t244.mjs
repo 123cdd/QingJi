@@ -412,6 +412,7 @@ async function renderedFailures(page, theme, widthTag) {
 
   await goTab(page, 'settings', '#/settings');
   await take('settings-head', ['.settings-head']);
+  await take('settings-tabs', ['.settings-tabs']);
   await settingsTab(page, 'about');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.locator('.settings-hero').scrollIntoViewIfNeeded();
@@ -424,18 +425,22 @@ async function renderedFailures(page, theme, widthTag) {
   await take('settings-help', ['[data-testid="help-sheet"]']);
   await tap(page, 'help-close');
   await helpSheet.waitFor({ state: 'detached', timeout: 5000 });
-  await page.locator('.about-brand').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(150);
-  await take('settings-about-brand', ['.about-brand']);
 
   await settingsTab(page, 'ledger');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await take('settings-ledger-groups', ['.settings-group-title', '.settings-group-desc']);
   await tap(page, 'cat-open');
   await page.locator('.cat-filter-count').first().waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('.cat-filter-count').first().scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
   await take('settings-cat', ['.cat-filter-count']);
 
-  await settingsTab(page, 'security');
+  await settingsTab(page, 'prefs');
+  const preview = page.locator('[data-testid="settings-preview"]');
+  await preview.waitFor({ state: 'visible', timeout: 5000 });
+  await preview.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await take('settings-preview', ['[data-testid="settings-preview"]']);
   const muted = page.locator('.settings-row.is-muted .settings-row-sub').first();
   await muted.waitFor({ state: 'attached', timeout: 5000 });
   await muted.scrollIntoViewIfNeeded();
@@ -463,7 +468,7 @@ async function runTheme(theme, idBase) {
       assert(fails.length === 0, `${fails.length} 组 token 对比度未达到 AA：\n${fails.join('\n')}`);
     });
 
-    await test(String(idBase + 1), `${theme === 'light' ? '浅色' : '深色'}主题实际渲染文字对比度（390/360px：页头/hero/同比/底栏/分类筛选/弱化行/占位符）`, async () => {
+    await test(String(idBase + 1), `${theme === 'light' ? '浅色' : '深色'}主题实际渲染文字对比度（390/360px：页头/设置页签/hero/概览/底栏/分类筛选/外观预览/弱化行/占位符）`, async () => {
       const wide = await renderedFailures(app.page, theme, '390');
       await app.page.setViewportSize(NARROW_VIEWPORT);
       await app.page.reload({ waitUntil: 'load' });

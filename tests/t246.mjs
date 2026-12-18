@@ -8,7 +8,6 @@ const SEED = [rec('t246-1', 'expense', 1250, 'food', now.date, '午饭', '微信
 const TABS = [
   ['ledger', '账本'],
   ['prefs', '偏好'],
-  ['security', '安全'],
   ['data', '数据'],
   ['about', '关于'],
 ];
@@ -64,7 +63,7 @@ suite('T-246', '设置页减法与帮助/平台口径/预算清除');
     await seedRecords(page, SEED);
     await openSettings(page);
 
-    await test('1', '设置页：5 个页签均有含当前页签名的紧凑页头；大 Hero 只在关于页；非关于页任务首屏靠上、偏好两行完整可见', async () => {
+    await test('1', '设置页：4 个页签均有含当前页签名的紧凑页头；大 Hero 只在关于页；非关于页任务首屏靠上、偏好两行完整可见', async () => {
       for (const [name, label] of TABS) {
         await settingsTab(page, name);
         await page.evaluate(() => window.scrollTo(0, 0));
