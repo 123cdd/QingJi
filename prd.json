@@ -1382,8 +1382,14 @@
         "设置-账本页月预算区新增 testid：goal-hint、goal-input、goal-save、budget-status、budget-cap、budget-daily；保留既有 budget-spent/budget-remaining/budget-bar/budget-input/budget-save/budget-clear。无预算提示“先设置本月预算”；有预算无目标提示“未设月储蓄目标”；设置后提示含“已预留”和格式化金额；toast 文案分别含“正确的储蓄目标金额”“不能超过月预算”；目标 0 可清除；保存非零预算不覆盖目标；清除预算同时清目标；通过 API 降预算后页面显示“月储蓄目标高于月预算”且不截断目标；日均与 9% 月上限展示正确金额；控件不小于 44px、无横向溢出。",
         "仅修改 allowed_paths 内的文件；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、package.json、包装脚本；测试契约为 tests/t251.mjs（及验收中的既有测试列表），其顶部注释给出缺失的 API 形状；verify 命令全部通过。"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 2,
+      "lastVerify": {
+        "at": "2026-12-18T13:01:42.724Z",
+        "exitCode": 0,
+        "log": "runs/T-251-20261218-210100/verify.log",
+        "seconds": 41.5
+      }
     }
   ]
 }
