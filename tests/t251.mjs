@@ -172,8 +172,10 @@ await test('3', '今日快照：在首次打开时锁定基准、百分比、金
   const down = T.buildTipSnapshot({ date: '2026-02-07', budgetCents: 100000, goalCents: 0, spentCents: 0, daysLeft: 10 });
   subset(down, { baseCents: 10000, percent: -12, tipCents: 8800, extraCents: 0 }, '下浮日');
 
-  const capped = T.buildTipSnapshot({ date: '2026-03-26', budgetCents: 100000, goalCents: 0, spentCents: 108900, daysLeft: 1 });
-  subset(capped, { baseCents: 1100, percent: 30, tipCents: 100, extraCents: 0, capCents: 109000 }, '9% 上限封顶');
+  const beyondBudget = T.buildTipSnapshot({ date: '2026-03-26', budgetCents: 100000, goalCents: 0, spentCents: 108900, daysLeft: 1 });
+  subset(beyondBudget, { baseCents: 0, percent: 30, tipCents: 0, extraCents: 0, capCents: 109000 }, '超出预算但在9%宽限内：基准为0');
+  const capped = T.buildTipSnapshot({ date: '2026-03-26', budgetCents: 100000, goalCents: 0, spentCents: 0, daysLeft: 1 });
+  subset(capped, { baseCents: 100000, percent: 30, tipCents: 109000, extraCents: 9000, capCents: 109000 }, '9% 上限封顶');
 
   const exhausted = T.buildTipSnapshot({ date: '2026-02-07', budgetCents: 100000, goalCents: 20000, spentCents: 85000, daysLeft: 20 });
   subset(exhausted, { baseCents: 0, percent: -12, tipCents: 0, extraCents: 0 }, '可花预算用完但目标被占用');
