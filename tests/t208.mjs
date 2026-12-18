@@ -48,6 +48,8 @@ try {
   });
 
   await test('3', '隐藏分类：隐藏“宠物”后记一笔页不再显示，已有记录不受影响', async () => {
+    const fold = page.locator('[data-testid="cat-fold"]');
+    if ((await fold.count()) && (await fold.getAttribute('aria-expanded')) === 'false') await tap(page, 'cat-fold');
     await page.locator('[data-testid="cat-item"][data-id="pet"] [data-testid="cat-toggle"]').first().tap();
     eq((await storeCategories(page)).find((x) => x.id === 'pet').hidden, true);
     await tap(page, 'tab-add');

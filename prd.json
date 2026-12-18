@@ -1311,6 +1311,24 @@
         "log": "runs/T-248-20261218-151253/verify.log",
         "seconds": 21.3
       }
+    },
+    {
+      "id": "T-249",
+      "title": "设置页分类列表折叠：默认展示前 6 个分类，可展开/收起",
+      "priority": 2,
+      "allowed_paths": [
+        "js/views/settings.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t249 t208 t216",
+      "acceptance": [
+        "分类列表默认只渲染当前筛选结果的前 6 个分类；筛选结果超过 6 个时，在列表底部渲染折叠按钮 [data-testid=\"cat-fold\"]，文案包含“展开其余 N 个分类”（N=当前筛选结果总数-6），aria-expanded=\"false\"，aria-controls=\"settings-cat-list\"；分类列表 ul 增加 id=\"settings-cat-list\"。",
+        "点击折叠按钮展开当前筛选结果的全部分类，按钮文案变为“收起分类列表”，aria-expanded=\"true\"；再次点击收起回前 6 个，状态与文案同步。筛选结果 <=6 时不渲染 cat-fold。",
+        "切换分类筛选（全部/支出/收入）后重置为折叠态；新增分类后自动切到新分类所属类型并展开列表，保证新分类行可见。隐藏/显示、删除分类仍保持当前折叠状态并正确重渲染。",
+        "只修改 js/views/settings.js 与 css/app.css；保留 cat-name/cat-kind/cat-add/cat-add-save/cat-item/cat-toggle/cat-filter/cat-open 等现有 testid 与行为；折叠按钮可点区域 ≥44px，无横向溢出，不动 tests/。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
