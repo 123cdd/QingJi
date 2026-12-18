@@ -20,18 +20,32 @@
   --surface: #ffffff;
   --surface-2: #f1f3f8;
   --text: #161a23;
-  --text-2: #6b7280;
-  --text-3: #9aa0ad;
+  --text-2: #464e5c;
+  --text-3: #59616f;
   --border: #e6e9f0;
   --primary: #4f46e5;
   --primary-soft: rgba(79, 70, 229, 0.12);
   --grad-primary: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  --expense: #f0555a;
-  --income: #16a34a;
+  --expense: #c22b32;
+  /* 实底支出色（承载白色文字的实心圆点/日历今天，深色下 --expense 提亮为文字色，实底仍用深红保证白字可读） */
+  --expense-fill: #c22b32;
+  --income: #0d7038;
   --grad-expense: linear-gradient(135deg, #ff8a7a 0%, #f0555a 100%);
   --grad-income: linear-gradient(135deg, #34d399 0%, #16a34a 100%);
-  --transfer: #4f5be8;
+  --transfer: #4551d9;
   --grad-transfer: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+  /* T-244 可读性：头卡专用深色渐变（浅色/深色主题下白色文字均 ≥ WCAG AA 4.5:1）；
+   * --grad-* 保留给按钮、进度条等亮色/装饰场景，不直接承载大段白字 */
+  --hero-grad-primary: linear-gradient(135deg, #3b2fa8 0%, #5a2bb8 100%);
+  --hero-grad-expense: linear-gradient(135deg, #9e252b 0%, #7d1f34 100%);
+  --hero-grad-income: linear-gradient(135deg, #0b5d3a 0%, #0a4a3e 100%);
+  --hero-grad-transfer: linear-gradient(135deg, #1e3a8f 0%, #3b2f9e 100%);
+  /* 主色实底（承载白色图标/文字）：深色下 --primary 提亮为文字色，实底仍用深靛蓝保证白字可读 */
+  --primary-fill: #4f46e5;
+  /* 记一笔头卡白色滑块上的类型文字：滑块恒为白色，两种主题都用深色字 */
+  --on-kind-expense: #a51f26;
+  --on-kind-income: #0d7038;
+  --on-kind-transfer: #3a41c4;
   --radius-card: 20px;
   --radius-tile: 14px;
   --shadow-card: 0 6px 20px rgba(20, 24, 40, 0.06);
@@ -50,7 +64,7 @@
   --danger: #dc2626;
   --on-danger: #ffffff;
   --success: #16a34a;
-  --warning: #f59e0b;
+  --warning: #8a4f05;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
   --tabbar-h: 56px;
   /* 顶部安全区（状态栏 / 挖孔，T-232）：首页、记一笔页、设置页与通用页头统一用 var(--safe-top) 避开 */
@@ -64,18 +78,27 @@
   --surface: #1a1d24;
   --surface-2: #242933;
   --text: #f3f4f6;
-  --text-2: #a3a9b6;
-  --text-3: #6f7684;
+  --text-2: #b3b9c6;
+  --text-3: #969dad;
   --border: #2a2f3a;
-  --primary: #8b8cf8;
-  --primary-soft: rgba(139, 140, 248, 0.18);
+  --primary: #b0b1ff;
+  --primary-soft: rgba(176, 177, 255, 0.18);
   --grad-primary: linear-gradient(135deg, #3f38c9 0%, #5b21b6 100%);
   --expense: #ff6b70;
+  --expense-fill: #b3262c;
   --income: #34d399;
   --grad-expense: linear-gradient(135deg, #ff8a7a 0%, #ef4f55 100%);
   --grad-income: linear-gradient(135deg, #34d399 0%, #159a44 100%);
   --transfer: #7c88ff;
   --grad-transfer: linear-gradient(135deg, #2563eb 0%, #6d5ce7 100%);
+  --hero-grad-primary: linear-gradient(135deg, #3b2fa8 0%, #5a2bb8 100%);
+  --hero-grad-expense: linear-gradient(135deg, #9e252b 0%, #7d1f34 100%);
+  --hero-grad-income: linear-gradient(135deg, #0b5d3a 0%, #0a4a3e 100%);
+  --hero-grad-transfer: linear-gradient(135deg, #1e3a8f 0%, #3b2f9e 100%);
+  --primary-fill: #5b54e8;
+  --on-kind-expense: #a51f26;
+  --on-kind-income: #0d7038;
+  --on-kind-transfer: #3a41c4;
   --radius-card: 20px;
   --radius-tile: 14px;
   --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -89,7 +112,7 @@
   --danger: #f87171;
   --on-danger: #2a0a0a;
   --success: #4ade80;
-  --warning: #fbbf24;
+  --warning: #ffd166;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
@@ -101,18 +124,27 @@
     --surface: #1a1d24;
     --surface-2: #242933;
     --text: #f3f4f6;
-    --text-2: #a3a9b6;
-    --text-3: #6f7684;
+    --text-2: #b3b9c6;
+    --text-3: #969dad;
     --border: #2a2f3a;
-    --primary: #8b8cf8;
-    --primary-soft: rgba(139, 140, 248, 0.18);
+    --primary: #b0b1ff;
+    --primary-soft: rgba(176, 177, 255, 0.18);
     --grad-primary: linear-gradient(135deg, #3f38c9 0%, #5b21b6 100%);
     --expense: #ff6b70;
+    --expense-fill: #b3262c;
     --income: #34d399;
     --grad-expense: linear-gradient(135deg, #ff8a7a 0%, #ef4f55 100%);
     --grad-income: linear-gradient(135deg, #34d399 0%, #159a44 100%);
     --transfer: #7c88ff;
     --grad-transfer: linear-gradient(135deg, #2563eb 0%, #6d5ce7 100%);
+    --hero-grad-primary: linear-gradient(135deg, #3b2fa8 0%, #5a2bb8 100%);
+    --hero-grad-expense: linear-gradient(135deg, #9e252b 0%, #7d1f34 100%);
+    --hero-grad-income: linear-gradient(135deg, #0b5d3a 0%, #0a4a3e 100%);
+    --hero-grad-transfer: linear-gradient(135deg, #1e3a8f 0%, #3b2f9e 100%);
+    --primary-fill: #5b54e8;
+    --on-kind-expense: #a51f26;
+    --on-kind-income: #0d7038;
+    --on-kind-transfer: #3a41c4;
     --radius-card: 20px;
     --radius-tile: 14px;
     --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -126,7 +158,7 @@
     --danger: #f87171;
     --on-danger: #2a0a0a;
     --success: #4ade80;
-    --warning: #fbbf24;
+    --warning: #ffd166;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.5);
   }
 }
@@ -241,9 +273,9 @@ svg {
   background: transparent;
   color: var(--text-3);
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.25;
   letter-spacing: 0.02em;
   text-decoration: none;
   cursor: pointer;
@@ -273,6 +305,8 @@ svg {
 
 .tab-label {
   display: block;
+  font-size: 12px;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
@@ -672,7 +706,7 @@ textarea::placeholder {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--on-primary);
   font-size: 24px;
   line-height: 1;
@@ -1002,11 +1036,11 @@ a.chip,
 }
 
 /* ---------- 头卡（DESIGN.md §4 渐变头卡 / §5 记一笔）----------
- * 渐变随类型切换：--hero-grad 取 --grad-expense / --grad-income / --grad-transfer（转账），上面叠两层径向高光和一层底部压暗（保证白色小字可读）。
+ * 渐变随类型切换：--hero-grad 取 T-244 头卡专用深色渐变 --hero-grad-expense / --hero-grad-income / --hero-grad-transfer（转账），上面叠两层径向高光和一层底部压暗（保证白色小字可读）。
  * 光晕沿用 --shadow-hero 令牌，在头卡上按类型换成同色光晕；切换类型时 js/views/add.js 会加一层 .hero-fade 让旧渐变淡出。
  */
 .add-hero {
-  --hero-grad: var(--grad-expense);
+  --hero-grad: var(--hero-grad-expense);
   --shadow-hero: 0 14px 34px rgba(240, 85, 90, 0.38);
   position: relative;
   isolation: isolate;
@@ -1018,21 +1052,21 @@ a.chip,
   border-radius: 24px;
   color: #ffffff;
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
     var(--hero-grad);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
 }
 
 .add-hero[data-kind="income"] {
-  --hero-grad: var(--grad-income);
+  --hero-grad: var(--hero-grad-income);
   --shadow-hero: 0 14px 34px rgba(22, 163, 74, 0.36);
 }
 
 /* 转账：蓝紫渐变（中性色，既不是支出的暖色也不是收入的绿） */
 .add-hero[data-kind="transfer"] {
-  --hero-grad: var(--grad-transfer);
+  --hero-grad: var(--hero-grad-transfer);
   --shadow-hero: 0 14px 34px rgba(79, 91, 232, 0.34);
 }
 
@@ -1130,7 +1164,8 @@ a.chip,
 .add-hero .segmented {
   flex: none;
   width: 180px;
-  background: rgba(255, 255, 255, 0.22);
+  /* T-244：未选中项是白色文字，轨道用深色玻璃底（白色轨道叠加渐变高光后对比度不足 4.5:1） */
+  background: rgba(0, 0, 0, 0.28);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
 
@@ -1168,22 +1203,22 @@ a.chip,
 
 .add-hero .segmented button {
   padding: 0 8px;
-  color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
   font-weight: 600;
 }
 
 .add-hero .segmented button[aria-pressed="true"] {
   background: transparent;
   box-shadow: none;
-  color: var(--expense);
+  color: var(--on-kind-expense);
 }
 
 .add-hero[data-kind="income"] .segmented button[aria-pressed="true"] {
-  color: var(--income);
+  color: var(--on-kind-income);
 }
 
 .add-hero[data-kind="transfer"] .segmented button[aria-pressed="true"] {
-  color: var(--transfer);
+  color: var(--on-kind-transfer);
 }
 
 /* 今日小结（只读）：今日笔数 + 合计 */
@@ -1203,7 +1238,7 @@ a.chip,
 
 .hero-today-label {
   font-size: 12px;
-  opacity: 0.82;
+  color: #f0edff;
 }
 
 .hero-today-value {
@@ -1222,7 +1257,7 @@ a.chip,
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  opacity: 0.82;
+  color: #f0edff;
 }
 
 .hero-amount-row {
@@ -1236,7 +1271,6 @@ a.chip,
   flex: none;
   font-size: 22px;
   font-weight: 700;
-  opacity: 0.9;
 }
 
 /* 金额显示：货币符号放在旁边的 .hero-currency 里，amount 的文本只有数字（整数部分千分位）；小数部分字号略小 */
@@ -1283,7 +1317,7 @@ a.chip,
 }
 
 .hero-summary .sep {
-  opacity: 0.55;
+  color: #e4def5;
 }
 
 /* 分类网格（DESIGN.md §5）：固定 5 列，名称过长时省略 */
@@ -1360,7 +1394,7 @@ a.chip,
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px 10px no-repeat;
+  background: var(--primary-fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px 10px no-repeat;
   box-shadow: 0 0 0 2px var(--surface);
 }
 
@@ -2009,7 +2043,7 @@ a.chip,
 }
 
 .add-save-again:active {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--on-primary);
 }
 
@@ -2304,10 +2338,10 @@ body.has-keydock .toast-host {
   border-radius: 24px;
   color: #ffffff;
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
-    var(--grad-primary);
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
+    var(--hero-grad-primary);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
   /* 头卡上左右滑动切换月份（js/views/list.js）；纵向滚动与双指缩放照常 */
   touch-action: pan-y pinch-zoom;
@@ -2380,7 +2414,7 @@ body.has-keydock .toast-host {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  opacity: 0.84;
+  color: #f0edff;
 }
 
 .list-hero .hero-chip {
@@ -2416,7 +2450,6 @@ body.has-keydock .toast-host {
   flex: none;
   font-size: 22px;
   font-weight: 700;
-  opacity: 0.9;
 }
 
 .list-hero .hero-amount {
@@ -2476,7 +2509,7 @@ body.has-keydock .toast-host {
 .hero-stat-label {
   font-size: 12px;
   font-weight: 500;
-  opacity: 0.76;
+  color: #f0edff;
 }
 
 .hero-stat-value {
@@ -2494,7 +2527,7 @@ body.has-keydock .toast-host {
 
 /* 头卡的紫色底上 --income 绿对比不够，收入改用更亮的薄荷绿 */
 .list-hero .hero-stat-value.income {
-  color: #c7f9db;
+  color: #d1fae5;
 }
 
 /* ---------- 预算进度（头卡内）----------
@@ -2527,7 +2560,7 @@ body.has-keydock .toast-host {
 .budget-label {
   font-size: 13px;
   font-weight: 600;
-  opacity: 0.86;
+  color: #f0edff;
   white-space: nowrap;
 }
 
@@ -2564,7 +2597,7 @@ body.has-keydock .toast-host {
 .budget-foot {
   font-size: 12px;
   font-weight: 500;
-  opacity: 0.82;
+  color: #f0edff;
 }
 
 .budget-left {
@@ -2606,7 +2639,6 @@ body.has-keydock .toast-host {
   margin-left: auto;
   font-size: 20px;
   font-weight: 400;
-  opacity: 0.8;
 }
 
 /* ---------- 搜索框 ----------
@@ -2996,7 +3028,7 @@ body.has-keydock .toast-host {
 
 .record-check[aria-checked="true"]::before {
   border-color: var(--primary);
-  background: var(--primary);
+  background: var(--primary-fill);
 }
 
 .record-check[aria-checked="true"]::after {
@@ -3754,10 +3786,10 @@ body.has-batch-bar .toast-host {
   border-radius: 24px;
   color: #ffffff;
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
-    var(--grad-primary);
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
+    var(--hero-grad-primary);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
   /* 头卡上左右滑动切换月份（js/views/stats.js）；纵向滚动与双指缩放照常 */
   touch-action: pan-y pinch-zoom;
@@ -3860,7 +3892,7 @@ body.has-batch-bar .toast-host {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  opacity: 0.84;
+  color: #f0edff;
 }
 
 .stats-hero-chip {
@@ -3896,7 +3928,6 @@ body.has-batch-bar .toast-host {
   flex: none;
   font-size: 22px;
   font-weight: 700;
-  opacity: 0.9;
 }
 
 .stats-amount {
@@ -3953,7 +3984,7 @@ body.has-batch-bar .toast-host {
 .stats-stat-label {
   font-size: 12px;
   font-weight: 500;
-  opacity: 0.76;
+  color: #f0edff;
   white-space: nowrap;
 }
 
@@ -3973,11 +4004,11 @@ body.has-batch-bar .toast-host {
 
 /* 头卡的紫色底上 --income 绿对比不够，收入改用更亮的薄荷绿；结余为负用浅珊瑚色 */
 .stats-stat-value.income {
-  color: #c7f9db;
+  color: #d1fae5;
 }
 
 .stats-stat-value.negative {
-  color: #ffd0d2;
+  color: #ffe4e6;
 }
 
 .stats-divider {
@@ -4379,7 +4410,7 @@ body.has-batch-bar .toast-host {
   display: grid;
   margin-top: 6px;
   text-align: center;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.3;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
@@ -4387,12 +4418,11 @@ body.has-batch-bar .toast-host {
 
 .daily-wday.is-weekend {
   color: var(--expense);
-  opacity: 0.75;
 }
 
 .daily-days {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-2);
 }
 
@@ -4411,14 +4441,14 @@ body.has-batch-bar .toast-host {
   justify-self: center;
   min-width: 24px;
   padding: 0 5px;
-  background: var(--expense);
+  background: var(--expense-fill);
   color: #ffffff;
   font-weight: 700;
   box-shadow: 0 0 0 3px var(--cat-tint, rgba(240, 85, 90, 0.18));
 }
 
 .daily-day.is-future {
-  opacity: 0.5;
+  color: var(--text-3);
 }
 
 /* ---------- 近 6 个月趋势：双系列平滑折线 + 渐变面积 + 节点；每列是可点的热区 ---------- */
@@ -4711,7 +4741,7 @@ button.report-tile {
 
 .report-note {
   margin-top: auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4769,7 +4799,7 @@ button.report-tile {
 .report-proj-foot {
   display: block;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-2);
 }
 
@@ -5246,7 +5276,7 @@ button.report-tile {
 }
 
 .cat-toggle[aria-checked="true"] .cat-switch {
-  background: var(--primary);
+  background: var(--primary-fill);
 }
 
 .cat-toggle[aria-checked="true"] .cat-switch-thumb {
@@ -5429,10 +5459,10 @@ button:active:not(:disabled),
   padding: 18px 16px 16px;
   border-radius: 24px;
   color: #ffffff;
-  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
-    var(--grad-primary);
+  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
+    var(--hero-grad-primary);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
   animation: stats-rise-in 0.5s var(--ease) both;
 }
@@ -5533,7 +5563,7 @@ button:active:not(:disabled),
 
 .settings-brand-tag {
   font-size: 13px;
-  opacity: 0.84;
+  color: #f0edff;
 }
 
 .settings-hero-chips {
@@ -5589,7 +5619,7 @@ button:active:not(:disabled),
 .settings-stat-label {
   font-size: 12px;
   font-weight: 500;
-  opacity: 0.78;
+  color: #f0edff;
   white-space: nowrap;
 }
 
@@ -5600,11 +5630,11 @@ button:active:not(:disabled),
 }
 
 .settings-stat-value.is-negative {
-  color: #ffd0d2;
+  color: #ffe4e6;
 }
 
 .settings-stat-value.is-positive {
-  color: #c7f9db;
+  color: #d1fae5;
 }
 
 .settings-divider {
@@ -6095,7 +6125,7 @@ button:active:not(:disabled),
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--primary-fill);
   box-shadow: 0 0 0 2px var(--surface);
 }
 
@@ -6138,7 +6168,6 @@ button:active:not(:disabled),
 .cat-filter-count {
   font-size: 12px;
   font-weight: 600;
-  opacity: 0.7;
 }
 
 .cat-list-note {
@@ -6322,10 +6351,10 @@ button:active:not(:disabled),
   padding: 16px;
   border-radius: 18px;
   color: #ffffff;
-  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.14) 100%),
-    var(--grad-primary);
+  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
+    var(--hero-grad-primary);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(79, 70, 229, 0.28);
   animation: list-rise-in 0.5s var(--ease) 0.35s both;
 }
@@ -6346,7 +6375,7 @@ button:active:not(:disabled),
 
 .about-brand-tag {
   font-size: 13px;
-  opacity: 0.84;
+  color: #f0edff;
 }
 
 .about-badges {
@@ -6394,7 +6423,7 @@ button:active:not(:disabled),
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  opacity: 0.86;
+  color: #f0edff;
 }
 
 .about-data-size {
@@ -6438,7 +6467,7 @@ button:active:not(:disabled),
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  opacity: 0.9;
+  color: #f0edff;
 }
 
 .about-legend-dot {
@@ -7120,7 +7149,7 @@ button:active:not(:disabled),
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--primary-fill);
   opacity: 0;
   transform: scale(0.6);
   transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
@@ -7200,7 +7229,7 @@ button:active:not(:disabled),
 }
 
 .tag-add:active {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--on-primary);
 }
 
@@ -7985,7 +8014,7 @@ input[type="checkbox"].switch-input {
 input[type="checkbox"].switch-input:checked {
   background-image:
     radial-gradient(circle, #ffffff 0 10px, rgba(255, 255, 255, 0) 10.5px),
-    linear-gradient(var(--primary), var(--primary));
+    linear-gradient(var(--primary-fill), var(--primary-fill));
   background-position:
     calc(100% - 5px) center,
     center;
@@ -8001,13 +8030,20 @@ input[type="checkbox"].switch-input:disabled {
   cursor: default;
 }
 
-/* 提醒关闭时：时间行变淡（触发按钮仍是 46px 高，只是不可用） */
+/* 提醒关闭时：时间行弱化但仍可读（T-244：不再用整块 opacity 压暗文字，
+ * 改由弱化文字色 + 不可用控件的浅底表达；触发按钮仍是 46px 高，只是不可用） */
 .settings-row.is-muted .settings-row-end,
 .settings-row.is-muted .settings-row-sub {
-  opacity: 0.55;
+  opacity: 1;
+}
+
+.settings-row.is-muted .settings-row-sub {
+  color: var(--text-3);
 }
 
 .settings-row.is-muted .reminder-time-trigger {
+  background: var(--surface-2);
+  color: var(--text-3);
   cursor: default;
 }
 
@@ -8463,9 +8499,9 @@ html.has-lock body {
   border-radius: var(--radius-card);
   color: #ffffff;
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%),
-    var(--grad-primary);
+    radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
+    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
+    var(--hero-grad-primary);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -8536,7 +8572,9 @@ html.has-lock body {
 .home-hero-month {
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  /* T-244：月分胶囊原为 18% 白叠加在高光上，白字仅 4.44:1；改为深紫玻璃底，保持胶囊形状 */
+  background: rgba(20, 14, 62, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   font-size: 12px;
   font-weight: 600;
 }
@@ -8548,7 +8586,7 @@ html.has-lock body {
   margin-left: auto;
   font-size: 13px;
   font-weight: 500;
-  opacity: 0.9;
+  color: #f0edff;
 }
 
 /* 三栏数字条：支出 | 收入 | 结余（等宽数字；超长金额由 js/ui.js 的 setAmountText 缩小字号） */
@@ -8574,7 +8612,7 @@ html.has-lock body {
 .home-stat-label {
   font-size: 12px;
   font-weight: 500;
-  opacity: 0.8;
+  color: #f0edff;
   white-space: nowrap;
 }
 
@@ -8589,7 +8627,7 @@ html.has-lock body {
   margin-right: 1px;
   font-size: 12px;
   font-weight: 600;
-  opacity: 0.8;
+  color: #f0edff;
 }
 
 .home-stat-value {
@@ -8609,11 +8647,11 @@ html.has-lock body {
 }
 
 .home-stat.is-in .home-stat-value {
-  color: #c9f7db;
+  color: #d1fae5;
 }
 
 .home-stat.is-out .home-stat-value {
-  color: #ffd3d5;
+  color: #ffe4e6;
 }
 
 .home-stat-sep {
@@ -9504,7 +9542,7 @@ html.has-lock body {
 }
 
 .date-day.is-selected {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--on-primary);
   font-weight: 700;
   box-shadow: none;
@@ -9603,7 +9641,7 @@ html.has-lock body {
 }
 
 .time-cell.is-selected {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--on-primary);
   font-weight: 700;
 }
