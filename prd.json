@@ -1473,8 +1473,14 @@
         "原生适配：新增 native/notifications.js，使用 @capacitor/local-notifications 的 LocalNotifications（checkPermissions/requestPermissions/schedule/cancel）；每日排期两条本地通知：记账提醒 id 1001（保留现有标题/body、指向 #/add）与每日预算提示 id 1002（标题/body 同上、指向 #/）；均 allowWhileIdle:true、isExactNotification:false（避免 Android 12+ 精确闹钟授权页）。本卡不改 package.json、AndroidManifest 或构建脚本；APK 权限/打包由后续卡完成。",
         "兼容与质量：保持 T-251 锁定/目标/弹性额度、T-252 额度结算/预留/月结、T-253 天气/定位文案与权限降级；不破坏 t202/t208/t228/t229/t250/t209 等回归；不新增外部依赖，不改 tests、prd.json、progress.txt、AGENTS.md、loop.mjs、server.mjs、package.json；只改 allowed_paths 内文件，不 commit。"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T13:48:43.803Z",
+        "exitCode": 0,
+        "log": "runs/T-254-20261218-214712/verify.log",
+        "seconds": 91
+      }
     }
   ]
 }
