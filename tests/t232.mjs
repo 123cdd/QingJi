@@ -1,7 +1,7 @@
 // T-232 顶部安全区：首页、记一笔页、设置页顶部内容避开状态栏/挖孔（env(safe-area-inset-top)，用 --safe-top 变量统一）
 import { readFileSync } from 'node:fs';
 import { suite, test, finish, assert } from './harness.mjs';
-import { launchApp, tap, noOverflow, shot, waitHash } from './e2e.mjs';
+import { launchApp, tap, noOverflow, shot, waitHash, settingsTab } from './e2e.mjs';
 
 suite('T-232', '顶部安全区');
 
@@ -57,6 +57,7 @@ try {
 
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
+    await settingsTab(page, 'about');
     const profile = await page.locator('[data-testid="profile"]').boundingBox();
     assert(profile && profile.y >= 44, `settings profile top=${profile && profile.y}`);
 

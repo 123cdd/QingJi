@@ -71,8 +71,8 @@ try {
     eq(overlaps.join(','), '', 'no overlapping labels');
   });
 
-  await test('4', '标签变化不影响点按柱子：点 5 日柱子仍显示 5日 · 12.50', async () => {
-    await page.locator('[data-testid="daily-bars"] [data-testid="bar"][data-day="5"]').first().tap();
+  await test('4', '标签变化不影响日期按钮：点 5 日日期按钮仍显示 5日 · 12.50', async () => {
+    await page.locator('[data-testid="day-pick"][data-day="5"]').first().tap();
     const v = await text(page, 'bar-value');
     assert(v.includes('5日') && v.includes('12.50'), `bar value: ${v}`);
   });

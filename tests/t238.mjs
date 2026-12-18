@@ -1,6 +1,6 @@
 // T-238 统计页趋势页签收口：
 //  - 每日支出横轴再收紧（1 / 10 的倍数 / 今天 / 月末，今天前后 3 天让位药丸，相邻标签不同时出现）；
-//  - 每日柱气泡（bar-value）不残留：点其他区域、切换页签或切回后都消失。
+//  - 每日柱固定详情卡（bar-value）不残留选中态：点其他区域、切换页签或切回后回到“点按日期”的初始提示。
 import { suite, test, finish, assert, eq } from './harness.mjs';
 import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, statTab } from './e2e.mjs';
 
@@ -12,7 +12,7 @@ const SEED = [
   rec('r2', 'expense', 8900, 'fun', d(15), '电影', '现金'),
 ];
 
-suite('T-238', '趋势页签：横轴更稀疏 + 气泡不残留');
+suite('T-238', '趋势页签：横轴更稀疏 + 选择可复位（固定详情卡）');
 
 const app = await launchApp();
 try {
@@ -70,21 +70,31 @@ try {
     eq(overlaps.join(','), '', 'no overlapping labels');
   });
 
-  await test('4', '气泡点选后：点柱外区域消失；切页签再切回不残留', async () => {
-    const bar5 = page.locator('[data-testid="daily-bars"] [data-testid="bar"][data-day="5"]').first();
+  await test('4', '固定详情卡点选后：点柱外区域回到提示；切页签再切回不残留', async () => {
+    const bar5 = page.locator('[data-testid="day-pick"][data-day="5"]').first();
     await bar5.tap();
     const v = await text(page, 'bar-value');
     assert(v.includes('5日') && v.includes('12.50'), `bar value: ${v}`);
-    // 点柱图外（顶部 hero）→ 气泡消失
+    // 点柱图外（顶部 hero）→ 清除选择，固定详情卡回到提示
     await tap(page, 'stats-hero');
-    await page.locator('[data-testid="bar-value"]').waitFor({ state: 'hidden', timeout: 3000 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="bar-value"]');
+      return !!el && /点按.*(日期|日)/.test(el.textContent || '') && !(el.textContent || '').includes('5日');
+    }, null, { timeout: 3000 });
     eq(await page.locator('[data-testid="daily-bars"] .bar.is-selected').count(), 0, 'selection cleared');
-    // 再点一次柱子后切到分类再切回趋势 → 气泡仍不可见、无选中柱
+    assert(await page.locator('[data-testid="bar-value"]').isVisible(), 'fixed detail card remains visible');
+    // 再点一次日期按钮后切到分类再切回趋势 → 仍回到提示、无选中柱
     await bar5.tap();
-    await text(page, 'bar-value');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="bar-value"]');
+      return !!el && (el.textContent || '').includes('5日');
+    }, null, { timeout: 3000 });
     await statTab(page, 'category');
     await statTab(page, 'trend');
-    await page.locator('[data-testid="bar-value"]').waitFor({ state: 'hidden', timeout: 3000 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="bar-value"]');
+      return !!el && /点按.*(日期|日)/.test(el.textContent || '') && !(el.textContent || '').includes('5日');
+    }, null, { timeout: 3000 });
     eq(await page.locator('[data-testid="daily-bars"] .bar.is-selected').count(), 0, 'selection cleared after tab switch');
   });
 

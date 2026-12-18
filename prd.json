@@ -1256,6 +1256,31 @@
         "预算输入空值保存提示“预算”校验错误（不能为空/请输入）且不改动既有预算；新增 budget-clear 显式清除按钮（type=button，仅在有预算时可用）：点击弹出确认，取消保留预算，确认后预算设为 0、摘要显示未设置、按钮隐藏或禁用",
         "仅改 js/views/settings.js、js/storage.js、css/app.css；不破坏 t208/t210/t216/t230/t231/t232/t233/t239/t244 既有契约（含旧测试的页签定位与对比度测量）；393px 无横向溢出、无控制台错误"
       ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T05:58:31.926Z",
+        "exitCode": 0,
+        "log": "runs/T-246-20261218-135616/verify.log",
+        "seconds": 135.2
+      }
+    },
+    {
+      "id": "T-247",
+      "title": "统计图表可用性与空态收尾：键盘/读屏可用的日期与月份入口、每日 y 轴/摘要、净资产标签、年度跳月与唯一预算 CTA（F6–F9/F18）",
+      "priority": 2,
+      "allowed_paths": [
+        "js/views/stats.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t247 t215 t237 t238 t236 t244 t210 t207 t227 t234 t239 t204",
+      "acceptance": [
+        "每日支出卡显示 3 档 y 轴与 ≥3 条水平参考线，显示最高支出/日均摘要；旧 .bar 柱仍可见但不再是 g[onclick]/role=button/tabindex 的交互元素；新增 day-pick 按钮组（每月天数，≥44×44，aria-label 含日期与金额或“没有支出”，aria-pressed）支持点击与键盘 Enter/Space，外部点击或切换统计页签后清除选中并恢复提示；详情固定常驻显示（bar-value 有 role=status 与 aria-live，初始显示说明）",
+        "净资产图表移除 .nw-col 的 g[onclick]，提供 12 个 nw-month 按钮（data-month=YYYY-MM，≥44×44，aria-label 含月份与净资产，aria-pressed），选择后图表 aria-label 与选中态同步；.nw-labels 的可见月份标签在 390/320 宽度下为 1–4 个且互不重叠，选中月份标签可见",
+        "年度趋势图移除 .year-bar 的 g[onclick]，提供 12 个 year-month 按钮（data-month=1..12，≥44×44，aria-label 含年份与月份），键盘 Enter 后跳到对应月份并切回月模式；390 与 320 宽度下统计页（含 trend 的既有 .trend-col）所有可点控件 ≥44×44、无横向溢出、无控制台错误",
+        "统计页空分类预算卡只保留一个可见的“设置预算”按钮，不再出现重复预算入口与“点右上角”类不可达提示；t247 契约与更新后的 t215/t237/t238 一致",
+        "仅改 js/views/stats.js 与 css/app.css；不破坏既有 t207/t210/t215/t227/t234/t236/t237/t238/t239/t244/t204 契约；保持月/年/类别/报表切换流程与 T-244 字体/对比度口径"
+      ],
       "passes": false,
       "attempted": 0
     }

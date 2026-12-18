@@ -37,7 +37,7 @@ try {
     assert(Math.abs(w - 67.7) < 3, `legend bar width ${w} ≈ 67.7%`);
   });
 
-  await test('2', '每日支出柱：整月天数、今天高亮、未来日期低柱、点按柱子显示“日 · 金额”', async () => {
+  await test('2', '每日支出柱：整月天数、今天高亮、未来日期低柱、点按日期按钮显示“日 · 金额”', async () => {
     await statTab(page, 'trend');
     const bars = page.locator('[data-testid="daily-bars"] [data-testid="bar"]');
     const days = new Date(now.year, now.month, 0).getDate();
@@ -47,7 +47,7 @@ try {
     eq(future, days - now.day, 'future bars marked');
     const labels = await page.locator('[data-testid="daily-bars"]').innerText();
     assert(['一', '二', '三', '四', '五', '六', '日'].some((w) => labels.includes(w)), 'weekday labels present');
-    await page.locator(`[data-testid="daily-bars"] [data-testid="bar"][data-day="5"]`).first().tap();
+    await page.locator(`[data-testid="day-pick"][data-day="5"]`).first().tap();
     const v = await text(page, 'bar-value');
     assert(v.includes('5日') && v.includes('89.00'), `bar value: ${v}`);
   });
