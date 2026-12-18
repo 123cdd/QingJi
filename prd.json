@@ -1390,6 +1390,29 @@
         "log": "runs/T-251-20261218-210100/verify.log",
         "seconds": 41.5
       }
+    },
+    {
+      "id": "T-252",
+      "title": "弹性额度：自动存入、手动使用、上限、月结与首页交互",
+      "priority": 23,
+      "allowed_paths": [
+        "js/tips.js",
+        "js/store.js",
+        "js/views/home.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t252 t251 t202 t208 t228 t229 t250",
+      "acceptance": [
+        "js/store.js 新增并导出 getTipPool()、getTipUse(date)、reserveTipUse(date,cents)、settleTipPool(today)，API 与结算公式以 tests/t252.mjs 顶部契约注释为准：结算所有 < today 且未结算的快照日（升序），D=当日支出合计，T=snapshot.tipCents，E=snapshot.extraCents；used=min(预留X, max(0,D−T))；saved=(snapshot.percent>0 ? min(E, max(0,T−D)) : 0)；余额先减 used（不低于 0），在 savePool 为 true 时按 poolCapCents（若有）补入 saved 且不超过上限；savePool=false 时不自动存入。",
+        "池状态 { month: null, balanceCents: 0 } 为默认；settleTipPool 在首次调用时把 month 初始化为当月（即使没有快照）；跨月首次结算将旧月余额清零并丢弃上月未结算部分与旧月预留；同一天快照当天不结算；已结算日补记/修改支出不追溯（不重新结算、不调整余额）。",
+        "reserveTipUse：仅当前月有快照且未结算的日期可预留，非法日期/无快照/已结算日要抛中文错误（分别含 日期、提示|快照|揭晓|首页、结算 关键字）；cents 为非负整数（否则含 金额|整数），0 清除；预留不立即扣余额；上限=min(池余额, max(0, snapshot.capCents − 当前当月已花 − snapshot.tipCents))，超出时报中文错误且不改写；同日可覆盖；结算成功后清空当日预留；getTipUse(date) 无则 0。",
+        "savePool 默认 true（沿用 T-251 的提示设置）；poolCapCents 已在 T-251 设置 API 中，本卡结算按它执行：余额达到/高于上限时不新增存入，调低上限不删除已有余额，余额下降后可补入到上限；收到保存的 saved 不得超过上限。",
+        "持久化与备份：tipPool、当日预留随 getTipPool/getTipUse 持久化；exportJSON 顶层至少包含 tipPool（并应一并保留预留数据）；importJSON 的 replace 恢复、无 tipPool 旧备份回默认；clearAll 清空池与预留；不得破坏 t202/t251 导入导出与订阅行为。",
+        "首页：打开主页时先调用 settleTipPool(今天) 再处理今日提示；新增 UI 控件 testid：home-tip-pool（文案含“弹性额度”和两位小数余额）、home-tip-pool-input（单位元）、home-tip-pool-save、home-tip-today（含今日可花金额 T+X 两位小数）；保存输入调用 reserveTipUse(今日, 分)，非法金额保持中文提示且不改写；预留后余额不变但 home-tip-today 显示 T+X；次日结算后余额按实际支出扣减；已结算日补记后余额不变；控件 ≥44px、输入字号 ≥16px、无横向溢出、无 JS 错误；不回归 T-251 的首页冻结与设置页契约。",
+        "仅修改 allowed_paths 内的文件；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、package.json、包装脚本；测试契约 tests/t252.mjs（及验收中的既有测试），verify 全部通过。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }

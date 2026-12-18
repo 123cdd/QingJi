@@ -248,6 +248,9 @@ export const storeSettings = (page) => page.evaluate(async () => { const { creat
 export const storeGoal = (page, month) => page.evaluate(async (m) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getMonthGoal(m); }, month);
 export const storeTipSettings = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getTipSettings(); });
 export const storeTipDay = (page, date) => page.evaluate(async (d) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getTipDay(d); }, date);
+// T-252: 弹性额度余额与当日手动预留额度
+export const storeTipPool = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getTipPool(); });
+export const storeTipUse = (page, date) => page.evaluate(async (d) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getTipUse(d); }, date);
 
 export async function seedRecords(page, records) {
   await page.evaluate(async (recs) => {
