@@ -19,7 +19,8 @@ try {
   await tap(page, 'tab-settings');
   await waitHash(page, '#/settings');
 
-  await test('1', '概览头卡：含“轻记”、记账笔数（2 笔）与累计支出（15.50）', async () => {
+  await test('1', '关于页概览头卡：含“轻记”、记账笔数（2 笔）与累计支出（15.50）', async () => {
+    await settingsTab(page, 'about');
     const p = await text(page, 'profile');
     assert(p.includes('轻记'), 'product name');
     assert(p.includes('2') && /笔/.test(p), `record count: ${p}`);

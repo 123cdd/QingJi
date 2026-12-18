@@ -1238,6 +1238,26 @@
         "log": "runs/T-245-20261218-133321/verify.log",
         "seconds": 17.6
       }
+    },
+    {
+      "id": "T-246",
+      "title": "设置页减法与帮助：紧凑页头/Hero 上收、关于页帮助、平台准确文案与真实占用、预算显式清除（F15/F13/F14/F11）",
+      "priority": 2,
+      "allowed_paths": [
+        "js/views/settings.js",
+        "js/storage.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t246 t208 t210 t216 t230 t231 t232 t233 t239 t244",
+      "acceptance": [
+        "设置页 5 个页签都有可见的紧凑页头 settings-head，内容含当前页签名（账本/偏好/安全/数据/关于）；大 Hero profile 只在关于页显示；非关于页任务组首屏靠上、偏好页主题行与货币行完整落在 390×844 首屏内",
+        "关于页有 help-open 行入口（带 SVG 图标），打开 help-sheet 对话框（role=dialog、aria-modal=true、help-close 可关闭并从 DOM 移除）；帮助内容覆盖账户余额口径、笔数与转账口径、导入合并/替换、PIN 无法找回/清除；帮助打开时所有可点控件 ≥44px",
+        "关于页平台文案准确：原生壳的版本与存储行不再出现 PWA/浏览器并说明本机/设备/应用；about-storage 显示非零真实占用，在 native 与 async 存储后端均可用（不再只读 localStorage）",
+        "预算输入空值保存提示“预算”校验错误（不能为空/请输入）且不改动既有预算；新增 budget-clear 显式清除按钮（type=button，仅在有预算时可用）：点击弹出确认，取消保留预算，确认后预算设为 0、摘要显示未设置、按钮隐藏或禁用",
+        "仅改 js/views/settings.js、js/storage.js、css/app.css；不破坏 t208/t210/t216/t230/t231/t232/t233/t239/t244 既有契约（含旧测试的页签定位与对比度测量）；393px 无横向溢出、无控制台错误"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }

@@ -1,7 +1,7 @@
 // T-239 UI 小巧思：问候时段徽章 + 顶部柔光、底部导航选中弹跳与小圆点、空态星点闪烁、
 // 统计页「今天」呼吸光晕、设置页水印柔闪；全部为装饰性动效，不影响可读性/布局/点击，安卓适配不变。
 import { suite, test, finish, assert, eq } from './harness.mjs';
-import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, statTab } from './e2e.mjs';
+import { launchApp, tap, text, noOverflow, tapTargets, shot, seedRecords, rec, shanghaiNow, waitHash, statTab, settingsTab } from './e2e.mjs';
 
 const now = shanghaiNow();
 const SEED = [
@@ -150,9 +150,10 @@ try {
     await shot(page, 't239-stats-trend');
   });
 
-  await test('6', '设置页：头卡水印星标柔闪（settings-twinkle），不影响品牌文字', async () => {
+  await test('6', '关于页：头卡水印星标柔闪（settings-twinkle），不影响品牌文字', async () => {
     await tap(page, 'tab-settings');
     await waitHash(page, '#/settings');
+    await settingsTab(page, 'about');
     await page.locator('.settings-hero-mark .icon').first().waitFor({ state: 'visible' });
     const info = await page.evaluate(() => {
       const mark = document.querySelector('.settings-hero-mark .icon');

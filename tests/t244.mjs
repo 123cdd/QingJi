@@ -411,11 +411,22 @@ async function renderedFailures(page, theme, widthTag) {
   await take('stats-trend', ['.daily-days']);
 
   await goTab(page, 'settings', '#/settings');
-  await take('settings-top', ['.settings-hero']);
+  await take('settings-head', ['.settings-head']);
   await settingsTab(page, 'about');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator('.settings-hero').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await take('settings-about-hero', ['.settings-hero']);
+  await tap(page, 'help-open');
+  const helpSheet = page.locator('[data-testid="help-sheet"]');
+  await helpSheet.waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(150);
+  await take('settings-help', ['[data-testid="help-sheet"]']);
+  await tap(page, 'help-close');
+  await helpSheet.waitFor({ state: 'detached', timeout: 5000 });
   await page.locator('.about-brand').scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
-  await take('settings-about', ['.about-brand']);
+  await take('settings-about-brand', ['.about-brand']);
 
   await settingsTab(page, 'ledger');
   await tap(page, 'cat-open');
