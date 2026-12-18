@@ -1512,8 +1512,14 @@
         "文档与交付：README.md、DESIGN.md、scripts/build-apk.mjs 的安装说明、dist/INSTALL.md 同步为“本地优先 APK；仅天气联网，Open-Meteo + 大致定位；通知权限 POST_NOTIFICATIONS；不申请精确/后台定位与精确闹钟”，删除“完全离线/不申请网络权限/不联网/不申请 INTERNET”等虚假声明；README 列出 @capacitor/geolocation 与 @capacitor/local-notifications。最终用当前代码执行 npm run build:apk 产出最新 dist/qingji.apk 与 dist/INSTALL.md，APK 内含新原生 bundle。若实现者沙箱无法运行构建或浏览器测试，如实报告，lead 在验收前完成构建。",
         "质量：保持 T-251/252/253/254 全部功能与回归；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、server.mjs、package.json；只改 allowed_paths 内的文件；不 commit。"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T14:11:25.850Z",
+        "exitCode": 0,
+        "log": "runs/T-255-20261218-220912/verify.log",
+        "seconds": 133.1
+      }
     }
   ]
 }
