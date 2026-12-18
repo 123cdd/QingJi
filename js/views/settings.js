@@ -34,11 +34,13 @@
 //   - 账户弹层 [data-testid="accounts-sheet"] 关闭后约 120ms 内移出 DOM；每个 account-row 内恰好一个 <svg>。
 //   - 周期记账弹层 [data-testid="rules-sheet"] 与账户弹层同一个外壳（presentSheet）；空态文案「还没有周期规则」；
 //     表单 [data-testid="rule-dialog"] 由 openModal 打开（closeOnBackdrop: false），校验失败在表单内显示中文错误（rule-error）。
-//   - 页签（T-233）：头卡 [data-testid="profile"] 之下是 [data-testid="settings-tabs"]（role="tablist"），
-//     5 个按钮 settings-tab[data-tab] 顺序为 账本 / 偏好 / 安全 / 数据 / 关于；缺省「账本」。
-//     5 组卡片在挂载时一次构建（闭包 / sync 继续更新同一批节点），切页签只把当前组 replaceChildren 进 groupsHost（.settings-groups），
+//   - 页签（T-250 设置页视觉与信息架构重做）：紧凑页头 [data-testid="settings-head"] 之下是 [data-testid="settings-tabs"]（role="tablist"），
+//     4 个按钮 settings-tab[data-tab] 顺序为 账本 / 偏好 / 数据 / 关于；缺省「账本」。偏好页同时挂载「偏好」与「安全与提醒」两组，
+//     其余页签只显示自己的组；每个页签 aria-controls 列出它控制的全部组卡片 id（settings-group-<name>）。
+//     5 组卡片在挂载时一次构建（闭包 / sync 继续更新同一批节点），切页签只把当前页签的组 replaceChildren 进 groupsHost（.settings-groups），
 //     其余组留在内存里不进入 DOM；切换只改内部状态与 DOM（不写 hash、不 pushState），离开「账本」时收起展开着的分类编辑器。
-//     页签可用 ←/→/Home/End 键盘切换（roving tabindex）；当前页签带 .is-active 与 aria-selected="true"。
+//     页签可用 ←/→/Home/End 键盘切换（roving tabindex）；当前页签带 .is-active 与 aria-selected="true"；根节点 data-tab 表示当前页签，
+//     驱动页签下方装饰性水彩墨晕 .settings-wash 与页签墨色标记。大 Hero（品牌 + 概览）只在关于页挂载。
 import { h, clear, mountView, openModal, openHistoryLayer, openPicker, openDatePicker, openTimePicker, pickerTrigger, setPickerTrigger, formatDateText, closeAllModals, todayISO, formatMoney, setAmountText } from '../ui.js';
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
@@ -83,13 +85,12 @@ const FREQ_OPTIONS = [['daily', '每日'], ['weekly', '每周'], ['monthly', '�
 const WEEKDAY_TEXT = ['日', '一', '二', '三', '四', '五', '六'];
 // 规则行左侧色块的配色：按类型（与分类色一致：支出暖色、收入冷色、转账靛蓝）
 const RULE_KIND_COLORS = { expense: '#e8590c', income: '#1971c2', transfer: '#6366f1' };
-// 设置页页签（T-233）：顺序、data-tab 名与按钮文案；缺省停在「账本」
+// 设置页页签（T-250）：[data-tab, 按钮文案, 该页签挂载的分组名]；缺省停在「账本」
 const TABS = [
-  ['ledger', '账本'],
-  ['prefs', '偏好'],
-  ['security', '安全'],
-  ['data', '数据'],
-  ['about', '关于'],
+  ['ledger', '账本', ['ledger']],
+  ['prefs', '偏好', ['prefs', 'security']],
+  ['data', '数据', ['data']],
+  ['about', '关于', ['about']],
 ];
 // 同一路由内 ctx.refresh() 重新挂载前记下的当前页签（导入 / 清空后留在原页签）；路由切换或刷新页面不会设置它，
 // 所以切走再回来、刷新后都回到缺省「账本」。mount() 读取后立刻清空。
@@ -161,20 +162,25 @@ function lockIconNode(size = 20) {
   return svg;
 }
 
-// 应用图标：白色圆角方块 + 渐变小票图形（渐变 id 在页面内唯一：设置页同一时刻只挂载一份）
+// 应用图标（T-250）：浅色纸感 tile + 深墨手账本标记。全部自绘、显式填色：
+// 旧实现把 icon('add') 的白色描边塞进浅色 tile，图标被内层 stroke="currentColor" 覆盖成白字而看不见。
+// 渐变 id 在页面内唯一：设置页同一时刻只挂载一份。
 function logoSvg() {
-  const glyph = icon('add', { size: 24 })
-    .replace(/^<svg[^>]*>/, '')
-    .replace(/<\/svg>\s*$/, '');
   return (
     '<svg viewBox="0 0 48 48" width="52" height="52" aria-hidden="true" focusable="false">' +
     '<defs>' +
-    '<linearGradient id="qingji-logo-glyph" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#9333ea"/></linearGradient>' +
-    '<linearGradient id="qingji-logo-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e0e7ff"/></linearGradient>' +
+    '<linearGradient id="qingji-logo-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#efe3cd"/></linearGradient>' +
+    '<linearGradient id="qingji-logo-cover" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#342b21"/><stop offset="1" stop-color="#241c15"/></linearGradient>' +
     '</defs>' +
-    '<rect x="2" y="2" width="44" height="44" rx="14" fill="url(#qingji-logo-tile)"/>' +
-    '<rect x="2.5" y="2.5" width="43" height="43" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.75"/>' +
-    `<g transform="translate(12 12)" fill="none" stroke="url(#qingji-logo-glyph)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>` +
+    '<rect x="1" y="1" width="46" height="46" rx="13" fill="url(#qingji-logo-tile)"/>' +
+    '<rect x="1.75" y="1.75" width="44.5" height="44.5" rx="12.25" fill="none" stroke="#cbb894" stroke-width="1.1"/>' +
+    '<rect x="11.2" y="8.4" width="25.6" height="31.2" rx="3.6" fill="url(#qingji-logo-cover)"/>' +
+    '<path d="M11.2 12a3.6 3.6 0 0 1 3.6-3.6h1.8v31.2h-1.8a3.6 3.6 0 0 1-3.6-3.6z" fill="#1b140e"/>' +
+    '<circle cx="14.7" cy="14.2" r="0.85" fill="#e8d8bb"/><circle cx="14.7" cy="20" r="0.85" fill="#e8d8bb"/><circle cx="14.7" cy="25.8" r="0.85" fill="#e8d8bb"/>' +
+    '<rect x="18.6" y="14.6" width="12.6" height="9" rx="1.4" fill="#fbf3e3"/>' +
+    '<path d="M21 17.6h7.8M21 20.2h5" fill="none" stroke="#2b2219" stroke-width="1.35" stroke-linecap="round"/>' +
+    '<path d="M32.3 8.4h3v9.6l-1.5-1.35-1.5 1.35z" fill="#bf4638"/>' +
+    '<path d="M17.6 32.6h14.4M17.6 35.2h10.2" fill="none" stroke="#e8d8bb" stroke-width="1.25" stroke-linecap="round" opacity="0.78"/>' +
     '</svg>'
   );
 }
@@ -235,10 +241,11 @@ export function mount(container, ctx) {
   // 当前页签（T-233）：ledger / prefs / security / data / about；页签栏、分组卡片与 activateTab 见文件末尾「页签与挂载」
   let activeTab = null;
 
-  // ---------- 头卡 ----------
+  // ---------- 头卡（T-250：仅关于页；浅纸账页 + 深墨账本标记 + 朱红小印） ----------
 
   const heroMark = h('span', { class: 'settings-hero-mark', 'aria-hidden': 'true' });
   heroMark.innerHTML = icon('sparkles', { size: 160 });
+  const sealEl = h('span', { class: 'settings-hero-seal', 'aria-hidden': 'true' });
   const logoEl = h('span', { class: 'settings-logo', 'aria-hidden': 'true' });
   logoEl.innerHTML = logoSvg();
   const todayChipEl = h('span', { class: 'settings-hero-chip' });
@@ -252,6 +259,7 @@ export function mount(container, ctx) {
     'section',
     { class: 'settings-hero', 'data-testid': 'profile', 'aria-label': '概览' },
     heroMark,
+    sealEl,
     h(
       'div',
       { class: 'settings-brand' },
@@ -302,11 +310,12 @@ export function mount(container, ctx) {
     return h('div', { class: 'settings-row', 'data-testid': 'row' }, inner, block ? h('div', { class: 'settings-row-block' }, block) : null);
   }
 
-  function group(name, title, index, ...body) {
+  // 分组卡片：标题 + 一句说明（.settings-group-desc，T-250）+ 行/面板；--i 控制首屏错峰上浮
+  function group(name, title, desc, index, ...body) {
     const el = h(
       'section',
       { class: 'card settings-group', 'data-testid': 'group', 'data-name': name },
-      h('h2', { class: 'settings-group-title' }, title),
+      h('header', { class: 'settings-group-head' }, h('h2', { class: 'settings-group-title' }, title), h('p', { class: 'settings-group-desc' }, desc)),
       h('div', { class: 'settings-group-body' }, ...body),
     );
     vars(el, { '--i': String(index) });
@@ -2080,23 +2089,6 @@ export function mount(container, ctx) {
   });
   let helpSheet = null;
 
-  const aboutMark = h('span', { class: 'about-brand-mark', 'aria-hidden': 'true' });
-  aboutMark.innerHTML = icon('sparkles', { size: 140 });
-  const dataBarEl = h('div', { class: 'about-data-bar', 'aria-hidden': 'true' });
-  const legendEl = h('div', { class: 'about-data-legend' });
-  const aboutBlock = h(
-    'div',
-    { class: 'about-brand' },
-    aboutMark,
-    h('div', { class: 'about-brand-text' }, h('span', { class: 'about-brand-name' }, '轻记'), h('span', { class: 'about-brand-tag' }, '轻轻松松，记好每一笔')),
-    h(
-      'div',
-      { class: 'about-badges' },
-      ['可离线使用', '无需登录', '数据仅存本机'].map((text) => h('span', { class: 'about-badge' }, iconEl('check', { size: 14 }), text)),
-    ),
-    h('div', { class: 'about-data' }, h('div', { class: 'about-data-head' }, h('span', null, '本机数据构成'), h('span', { class: 'about-data-size', 'data-testid': 'about-data-size' })), dataBarEl, legendEl),
-  );
-
   function storageKind() {
     try {
       return window.__QINGJI_STORAGE_KIND__ || (window.__qingjiStorage && window.__qingjiStorage.kind) || 'local';
@@ -2147,30 +2139,9 @@ export function mount(container, ctx) {
     const nativeShell = storageKind() === 'native';
     versionSubEl.textContent = nativeShell ? '轻记 · 安卓应用' : '轻记 · 安卓记账 PWA';
     storageSubEl.textContent = nativeShell ? '数据仅保存在本机应用内' : '数据只保存在本机浏览器';
-    const { bytes, parts } = readStorage();
+    const { bytes } = readStorage();
     versionValueEl.textContent = `v${APP_VERSION}`;
     storageValueEl.textContent = storageSizeText(bytes);
-    clear(dataBarEl);
-    clear(legendEl);
-    const sizeEl = aboutBlock.querySelector('.about-data-size');
-    sizeEl.textContent = storageSizeText(bytes);
-    if (!parts) return;
-    const total = Math.max(1, parts.records + parts.categories + parts.other);
-    const segments = [
-      ['records', '记录', '#ffffff'],
-      ['categories', '分类', '#c4b5fd'],
-      ['other', '其他', '#fde68a'],
-    ];
-    for (const [key, label, color] of segments) {
-      const share = Math.max(1, Math.round((parts[key] / total) * 100));
-      const segment = h('span', { class: 'about-data-seg' });
-      segment.style.flexGrow = String(share);
-      segment.style.background = color;
-      dataBarEl.appendChild(segment);
-      const dot = h('i', { class: 'about-legend-dot' });
-      dot.style.background = color;
-      legendEl.appendChild(h('span', { class: 'about-legend-item' }, dot, `${label} ${share}%`));
-    }
   }
 
   // 帮助与说明弹层：关于页的「帮助与说明」行打开；复用 presentSheet（返回键 / 遮罩 / Escape 均可关闭，关闭后节点移除）
@@ -2206,7 +2177,7 @@ export function mount(container, ctx) {
         ),
         helpSection(
           '应用锁 PIN 忘记怎么办',
-          '应用锁 PIN 只保存加盐哈希，忘记后无法找回；轻记不保存明文，也不会上传到任何服务器。关闭应用锁需要在「安全」页输入当前 PIN；如果彻底忘记了 PIN，只能清除轻记的应用数据（会同时删除全部账本记录）后重新开始。',
+          '应用锁 PIN 只保存加盐哈希，忘记后无法找回；轻记不保存明文，也不会上传到任何服务器。关闭应用锁需要在「偏好」页的「安全与提醒」里输入当前 PIN；如果彻底忘记了 PIN，只能清除轻记的应用数据（会同时删除全部账本记录）后重新开始。',
         ),
       ),
     );
@@ -2518,26 +2489,53 @@ export function mount(container, ctx) {
 
   // ---------- 页签与挂载（T-233） ----------
 
+  // 外观预览（T-250）：纸张式小账本卡，两行示例金额真实使用支出/收入色；全部走主题 token，浅/深主题切换即时生效。
+  // 行用 data-testid="preview-row"（不叫 row，避免混进 t233 的「每行一个 svg」计数）。
+  const previewRow = ({ name, meta, amount, tone }) =>
+    h(
+      'div',
+      { class: 'settings-preview-row', 'data-testid': 'preview-row' },
+      h('span', { class: `settings-preview-dot is-${tone}`, 'aria-hidden': 'true' }),
+      h('span', { class: 'settings-preview-main' }, h('span', { class: 'settings-preview-name' }, name), h('span', { class: 'settings-preview-meta' }, meta)),
+      h('span', { class: `settings-preview-amount is-${tone}` }, amount),
+    );
+  const previewEl = h(
+    'div',
+    { class: 'settings-preview', 'data-testid': 'settings-preview' },
+    h('div', { class: 'settings-preview-head' }, h('span', { class: 'settings-preview-title' }, '外观预览'), h('span', { class: 'settings-preview-note' }, '示例账页 · 随主题切换')),
+    h(
+      'div',
+      { class: 'settings-preview-page' },
+      previewRow({ name: '午餐', meta: '今天 12:10 · 餐饮', amount: '−¥28.50', tone: 'expense' }),
+      previewRow({ name: '工资', meta: '本月 10 日 · 收入', amount: '+¥12,000.00', tone: 'income' }),
+      h('div', { class: 'settings-preview-foot' }, h('span', { class: 'settings-preview-foot-label' }, '本月结余'), h('span', { class: 'settings-preview-foot-value' }, '+¥11,971.50')),
+    ),
+  );
+
   // 头卡之下的 5 组卡片在挂载时一次构建：闭包、sync() 与各 render* 继续更新同一批节点；
-  // 同一时刻只有当前页签的那一组挂进 groupsHost（replaceChildren），其余组留在内存里、不在 DOM 中
+  // 同一时刻只挂载当前页签的分组（偏好页两组：prefs + security），其余组留在内存里、不在 DOM 中
   // （所以非当前页签的行与控件 count() === 0，而不是隐藏）。切页签只改内部状态与 DOM：不写 location.hash、不压 history，
   // 页面地址始终是 #/settings；路由重新挂载（切走再回来、刷新）时回到缺省页签「账本」。
   const groups = {
-    ledger: group('ledger', '账本', 0, bookRow, budgetRow, accountsRow, catRow, catBlock, rulesRow),
+    ledger: group('ledger', '账本', '账户、分类、预算与周期规则', 0, bookRow, budgetRow, accountsRow, catRow, catBlock, rulesRow),
     prefs: group(
       'prefs',
       '偏好',
+      '外观主题、货币单位与账页预览',
       1,
       row({ iconName: 'moon', tone: 'violet', title: '外观', sub: '浅色 / 深色 / 跟随系统', end: themeSelect }),
       row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
+      h('div', { class: 'settings-row-block settings-preview-block' }, previewEl),
     ),
-    security: group('security', '安全与提醒', 2, lockRow, reminderRow, reminderTimeRow),
-    data: group('data', '数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
-    about: group('about', '关于轻记', 4, versionRow, storageRow, helpRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
+    security: group('security', '安全与提醒', '应用锁与每日记账提醒设置', 2, lockRow, reminderRow, reminderTimeRow),
+    data: group('data', '数据', '导入导出、回收站与本机数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
+    about: group('about', '关于轻记', '版本信息、存储占用与使用帮助', 4, versionRow, storageRow, helpRow),
   };
   for (const [name, card] of Object.entries(groups)) card.id = `settings-group-${name}`;
   const groupsHost = h('div', { class: 'settings-groups' });
   const tabButtons = new Map();
+  // 装饰性水彩墨晕：由根节点 data-tab 切换色相（CSS 变量），放在内容之后、z-index 0，pointer-events: none 不拦点击
+  const washEl = h('div', { class: 'settings-wash', 'data-testid': 'settings-wash', 'aria-hidden': 'true' });
 
   // 紧凑页头（T-246）：所有页签共用，右侧显示当前页签名；大 Hero 只在「关于」页展开，其余页签任务区首屏靠上
   const headTabEl = h('span', { class: 'settings-head-tab' });
@@ -2561,7 +2559,7 @@ export function mount(container, ctx) {
   const tabBar = h(
     'div',
     { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分区', 'data-testid': 'settings-tabs' },
-    ...TABS.map(([name, label]) => {
+    ...TABS.map(([name, label, groupNames]) => {
       const button = h(
         'button',
         {
@@ -2571,7 +2569,7 @@ export function mount(container, ctx) {
           'data-testid': 'settings-tab',
           'data-tab': name,
           'aria-selected': 'false',
-          'aria-controls': `settings-group-${name}`,
+          'aria-controls': groupNames.map((groupName) => `settings-group-${groupName}`).join(' '),
           tabindex: '-1',
           onclick: () => activateTab(name, { instant: true }),
           onkeydown: (event) => onTabKeydown(event, name),
@@ -2586,12 +2584,15 @@ export function mount(container, ctx) {
   // 切到某个页签：把它的分组卡片挂进 groupsHost（replaceChildren 自动把上一张卡片移出 DOM），更新 .is-active / aria-selected。
   // instant 只影响进场动画：首屏进入保留卡片的错峰上浮（--i 的延迟），切页签与「导入 / 清空」后的重新挂载立即可见、不重播。
   function activateTab(name, { instant = false } = {}) {
-    if (!groups[name]) return;
-    if (name === activeTab && groupsHost.firstChild === groups[name]) return;
+    const tabDef = TABS.find(([tabName]) => tabName === name);
+    const cards = tabDef ? tabDef[2].map((groupName) => groups[groupName]) : [];
+    if (!tabDef || cards.length !== tabDef[2].length || cards.some((card) => !card)) return;
+    if (name === activeTab && groupsHost.firstChild === cards[0]) return;
     // 离开「账本」时收起展开着的分类编辑器：它占着一条历史记录（openHistoryLayer），留在内存里的卡片里会变成“按返回键没反应”
     if (activeTab === 'ledger' && name !== 'ledger') collapseEditor();
     activeTab = name;
-    headTabEl.textContent = (TABS.find(([tabName]) => tabName === name) || [name, name])[1];
+    viewEl.dataset.tab = name;
+    headTabEl.textContent = tabDef[1];
     for (const [tabName, button] of tabButtons) {
       const selected = tabName === name;
       button.classList.toggle('is-active', selected);
@@ -2601,20 +2602,25 @@ export function mount(container, ctx) {
     // 大 Hero 只在关于页显示：插在页签栏与任务卡片之间；切到其他页签时从 DOM 移除
     if (name === 'about') groupsHost.before(heroEl);
     else heroEl.remove();
-    const card = groups[name];
-    card.classList.toggle('is-instant', instant);
-    groupsHost.replaceChildren(card);
+    for (const card of cards) card.classList.toggle('is-instant', instant);
+    groupsHost.replaceChildren(...cards);
   }
 
   // ---------- 挂载 ----------
 
-  mountView(
-    container,
-    h('section', { class: 'page settings-page', 'data-testid': 'settings-view' }, headEl, tabBar, groupsHost),
+  // 根节点 data-tab 由 activateTab 维护；washEl 放在内容之后（z-index 0，内容 z-index 1），不参与点击命中
+  const viewEl = h(
+    'section',
+    { class: 'page settings-page', 'data-testid': 'settings-view', 'data-tab': 'ledger' },
+    headEl,
+    tabBar,
+    groupsHost,
+    washEl,
   );
+  mountView(container, viewEl);
   // 首屏与同一路由内重新挂载（ctx.refresh()，导入 / 清空后）时确定当前页签：刷新前记下的页签优先（pendingSettingsTab），
   // 否则回到缺省「账本」。路由切换不会设置 pendingSettingsTab，所以切走再回来、刷新页面都从「账本」开始。
-  const restoredTab = pendingSettingsTab && groups[pendingSettingsTab] ? pendingSettingsTab : null;
+  const restoredTab = pendingSettingsTab && TABS.some(([tabName]) => tabName === pendingSettingsTab) ? pendingSettingsTab : null;
   pendingSettingsTab = null;
   activateTab(restoredTab || 'ledger', { instant: restoredTab !== null });
   sync({ animate: false });

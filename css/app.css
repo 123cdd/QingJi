@@ -5548,312 +5548,6 @@ button:active:not(:disabled),
   background: var(--surface-2);
 }
 
-/* =====================================================================
-   设置页 2.0（T-216 · js/views/settings.js）
-   结构：品牌头卡 .settings-hero → 页签栏 .settings-tabs（5 个 .settings-tab：账本 / 偏好 / 安全 / 数据 / 关于）
-        → 分组卡片 .settings-group（同一时刻只挂载当前页签的一组；其余组不在 DOM 里）
-        → 每行 .settings-row（可点行为按钮 .settings-row-btn）：图标方块 .settings-row-icon
-          | 标题 / 副标题 | 右侧值 / 控件 / 箭头（箭头与对勾全部用 CSS 画，行内只有一个 <svg>）
-        → 行下方功能面板 .settings-row-block（预算 .budget-editor / 分类 .cat-panel / 导入 .import-panel / 关于 .about-brand）
-        → 账户弹层 .accounts-sheet（底部滑入，与明细页筛选弹层同款）+ 初始余额对话框 .account-dialog
-   动效：头卡高光扫过 + 水印漂浮、首屏卡片错峰上浮（--i；切页签与重新挂载用 .is-instant 立即可见）、数字 .pop、
-        图标选项错峰弹入、预算进度条增长、数据条生长
-   ===================================================================== */
-
-/* ---------- 品牌头卡（与统计页头卡同一套渐变 / 高光 / 水印） ---------- */
-.settings-hero {
-  --shadow-hero: 0 12px 32px rgba(79, 70, 229, 0.32);
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: calc(12px + var(--safe-top)) 16px 0;
-  padding: 18px 16px 16px;
-  border-radius: 24px;
-  color: #ffffff;
-  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
-    var(--hero-grad-primary);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), var(--shadow-hero);
-  animation: stats-rise-in 0.5s var(--ease) both;
-}
-
-[data-theme="dark"] .settings-hero,
-[data-theme="dark"] .about-brand {
-  --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .settings-hero,
-  :root:not([data-theme="light"]) .about-brand {
-    --shadow-hero: 0 14px 36px rgba(79, 70, 229, 0.5);
-  }
-}
-
-/* 进场后扫过一道高光 */
-.settings-hero::after,
-.about-brand::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -80%;
-  right: -80%;
-  z-index: 0;
-  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 58%);
-  transform: translateX(-60%);
-  pointer-events: none;
-  animation: stats-sheen 1.6s var(--ease) 0.4s 1 both;
-}
-
-.about-brand::after {
-  animation-delay: 0.7s;
-}
-
-/* 右下角的大水印（星形），缓慢漂浮 */
-.settings-hero-mark,
-.about-brand-mark {
-  position: absolute;
-  right: -22px;
-  bottom: -28px;
-  z-index: 0;
-  color: #ffffff;
-  opacity: 0.11;
-  line-height: 0;
-  pointer-events: none;
-  transform-origin: 80% 80%;
-  -webkit-mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
-  mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
-  animation: stats-mark-in 0.6s var(--ease) both, stats-mark-float 7s ease-in-out 0.6s infinite alternate;
-}
-
-.settings-hero-mark .icon {
-  width: 156px;
-  height: 156px;
-}
-
-.about-brand-mark .icon {
-  width: 140px;
-  height: 140px;
-}
-
-.settings-brand {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.settings-logo {
-  flex: none;
-  display: inline-flex;
-  line-height: 0;
-  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.22));
-  animation: list-pop-in 0.5s var(--ease) both;
-}
-
-.settings-logo svg {
-  display: block;
-}
-
-.settings-brand-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.settings-brand-name {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 1.2;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
-}
-
-.settings-brand-tag {
-  font-size: 13px;
-  color: #f0edff;
-}
-
-.settings-hero-chips {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.settings-hero-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  animation: list-pop-in 0.4s var(--ease) both;
-}
-
-.settings-hero-chip + .settings-hero-chip {
-  animation-delay: 60ms;
-}
-
-/* 三栏毛玻璃数字条 */
-.settings-hero-stats {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  animation: list-rise-in 0.5s var(--ease) 0.15s both;
-}
-
-.settings-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.settings-stat-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: #f0edff;
-  white-space: nowrap;
-}
-
-.settings-stat-value {
-  font-size: 16px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.settings-stat-value.is-negative {
-  color: #ffe4e6;
-}
-
-.settings-stat-value.is-positive {
-  color: #d1fae5;
-}
-
-.settings-divider {
-  width: 1px;
-  height: 30px;
-  background: rgba(255, 255, 255, 0.22);
-}
-
-/* 数字变化时弹一下 */
-.settings-hero .pop,
-.account-row-balance.pop {
-  animation: list-pop 0.46s var(--ease);
-}
-
-/* ---------- 页签栏（T-233：头卡之下，5 个等宽页签切分组卡片） ---------- */
-/* 分段胶囊：父容器 surface-2 底 + 4px 内边距，选中项浮起为 surface 底、primary 文字；容器与按钮都 ≥ 44px 可点高度 */
-.settings-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  margin: 12px 16px 0;
-  padding: 4px;
-  background: var(--surface-2);
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.settings-tab {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 46px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 0.12s var(--ease), background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
-}
-
-.settings-tab:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-
-.settings-tab.is-active,
-.settings-tab[aria-selected="true"] {
-  background: var(--surface);
-  color: var(--primary);
-  box-shadow: 0 2px 8px rgba(20, 24, 40, 0.12);
-}
-
-[data-theme="dark"] .settings-tab.is-active,
-[data-theme="dark"] .settings-tab[aria-selected="true"] {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .settings-tab.is-active,
-  :root:not([data-theme="light"]) .settings-tab[aria-selected="true"] {
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-  }
-}
-
-/* ---------- 分组卡片：错峰上浮 ---------- */
-.settings-group {
-  padding: 14px 0 6px;
-  overflow: hidden;
-  animation: stats-rise-in 0.5s var(--ease) both;
-  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
-}
-
-/* 切页签与“导入 / 清空”后的重新挂载：分组卡片立即可见，不重播进场动画（首屏进入仍保留错峰上浮） */
-.settings-group.is-instant {
-  animation: none;
-}
-
-.settings-group-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 16px 6px;
-  padding: 0;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: var(--muted);
-}
-
-.settings-group-title::before {
-  content: "";
-  flex: none;
-  width: 3px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--primary);
-}
-
 /* ---------- 行：图标方块 | 标题 / 副标题 | 值 / 控件 / 箭头 ---------- */
 .settings-row + .settings-row,
 .settings-row-block + .settings-row,
@@ -6484,158 +6178,6 @@ button:active:not(:disabled),
   flex: 1 1 130px;
   min-width: 0;
   padding: 0 12px;
-}
-
-/* ---------- 关于：品牌横幅 + 数据构成条 ---------- */
-.about-block {
-  padding-top: 0;
-}
-
-.about-brand {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 18px;
-  color: #ffffff;
-  background-image: radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 58%),
-    radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 45%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.22) 100%),
-    var(--hero-grad-primary);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(79, 70, 229, 0.28);
-  animation: list-rise-in 0.5s var(--ease) 0.35s both;
-}
-
-.about-brand-text {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.about-brand-name {
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-}
-
-.about-brand-tag {
-  font-size: 13px;
-  color: #f0edff;
-}
-
-.about-badges {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.about-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 26px;
-  padding: 0 10px 0 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.about-badge .icon {
-  width: 14px;
-  height: 14px;
-}
-
-.about-data {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-
-.about-data-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #f0edff;
-}
-
-.about-data-size {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.about-data-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.16);
-}
-
-.about-data-seg {
-  flex: 1 1 0;
-  min-width: 4px;
-  border-radius: 2px;
-  transform-origin: left center;
-  animation: about-seg-in 0.6s var(--ease) both;
-}
-
-.about-data-seg:nth-child(2) {
-  animation-delay: 0.1s;
-}
-
-.about-data-seg:nth-child(3) {
-  animation-delay: 0.2s;
-}
-
-.about-data-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12px;
-}
-
-.about-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #f0edff;
-}
-
-.about-legend-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-@keyframes about-seg-in {
-  from {
-    transform: scaleX(0);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
 }
 
 /* ---------- 账户管理弹层（底部滑入，与明细页筛选弹层同款） ---------- */
@@ -10122,7 +9664,793 @@ html.has-lock body {
   color: var(--text-2);
 }
 
-/* 关于页品牌卡：为底部固定导航留出滚动边距，scrollIntoView / 返回定位时卡片底部（数据构成图例）不被底栏遮住 */
-.about-brand {
-  scroll-margin-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+/* =====================================================================
+   设置页视觉重做（T-250 · js/views/settings.js）
+   方向：记账本内页 / 纸质账页。把原先“紫色大 Hero + 胶囊页签 + 40px 圆角图标块”的仪表盘感，
+   换成：紧凑页头 + 墨线纸感页签（选中带墨色下划线）+ 页签下方向下渐淡的水彩墨晕 .settings-wash
+        + 纸页卡片（标题 + 一句说明 .settings-group-desc）+ 30px 紧凑图标块 + 更紧凑的账页行；
+   大 Hero 只保留在「关于」页：暖白纸面 + 深墨手账本 logo + 朱红小印 + 概览数字，深色主题改为暖炭纸面；
+   偏好页新增纸张式「外观预览」.settings-preview，全部用主题 token，浅/深切换即时生效。
+   说明：本段追加在文件末尾，覆写上方 2.0 版本的设置页样式（行/按钮/面板等通用结构仍是 2.0 的）；
+  旧 2.0 的紫色 Hero、胶囊页签、分组标题与 .about-brand 样式已在 T-250 中删除，这里只保留新视觉与覆盖规则。
+   ===================================================================== */
+
+/* 固定底栏会盖住视口底部：统一让 scrollIntoView / 键盘聚焦滚动给底栏留出 scroll-padding，
+   避免滚动定位（含安卓上聚焦末行控件）把目标停在固定 Tab 栏下面。 */
+html {
+  scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+}
+
+/* ---------- 页面骨架：内容层抬到墨晕之上；根节点 data-tab 切换页签墨色与墨晕色相 ---------- */
+.settings-page {
+  position: relative;
+  isolation: isolate;
+  padding-bottom: 16px;
+  --tab-ink: #3346b8;
+  --wash-a: #3f5bd9;
+  --wash-b: #7a6cf0;
+}
+
+.settings-page[data-tab="ledger"] {
+  --tab-ink: #3346b8;
+  --wash-a: #4c63c9;
+  --wash-b: #7d79d6;
+}
+
+.settings-page[data-tab="prefs"] {
+  --tab-ink: #9b3358;
+  --wash-a: #b45e7f;
+  --wash-b: #d9816b;
+}
+
+.settings-page[data-tab="data"] {
+  --tab-ink: #8a5a0a;
+  --wash-a: #a87b2e;
+  --wash-b: #cfa055;
+}
+
+.settings-page[data-tab="about"] {
+  --tab-ink: #0f6b5c;
+  --wash-a: #2f8474;
+  --wash-b: #5a9f8d;
+}
+
+[data-theme="dark"] .settings-page[data-tab="ledger"] {
+  --tab-ink: #9aa8ff;
+}
+
+[data-theme="dark"] .settings-page[data-tab="prefs"] {
+  --tab-ink: #ffb0c4;
+}
+
+[data-theme="dark"] .settings-page[data-tab="data"] {
+  --tab-ink: #f2c879;
+}
+
+[data-theme="dark"] .settings-page[data-tab="about"] {
+  --tab-ink: #7fe0c8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-page[data-tab="ledger"] {
+    --tab-ink: #9aa8ff;
+  }
+
+  :root:not([data-theme="light"]) .settings-page[data-tab="prefs"] {
+    --tab-ink: #ffb0c4;
+  }
+
+  :root:not([data-theme="light"]) .settings-page[data-tab="data"] {
+    --tab-ink: #f2c879;
+  }
+
+  :root:not([data-theme="light"]) .settings-page[data-tab="about"] {
+    --tab-ink: #7fe0c8;
+  }
+}
+
+/* 页头 / 页签 / 卡片 / Hero 都在墨晕之上；墨晕在 DOM 末尾、z-index 0 */
+.settings-page > .settings-head,
+.settings-page > .settings-tabs,
+.settings-page > .settings-groups,
+.settings-page > .settings-hero {
+  position: relative;
+  z-index: 1;
+}
+
+/* 水彩墨晕：从页面顶部（页头背后）淡入，绕过墨线页签与纸页卡片，向下渐淡；不拦点击、不撑宽页面 */
+.settings-wash {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  height: 420px;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--bg) 88%, var(--wash-a) 12%);
+  background-image:
+    radial-gradient(115% 62% at 4% -2%, color-mix(in srgb, var(--wash-a) 30%, transparent) 0%, color-mix(in srgb, var(--wash-a) 0%, transparent) 68%),
+    radial-gradient(92% 60% at 98% 8%, color-mix(in srgb, var(--wash-b) 26%, transparent) 0%, color-mix(in srgb, var(--wash-b) 0%, transparent) 64%),
+    linear-gradient(180deg, color-mix(in srgb, var(--wash-a) 0%, transparent) 0%, color-mix(in srgb, var(--wash-a) 17%, transparent) 14%, color-mix(in srgb, var(--wash-a) 15%, transparent) 48%, color-mix(in srgb, var(--wash-a) 0%, transparent) 94%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 100%);
+}
+
+/* ---------- 紧凑页头右侧页签索引：小圆点墨色提示 + 纸面小签 ---------- */
+.settings-page .settings-head-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+}
+
+.settings-page .settings-head-tab::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tab-ink);
+}
+
+/* ---------- 关于页品牌头卡：暖白纸账页 + 深墨账本 logo + 朱红小印 + 概览数字 ---------- */
+.settings-hero {
+  /* 浅色：暖白纸面 + 深墨字（所有文字色均为实色，保证实际渲染对比度） */
+  --hero-paper: #fbf6ea;
+  --hero-paper-2: #f1e7d4;
+  --hero-ink: #1c1814;
+  --hero-ink-2: #5b5142;
+  --hero-line: rgba(92, 72, 40, 0.10);
+  --hero-rule: rgba(92, 72, 40, 0.17);
+  --hero-spine: #1f7a6b;
+  --hero-chip-bg: rgba(66, 50, 26, 0.07);
+  --hero-chip-ring: rgba(66, 50, 26, 0.15);
+  --hero-stat-bg: rgba(255, 253, 247, 0.58);
+  --hero-stat-ring: rgba(92, 72, 40, 0.15);
+  --hero-accent: #1f7a6b;
+  --hero-negative: #9a262d;
+  --hero-positive: #0b6236;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: calc(12px + var(--safe-top)) 16px 0;
+  padding: 15px 16px 13px 20px;
+  border-radius: 16px;
+  color: var(--hero-ink);
+  background-color: var(--hero-paper);
+  background-image:
+    linear-gradient(90deg, var(--hero-spine) 0, var(--hero-spine) 4px, transparent 4px),
+    radial-gradient(120% 90% at 100% 0%, rgba(31, 122, 107, 0.10), rgba(31, 122, 107, 0) 62%),
+    repeating-linear-gradient(180deg, transparent 0 25px, var(--hero-line) 25px 26px),
+    linear-gradient(180deg, var(--hero-paper) 0%, var(--hero-paper-2) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 0 0 1px rgba(92, 72, 40, 0.14),
+    0 8px 22px rgba(48, 36, 18, 0.10);
+  animation: settings-paper-in 0.34s var(--ease) both;
+}
+
+[data-theme="dark"] .settings-hero {
+  --hero-paper: #201d22;
+  --hero-paper-2: #161419;
+  --hero-ink: #f6f0e4;
+  --hero-ink-2: #c9bfae;
+  --hero-line: rgba(255, 240, 215, 0.07);
+  --hero-rule: rgba(255, 240, 215, 0.12);
+  --hero-spine: #3f8f80;
+  --hero-chip-bg: rgba(255, 240, 215, 0.09);
+  --hero-chip-ring: rgba(255, 240, 215, 0.16);
+  --hero-stat-bg: rgba(255, 248, 235, 0.06);
+  --hero-stat-ring: rgba(255, 240, 215, 0.14);
+  --hero-accent: #78d5c0;
+  --hero-negative: #ffb3b6;
+  --hero-positive: #8fe6bb;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 0 1px rgba(255, 240, 215, 0.10),
+    0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-hero {
+    --hero-paper: #201d22;
+    --hero-paper-2: #161419;
+    --hero-ink: #f6f0e4;
+    --hero-ink-2: #c9bfae;
+    --hero-line: rgba(255, 240, 215, 0.07);
+    --hero-rule: rgba(255, 240, 215, 0.12);
+    --hero-spine: #3f8f80;
+    --hero-chip-bg: rgba(255, 240, 215, 0.09);
+    --hero-chip-ring: rgba(255, 240, 215, 0.16);
+    --hero-stat-bg: rgba(255, 248, 235, 0.06);
+    --hero-stat-ring: rgba(255, 240, 215, 0.14);
+    --hero-accent: #78d5c0;
+    --hero-negative: #ffb3b6;
+    --hero-positive: #8fe6bb;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      inset 0 0 0 1px rgba(255, 240, 215, 0.10),
+      0 10px 26px rgba(0, 0, 0, 0.42);
+  }
+}
+
+/* 兜底：不渲染扫光伪元素（旧 2.0 的 .settings-hero::after 已随旧样式一起移除） */
+.settings-hero::after {
+  content: none;
+  display: none;
+  animation: none;
+}
+
+@keyframes settings-paper-in {
+  from {
+    transform: translateY(10px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* 右上角朱红小印（装饰；文字用伪元素，不进入文本节点与可读性测量） */
+.settings-hero-seal {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: #b23a2c;
+  box-shadow: inset 0 0 0 1.5px rgba(253, 243, 227, 0.55), 0 2px 6px rgba(80, 20, 12, 0.22);
+  transform: rotate(4deg);
+  pointer-events: none;
+}
+
+.settings-hero-seal::after {
+  content: "记";
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fdf3e3;
+}
+
+/* 右下角星形水印：克制、低透明度；柔闪动画 settings-twinkle 由文件下方 T-239 段落在 .icon 上定义 */
+.settings-hero-mark {
+  position: absolute;
+  right: -20px;
+  bottom: -24px;
+  z-index: 0;
+  color: var(--hero-accent);
+  opacity: 0.11;
+  line-height: 0;
+  pointer-events: none;
+  transform-origin: 80% 80%;
+  -webkit-mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  mask-image: radial-gradient(closest-side, #000 48%, rgba(0, 0, 0, 0) 100%);
+  animation: stats-mark-in 0.6s var(--ease) both, stats-mark-float 7s ease-in-out 0.6s infinite alternate;
+}
+
+.settings-hero-mark .icon {
+  width: 132px;
+  height: 132px;
+}
+
+.settings-brand {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 34px;
+}
+
+/* 应用图标：浅色纸感 tile + 深墨账本（tile 与图形都画在 logoSvg 里；这里只定尺寸，不加滤镜/透明度动画） */
+.settings-logo {
+  flex: none;
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  line-height: 0;
+  filter: none;
+  animation: none;
+}
+
+.settings-logo svg {
+  display: block;
+  width: 48px;
+  height: 48px;
+}
+
+.settings-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.settings-brand-name {
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: var(--hero-ink);
+  text-shadow: none;
+}
+
+.settings-brand-tag {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--hero-ink-2);
+}
+
+.settings-hero-chips {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--hero-chip-bg);
+  box-shadow: inset 0 0 0 1px var(--hero-chip-ring);
+  color: var(--hero-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: none;
+}
+
+.settings-hero-chip + .settings-hero-chip {
+  animation-delay: 0s;
+}
+
+.settings-hero-stats {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--hero-stat-bg);
+  box-shadow: inset 0 0 0 1px var(--hero-stat-ring);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: none;
+}
+
+.settings-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.settings-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hero-ink-2);
+  white-space: nowrap;
+}
+
+.settings-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--hero-ink);
+  overflow-wrap: anywhere;
+}
+
+.settings-stat-value.is-negative {
+  color: var(--hero-negative);
+}
+
+.settings-stat-value.is-positive {
+  color: var(--hero-positive);
+}
+
+.settings-divider {
+  width: 1px;
+  height: 28px;
+  background: var(--hero-rule);
+}
+
+.settings-hero .pop,
+.account-row-balance.pop {
+  animation: list-pop 0.46s var(--ease);
+}
+
+@media (max-width: 360px) {
+  .settings-hero-stats {
+    gap: 8px;
+    padding: 9px 10px;
+  }
+}
+
+/* ---------- 墨线纸感页签栏（替代 2.0 的大胶囊）：选中项淡彩底 + 墨色下划线 ---------- */
+.settings-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  margin: 10px 16px 0;
+  padding: 3px 4px 0;
+  background: var(--surface);
+  border-radius: 13px 13px 8px 8px;
+  box-shadow: inset 0 0 0 1px var(--border), 0 5px 14px rgba(20, 24, 40, 0.05);
+}
+
+.settings-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 4px 5px;
+  border: 0;
+  border-radius: 10px 10px 6px 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.settings-page .settings-tab:focus-visible {
+  outline: 2px solid var(--tab-ink);
+  outline-offset: -3px;
+  border-radius: 8px;
+}
+
+.settings-tab::after {
+  content: "";
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--tab-ink);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.settings-page .settings-tab.is-active,
+.settings-page .settings-tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--tab-ink) 11%, var(--surface));
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+[data-theme="dark"] .settings-page .settings-tab.is-active,
+[data-theme="dark"] .settings-page .settings-tab[aria-selected="true"] {
+  box-shadow: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-page .settings-tab.is-active,
+  :root:not([data-theme="light"]) .settings-page .settings-tab[aria-selected="true"] {
+    box-shadow: none;
+  }
+}
+
+.settings-page .settings-tab.is-active::after,
+.settings-page .settings-tab[aria-selected="true"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+/* ---------- 纸页卡片 + 分组说明（5 组各有 .settings-group-desc）---------- */
+.settings-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.settings-page .settings-group {
+  margin: 0 16px;
+  padding: 13px 0 7px;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(20, 24, 40, 0.04), 0 6px 18px rgba(20, 24, 40, 0.06);
+  animation: stats-rise-in 0.5s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+
+[data-theme="dark"] .settings-page .settings-group {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-page .settings-group {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.32);
+  }
+}
+
+.settings-page .settings-group.is-instant {
+  animation: none;
+}
+
+.settings-page .settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 2px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.settings-page .settings-group-title::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--group-ink, var(--primary));
+}
+
+.settings-group[data-name="ledger"] {
+  --group-ink: #3346b8;
+}
+
+.settings-group[data-name="prefs"] {
+  --group-ink: #9b3358;
+}
+
+.settings-group[data-name="security"] {
+  --group-ink: #b2452f;
+}
+
+.settings-group[data-name="data"] {
+  --group-ink: #8a5a0a;
+}
+
+.settings-group[data-name="about"] {
+  --group-ink: #0f6b5c;
+}
+
+[data-theme="dark"] .settings-group[data-name="ledger"] {
+  --group-ink: #9aa8ff;
+}
+
+[data-theme="dark"] .settings-group[data-name="prefs"] {
+  --group-ink: #ffb0c4;
+}
+
+[data-theme="dark"] .settings-group[data-name="security"] {
+  --group-ink: #ffb198;
+}
+
+[data-theme="dark"] .settings-group[data-name="data"] {
+  --group-ink: #f2c879;
+}
+
+[data-theme="dark"] .settings-group[data-name="about"] {
+  --group-ink: #7fe0c8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .settings-group[data-name="ledger"] {
+    --group-ink: #9aa8ff;
+  }
+
+  :root:not([data-theme="light"]) .settings-group[data-name="prefs"] {
+    --group-ink: #ffb0c4;
+  }
+
+  :root:not([data-theme="light"]) .settings-group[data-name="security"] {
+    --group-ink: #ffb198;
+  }
+
+  :root:not([data-theme="light"]) .settings-group[data-name="data"] {
+    --group-ink: #f2c879;
+  }
+
+  :root:not([data-theme="light"]) .settings-group[data-name="about"] {
+    --group-ink: #7fe0c8;
+  }
+}
+
+.settings-group-head {
+  display: block;
+}
+
+.settings-group-desc {
+  margin: 0 14px 9px 25px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* ---------- 行更紧凑：30px 图标块（T-250 要求 24–34px）+ 56px 行高 ---------- */
+.settings-row-inner {
+  min-height: 56px;
+  gap: 10px;
+  padding: 7px 14px;
+}
+
+.settings-row-icon,
+.account-row-icon,
+.account-dialog-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.settings-row-icon .icon,
+.account-row-icon .icon,
+.account-dialog-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.settings-row-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-row-sub {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.settings-row-block {
+  padding: 0 14px 12px;
+}
+
+/* ---------- 偏好页：纸张式外观预览（示例账页，浅/深主题即时切换）---------- */
+.settings-preview-block {
+  padding-top: 2px;
+}
+
+.settings-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 9px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background-color: var(--surface-2);
+  background-image: none;
+  color: var(--text);
+}
+
+.settings-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.settings-preview-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-2);
+}
+
+.settings-preview-note {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.settings-preview-page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.settings-preview-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+.settings-preview-dot.is-expense {
+  background: var(--expense);
+}
+
+.settings-preview-dot.is-income {
+  background: var(--income);
+}
+
+.settings-preview-main {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.settings-preview-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-preview-meta {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.settings-preview-amount {
+  flex: none;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.settings-preview-amount.is-expense {
+  color: var(--expense);
+}
+
+.settings-preview-amount.is-income {
+  color: var(--income);
+}
+
+.settings-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 0;
+}
+
+.settings-preview-foot-label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.settings-preview-foot-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
