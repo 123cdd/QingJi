@@ -8907,6 +8907,17 @@ html.has-lock body {
   overflow-wrap: anywhere;
 }
 
+/* T-253：天气文案句（无缓存 / 加载中先不显示天气前缀，成功后原位补上） */
+.home-tip-copy {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .home-tip-diff,
 .home-tip-week {
   margin: 4px 0 0;

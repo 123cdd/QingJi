@@ -12,6 +12,7 @@ import { icon, iconEl, categoryIconName } from '../icons.js';
 import { formatAmount, formatMoney, parseAmount } from '../money.js';
 import { accountBalances, budgetProgress, monthKey, monthReport } from '../stats.js';
 import { buildTipSnapshot, dailyBaseForBudget, weeklyBaseSummary } from '../tips.js';
+import { buildTipCopy, loadWeatherForDate, readWeatherDay } from '../weather.js';
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
@@ -468,6 +469,8 @@ export function mount(container, ctx) {
   const goalCents = store.getMonthGoal(monthText);
   let tipCard = null;
   let budgetCard;
+  let weatherStart = null;
+  let disposed = false;
   if (budgetCents > 0) {
     const progress = budgetProgress(monthRecords, { year: ym.year, month: ym.month, budgetCents, today });
     // 月预算卡的日均随目标与已花实时重算（T-251）
@@ -506,6 +509,7 @@ export function mount(container, ctx) {
 
     // 今日提示：有预算且提示启用时显示；当天快照只构建一次并保存，之后支出 / 切换页面都不重算
     if (store.getTipSettings().enabled) {
+      const tipSettings = store.getTipSettings();
       let snapshot = store.getTipDay(today);
       if (!snapshot) {
         snapshot = buildTipSnapshot({
@@ -523,6 +527,39 @@ export function mount(container, ctx) {
         : snapshot.percent < 0
           ? `比平常少 ${Math.abs(snapshot.percent)}%`
           : '和平常一样';
+      // T-253：天气只改文案前缀，不参与快照 / 随机金额。同一本地日期已有缓存时直接展示，不再请求；
+      // 当天已失败（未缓存成功结果）时也不自动重试，等用户在设置里重新打开天气开关。
+      let weatherCode = null;
+      const cachedWeather = tipSettings.weather ? readWeatherDay(today) : null;
+      if (cachedWeather && cachedWeather.status === 'ok') weatherCode = Number(cachedWeather.weatherCode);
+      const tipCopyEl = h(
+        'p',
+        { class: 'home-tip-copy', 'data-testid': 'home-tip-copy' },
+        buildTipCopy({ tipCents: snapshot.tipCents, percent: snapshot.percent, weatherCode, currency }),
+      );
+      if (tipSettings.weather && !cachedWeather) {
+        weatherStart = async () => {
+          const result = await loadWeatherForDate(today);
+          if (result.status === 'denied') {
+            // 定位被拒：持久化关闭天气提示，不自动再次申请；用户重新勾选开关才算手动重试。
+            try {
+              if (store.getTipSettings().weather) store.setTipSettings({ weather: false });
+            } catch {
+              // 设置写入失败时不打断页面；下次进入首页会重新按现设置处理。
+            }
+            return;
+          }
+          if (result.status === 'ok' && !disposed && store.getTipSettings().weather) {
+            // 加载中先显示无天气版；成功后原位替换，不重建卡片、不改快照。
+            tipCopyEl.textContent = buildTipCopy({
+              tipCents: snapshot.tipCents,
+              percent: snapshot.percent,
+              weatherCode: result.code,
+              currency,
+            });
+          }
+        };
+      }
       // T-252：今日预留（不扣池余额，只提高今日可花上限）与弹性额度池
       const reservedCents = store.getTipUse(today);
       const tipPool = store.getTipPool();
@@ -589,6 +626,7 @@ export function mount(container, ctx) {
           { class: 'home-tip-amount' },
           `今天可以花 ${formatMoney(snapshot.tipCents, currency)}`,
         ),
+        tipCopyEl,
         h(
           'p',
           { class: 'home-tip-diff' },
@@ -643,9 +681,10 @@ export function mount(container, ctx) {
   }
 
   ui.mountView(container, h('section', { class: 'page home', 'data-testid': 'home' }, header, hero, todayCard, quick, recentCard, accountsCard, weekCard, budgetCard, tipCard));
+  if (weatherStart) weatherStart().catch(() => {});
   return {
     unmount() {
-      // 首页没有对话框、定时器或 store 订阅，无需清理
+      disposed = true;
     },
   };
 }

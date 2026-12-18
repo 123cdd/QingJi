@@ -48,6 +48,7 @@ import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
 import { DEFAULT_BOOK_ID, createStore } from '../store.js';
 import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder } from '../reminders.js';
 import { dailyBaseForBudget, monthCapForBudget } from '../tips.js';
+import { clearWeatherFailure } from '../weather.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
 // 展示在“关于”里的版本号（与 manifest 一致，由实现者同步维护）
@@ -2300,6 +2301,26 @@ export function mount(container, ctx) {
   const reminderRow = row({ iconName: 'calendar', tone: 'primary', title: '每日提醒', sub: '到点提醒你记下今天的账', end: reminderToggle });
   const reminderTimeRow = row({ iconName: 'repeat', tone: 'violet', title: '提醒时间', sub: '提醒关闭时不可用', end: reminderTime });
 
+  // 首页提示（T-253）：开关放在同一「安全与提醒」组里，不新增页签或分组
+  const tipEnabledToggle = h('input', {
+    type: 'checkbox',
+    class: 'switch-input',
+    id: 'settings-tip-enabled',
+    'data-testid': 'tip-enabled',
+    'aria-label': '每日预算提示',
+    onchange: () => onTipEnabledToggle(),
+  });
+  const tipWeatherToggle = h('input', {
+    type: 'checkbox',
+    class: 'switch-input',
+    id: 'settings-tip-weather',
+    'data-testid': 'tip-weather',
+    'aria-label': '天气与大致定位',
+    onchange: () => onTipWeatherToggle(),
+  });
+  const tipEnabledRow = row({ iconName: 'sparkles', tone: 'primary', title: '每日预算提示', sub: '在首页显示今天可以花的金额与比较', end: tipEnabledToggle });
+  const tipWeatherRow = row({ iconName: 'sun', tone: 'amber', title: '天气与大致定位', sub: '按天气调整提示文案，使用大致位置与 Open-Meteo', end: tipWeatherToggle });
+
   function renderSecurity() {
     const lock = store.getLock();
     lockSubEl.textContent = `安全锁 · ${lock ? '已开启' : '未开启'}`;
@@ -2310,6 +2331,22 @@ export function mount(container, ctx) {
     setPickerTrigger(reminderTime, time, time);
     reminderTime.disabled = !reminder.enabled;
     reminderTimeRow.classList.toggle('is-muted', !reminder.enabled);
+    const tipSettings = store.getTipSettings();
+    tipEnabledToggle.checked = tipSettings.enabled;
+    tipWeatherToggle.checked = tipSettings.weather;
+  }
+
+  function onTipEnabledToggle() {
+    store.setTipSettings({ enabled: tipEnabledToggle.checked });
+    renderSecurity();
+  }
+
+  function onTipWeatherToggle() {
+    const enabled = tipWeatherToggle.checked;
+    store.setTipSettings({ weather: enabled });
+    // 重新开启视为手动重试：只清掉当天的失败记录，已成功的当天天气缓存继续复用。
+    if (enabled) clearWeatherFailure(todayISO());
+    renderSecurity();
   }
 
   async function onReminderToggle() {
@@ -2599,7 +2636,7 @@ export function mount(container, ctx) {
       row({ iconName: 'cash', tone: 'emerald', title: '货币单位', sub: '金额前的符号，全站生效', end: currencySelect }),
       h('div', { class: 'settings-row-block settings-preview-block' }, previewEl),
     ),
-    security: group('security', '安全与提醒', '应用锁与每日记账提醒设置', 2, lockRow, reminderRow, reminderTimeRow),
+    security: group('security', '安全与提醒', '应用锁、每日提醒与首页提示设置', 2, lockRow, reminderRow, reminderTimeRow, tipEnabledRow, tipWeatherRow),
     data: group('data', '数据', '导入导出、回收站与本机数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
     about: group('about', '关于轻记', '版本信息、存储占用与使用帮助', 4, versionRow, storageRow, helpRow),
   };
