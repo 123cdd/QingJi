@@ -278,7 +278,7 @@ await test('1', '首次有预算时请求大致定位并拉取 Open-Meteo 当前
     eq(url.searchParams.get('longitude'), '121.48', '经度应保留两位小数');
     const current = (url.searchParams.get('current') || '').split(',').map((s) => s.trim());
     assert(current.includes('weather_code'), 'current 应请求 weather_code');
-    eq(await p.evaluate(() => window.__weather.other), [], '实现不得请求天气接口以外的联网地址');
+    assert((await p.evaluate(() => window.__weather.other.length)) === 0, '实现不得请求天气接口以外的联网地址');
     await noOverflow(p, 'T-253 首页');
     app.noErrors('T-253 首次天气');
   } finally {
