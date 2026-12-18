@@ -208,3 +208,13 @@
 
 - 落盘时机：可见期间连续修改由门面防抖 ≤ 30ms 自动合并落盘；页面隐藏 / 卸载时（`visibilitychange → hidden`、`pagehide`、`beforeunload`）`js/app.js` 立即 `storage.flush()`；启动时 `createAppStorage()` 先等数据加载完再交给 store（`__QINGJI_STORAGE_KIND__` 在同步阶段就写好，早于 `load` 事件）。`__qingjiStorage.flush` 会等待本页创建过的所有存储实例落盘（测试在 reload 后先 `createAppStorage()` 再建临时实例的场景下也能刷到应用自己的存储）。
 - 已知边界（不在 T-230 范围）：`js/views/settings.js` 的「存储占用 / 数据构成」仍直接读 `window.localStorage['qingji.v1']`，async / native 模式下会显示 0 B（T-230 的 allowed_paths 不含该文件，留待后续卡改为经门面统计）；`index.html` 首屏主题预读也直接读 `localStorage['qingji.v1']`（async / native 下退回默认主题，待后续改为读 `__QINGJI_STORAGE_KIND__` 时跳过）；`sw.js` 预缓存清单未含 `js/storage.js`（由后续缓存版本更新覆盖）。
+
+## 9. 原生权限、原生桥与本地优先交付（T-255）
+
+- 权限清单（android/app/src/main/AndroidManifest.xml）：声明 INTERNET 与 ACCESS_COARSE_LOCATION；不声明 ACCESS_FINE_LOCATION / ACCESS_BACKGROUND_LOCATION。@capacitor/local-notifications 插件合并进来的 SCHEDULE_EXACT_ALARM 用 tools:node="remove" 移除；POST_NOTIFICATIONS 由插件 manifest 合并。最终 APK 只允许 INTERNET、ACCESS_COARSE_LOCATION、POST_NOTIFICATIONS 以及插件必需的非敏感权限，不得出现精确/后台定位或 SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM。
+- 原生定位：native/geo.js 用 @capacitor/geolocation 的 checkPermissions / requestPermissions / getCurrentPosition，permissions:['coarseLocation']，enableHighAccuracy:false，timeout 8 秒；getCoarsePosition() 先检查、必要时申请，拒绝抛 code=1 的错误。js/weather.js 只在 window.Capacitor?.isNativePlatform?.() === true && window.androidBridge 时动态 import('./geo.js')，浏览器仍用 navigator.geolocation；T-253 的按天缓存与静默降级不变。
+- 原生通知：js/reminders.js 在 native 壳动态 import('./notifications.js') 并调用 T-254 的 syncNativeNotifications / requestNativeNotificationPermission；记住 reminder / tipSettings / budgetCents 三份状态，设置开关、时间、预算变化（settings reconcile / app scheduleReminders）都经 syncNativeDailyNotifications 重排。记账提醒 id 1001、每日预算提示 id 1002、isExactNotification:false、allowWhileIdle:true 与既有文案保持；没有原生壳时仍走原来的 Service Worker / Cache Storage / Notification 路径。
+- 启动：app.js 的 scheduleReminders() 在启动时恢复已开启的每日记账提醒、每日预算提示（有当月预算时）；首页首次授权仍是先定位（如需要）再通知。
+- 构建：scripts/build-www.mjs 放行且只放行 api.open-meteo.com 这个外部域名，用 esbuild 把 native/notifications.js 打成 www/js/notifications.js，把 native/geo.js 打成 www/js/geo.js；计数与日志含新增文件。sw.js 的 PRECACHE 补齐 js/tips.js、js/weather.js、js/views/home.js、js/icons.js、js/storage.js 等全部 js/ 运行时模块（共 19 个）。
+- 文档口径：README.md、DESIGN.md、dist/INSTALL.md 与 scripts/build-apk.mjs 安装说明统一为「本地优先 APK；账目/预算/设置只存本机（Capacitor Preferences）；仅每日预算提示的天气文案会联网 Open-Meteo；使用大致定位（ACCESS_COARSE_LOCATION），不申请精确/后台定位与精确闹钟；通知权限 POST_NOTIFICATIONS」。README 的依赖列出 @capacitor/geolocation 与 @capacitor/local-notifications。build-apk 的合并权限自检会读 merged manifest 拒绝 FINE/BACKGROUND/精确闹钟。
+- 关于/帮助：设置页保持 4 页签、5 分组；关于页说明「不是催你省钱」的产品理念，帮助弹层补充每日预算提示、月储蓄目标、弹性额度、月宽限上限 109%、Open-Meteo、大致定位、后台定位、精确闹钟、通知权限与本机数据口径。

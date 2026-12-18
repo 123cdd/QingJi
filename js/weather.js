@@ -93,7 +93,22 @@ export function clearWeatherFailure(date) {
   }
 }
 
+function isNativeShell() {
+  try {
+    return typeof window !== 'undefined'
+      && window.Capacitor?.isNativePlatform?.() === true
+      && Boolean(window.androidBridge);
+  } catch {
+    return false;
+  }
+}
+
 function requestCoarsePosition() {
+  if (isNativeShell()) {
+    // T-255：安卓原生壳里用 @capacitor/geolocation 的大致定位适配（native/geo.js → www/js/geo.js）；
+    // 浏览器 / PWA 仍走 navigator.geolocation，行为不变。
+    return import('./geo.js').then((mod) => mod.getCoarsePosition());
+  }
   return new Promise((resolve, reject) => {
     const geo = typeof navigator !== 'undefined' ? navigator.geolocation : null;
     if (!geo || typeof geo.getCurrentPosition !== 'function') {

@@ -34,7 +34,7 @@ import { createStore } from './store.js';
 import { createAppStorage } from './storage.js';
 import * as ui from './ui.js';
 import { icon, iconEl } from './icons.js';
-import { scheduleDailyReminder } from './reminders.js';
+import { scheduleDailyReminder, rememberNativeNotificationState, syncNativeDailyNotifications } from './reminders.js';
 import * as homeView from './views/home.js';
 import * as addView from './views/add.js';
 import * as listView from './views/list.js';
@@ -683,7 +683,17 @@ async function boot() {
   function scheduleReminders() {
     try {
       const reminder = store.getReminder();
+      const now = new Date();
+      const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      // T-255：原生壳启动时把完整设置交给 reminders，恢复每日记账提醒与每日预算提示的本地排期；
+      // 浏览器里这两个调用不加载原生模块（syncNativeDailyNotifications 直接返回 'unsupported'）。
+      rememberNativeNotificationState({
+        reminder,
+        tipSettings: store.getTipSettings(),
+        budgetCents: store.getBudget(month) || 0,
+      });
       if (reminder.enabled) scheduleDailyReminder(reminder.time);
+      else syncNativeDailyNotifications({ requestPermission: false }).catch(() => {});
     } catch (error) {
       console.error(error);
     }

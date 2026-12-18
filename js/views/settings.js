@@ -46,7 +46,7 @@ import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
 import { DEFAULT_BOOK_ID, createStore } from '../store.js';
-import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder, syncDailyTipNotification, unregisterDailyTip } from '../reminders.js';
+import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder, syncDailyTipNotification, unregisterDailyTip, rememberNativeNotificationState, syncNativeDailyNotifications } from '../reminders.js';
 import { dailyBaseForBudget, monthCapForBudget } from '../tips.js';
 import { clearWeatherFailure } from '../weather.js';
 
@@ -2254,6 +2254,22 @@ export function mount(container, ctx) {
           '应用锁 PIN 忘记怎么办',
           '应用锁 PIN 只保存加盐哈希，忘记后无法找回；轻记不保存明文，也不会上传到任何服务器。关闭应用锁需要在「偏好」页的「安全与提醒」里输入当前 PIN；如果彻底忘记了 PIN，只能清除轻记的应用数据（会同时删除全部账本记录）后重新开始。',
         ),
+        helpSection(
+          '每日预算提示、月储蓄目标与弹性额度',
+          '设置当月预算后，轻记会按剩余天数先扣掉「月储蓄目标」，算出一个每日基准，再按日期锁定今天的「每日预算提示」金额与比较。月宽限上限是月预算 9% 宽限后的上限（预算 × 109%），给月内波动留一点余地。比基准多出来的「弹性额度」可以手动预留，也可以留到月结时自动存入（可在设置里关掉自动存入或设上限）。这些都只是参考，不是催你省钱。',
+        ),
+        helpSection(
+          '天气、Open-Meteo 与大致定位',
+          '只有你在设置里开启「天气与大致定位」后，首页才会申请大致定位（只在前台、附近城市级，不申请精确位置，也不申请后台定位），用它向 Open-Meteo 请求当天天气，让提示文案更贴合这一天。位置只用于本次天气请求，不保存位置历史；天气或定位失败会静默退回无天气版，不影响记账。关闭后不会请求定位或天气。',
+        ),
+        helpSection(
+          '通知权限与精确闹钟',
+          '每日记账提醒与每日预算提示通知都共用通知权限（Android 13 及以上的 POST_NOTIFICATIONS）；你可以在系统设置里重新授予或关闭。通知只在本机排期，不会上传任何内容；轻记不申请精确闹钟权限，使用的是非精确闹钟，到了时间可能稍晚一点响。拒绝通知权限时照常可以记账。',
+        ),
+        helpSection(
+          '本机数据与联网范围',
+          '账目、分类、预算、月储蓄目标、弹性额度和设置都只保存在本机（原生壳里是 Capacitor Preferences），没有账号，没有云同步，也不做在线统计。唯一会联网的是你开启天气提示时的 Open-Meteo 天气请求，以及对应的天气定位；其余时间全部离线可用。本机数据在卸载或清除应用数据时会一并删除，请先在「数据」页导出备份。',
+        ),
       ),
     );
     helpSheet = presentSheet(body, {
@@ -2374,6 +2390,12 @@ export function mount(container, ctx) {
 
   // 按当前设置同步每日预算提示通知（不主动申请权限，只做排期 / 取消）
   function reconcileTipNotification() {
+    // T-255：原生壳里这两条每日本地通知共用一个排期入口，先记下最新设置再由 native/notifications.js 重排。
+    rememberNativeNotificationState({
+      reminder: store.getReminder(),
+      tipSettings: store.getTipSettings(),
+      budgetCents: store.getBudget(monthKeyText) || 0,
+    });
     return syncDailyTipNotification({
       tipSettings: store.getTipSettings(),
       budgetCents: store.getBudget(monthKeyText) || 0,
@@ -2754,7 +2776,7 @@ export function mount(container, ctx) {
       tipNotifyTimeRow,
     ),
     data: group('data', '数据', '导入导出、回收站与本机数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
-    about: group('about', '关于轻记', '版本信息、存储占用与使用帮助', 4, versionRow, storageRow, helpRow),
+    about: group('about', '关于轻记', '不是催你省钱：版本信息、存储占用与使用帮助', 4, versionRow, storageRow, helpRow),
   };
   for (const [name, card] of Object.entries(groups)) card.id = `settings-group-${name}`;
   const groupsHost = h('div', { class: 'settings-groups' });

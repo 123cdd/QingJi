@@ -1,6 +1,6 @@
 # 轻记（qingji）· 安卓记账应用
 
-一个为安卓手机设计的记账应用：**原生 HTML / CSS / ES modules，无运行时依赖**。**正式交付物是离线运行的安卓应用（APK）**，数据存手机原生 Preferences（不联网、无网络权限）；浏览器模式（`localStorage`）与 PWA 能力保留用于开发、测试和“添加到主屏幕”使用。
+一个为安卓手机设计的记账应用：**原生 HTML / CSS / ES modules，无运行时依赖**。**正式交付物是本地优先的安卓应用（APK）**：账目、预算与设置保存在手机本机（Capacitor Preferences），仅每日预算提示的天气文案会在开启后联网读取 Open-Meteo（需要 INTERNET 与 ACCESS_COARSE_LOCATION 权限）；通知使用 POST_NOTIFICATIONS，不申请精确或后台定位、不申请精确闹钟。浏览器模式（`localStorage`）与 PWA 能力保留用于开发、测试和“添加到主屏幕”使用。
 
 - 五个页面：首页 `#/`、记一笔 `#/add`、明细 `#/list`、统计 `#/stats`、设置 `#/settings`，底部 Tab 栏切换，hash 路由；启动默认进首页。
 - 功能：金额键盘记账、首页（本月概览 / 今日支出 / 快捷操作 / 最近记录 / 账户余额 / 本周小图 / 预算条 / 空态）、常用分类与最近记录、账户余额与初始余额、转账、模板记账、周期记账、标签、多账本、回收站与批量操作、日历视图、按日分组明细与搜索 / 筛选、编辑 / 删除（二次确认）、分类占比环图、每日支出柱状图、趋势图、净资产走势、月预算与分类预算、本月报告、分类管理（自定义 SVG 图标）、安全锁（PIN）、记账提醒、桌面快捷记账、外观（跟随系统 / 浅色 / 深色）、货币符号、JSON / CSV 导出与导入。
@@ -72,14 +72,16 @@
 - **资产走势 + 分类预算**（T-227）：统计页新增净资产卡片（近 12 个月月末折线）与分类预算卡片（可设置 / 清除）。
 - **安全锁 + 记账提醒 + 桌面快捷记账**（T-228）：PIN 锁（盐 + SHA-256 校验）启动锁屏；每日提醒设置；manifest `shortcuts` 与 `?shortcut=` 直达。
 
-### 离线 APK（T-230 / T-231）
+### 本地优先 APK（T-230 / T-231）
 
 - **存储适配层**（`js/storage.js`，T-230）：启动时选择后端——默认浏览器 `localStorage`；`?storage=async` 为异步后端（测试用）；Android 壳内走原生 Preferences 桥（`native/bridge.js` → `www/js/native-bridge.js`）。`store` 保持同步 API，页面隐藏 / 关闭时 `flush` 落盘。
-- **APK 打包**（T-231）：`npm run build:apk` 依次生成 `www/`、`npx cap sync android`、Gradle `assembleDebug`，产出 `dist/qingji.apk` 与 `dist/INSTALL.md`。APK 不申请 `INTERNET` / `ACCESS_NETWORK_STATE` 权限，完全离线。
+- **APK 打包**（T-231）：`npm run build:apk` 依次生成 `www/`、`npx cap sync android`、Gradle `assembleDebug`，产出 `dist/qingji.apk` 与 `dist/INSTALL.md`。APK 是本地优先应用：账目、预算与设置存手机原生 Preferences；仅天气文案联网 Open-Meteo，声明 `INTERNET` 与 `ACCESS_COARSE_LOCATION`，通知权限 `POST_NOTIFICATIONS`；不申请精确/后台定位与精确闹钟。
 - **顶部安全区**（T-232）：`--safe-top: env(safe-area-inset-top)` 应用到首页头、各页页头、记一笔头卡与设置页头卡，全面屏状态栏不再遮挡问候语。
 - **设置页分页**（T-233）：设置页改为「账本 / 偏好 / 安全 / 数据 / 关于」五个页签，一次只显示一组，缩短页面篇幅；切换页签不改变 hash。
 - **自定义选择面板**（T-234）：全站 13 处原生 `<select>` 弹窗替换为应用内 `picker-sheet`（外观 / 货币 / 分类类型 / 账户 / 分类 / 周期 / 分类预算），支持取消、遮罩与安卓返回键关闭且不改值。
 - **自定义日期 / 时间选择器**（T-235）：记一笔 / 明细编辑 / 周期规则截止日期 / 记账提醒时间改用应用内月历与时间面板，含今天标记、翻月、清空与 24×60 时间选择。
+- **每日预算提示**（T-253 / T-254）：按当日预算与消费节奏给出建议金额；当天天气文案可选用大致定位读取 Open-Meteo（失败静默降级，当天缓存一条）。每日预算提示通知与每日记账提醒共用每日本地通知能力，仍遵守原来的文案、tag 与排期约定。
+- **原生桥与权限**（T-255）：`native/geo.js` 用 @capacitor/geolocation（checkPermissions / requestPermissions / getCurrentPosition，enableHighAccuracy:false，只申请 coarseLocation）；`native/notifications.js` 用 @capacitor/local-notifications（isExactNotification:false 的非精确每日本地通知）。build-www 用 esbuild 把两者打包到 `www/js/geo.js` 与 `www/js/notifications.js`；原生壳里分别由 `js/weather.js` 与 `js/reminders.js` 动态 import，浏览器仍走 navigator.geolocation 与 Service Worker 路径。
 
 ## 图标体系
 
@@ -124,7 +126,7 @@ npm start          # = node server.mjs，默认端口 5173（可用 npm start --
 
 浏览器打开 `http://localhost:5173` 即可使用（以 `server.mjs` 实际打印的端口为准）。
 
-## 打包与安装安卓应用（离线 APK，推荐）
+## 打包与安装安卓应用（本地优先 APK，推荐）
 
 正式交付物是 `dist/qingji.apk`（应用名「轻记」，包名 `com.qingji.app`，版本 0.1.0）。本机需要 Android SDK（`ANDROID_HOME` 或 `%LOCALAPPDATA%\Android\Sdk`）与 JDK 21。
 
@@ -134,7 +136,7 @@ npm run build:apk   # = node scripts/build-apk.mjs：生成 www/ → npx cap syn
 
 - 产物：`dist/qingji.apk`（调试签名，可直接侧载）；构建日志写入 `dist/build.log`。
 - 安装：把 APK 传到手机后用文件管理器点开安装（需允许“安装未知应用”），或 `adb install -r dist/qingji.apk`。详细步骤见 `dist/INSTALL.md`。
-- 离线：APK 不申请 `INTERNET` / `ACCESS_NETWORK_STATE` 权限，数据存手机原生 Preferences（Capacitor Preferences 桥），与浏览器 `localStorage` 互不相干。
+- 权限与联网：APK 声明 `INTERNET`（仅每日预算提示的天气文案请求 Open-Meteo）与 `ACCESS_COARSE_LOCATION`（大致定位，不申请精确/后台定位）；每日记账提醒与每日预算提示用 `POST_NOTIFICATIONS` 通知权限；不申请精确闹钟。账目、预算与设置只存手机原生 Preferences（Capacitor Preferences 桥），与浏览器 `localStorage` 互不相干。
 - 重新打包只需再跑一次 `npm run build:apk`；`www/` 与 `android/` 中间产物不入库（见 `.gitignore`）。
 
 ## 安装到安卓手机（PWA）
@@ -258,6 +260,6 @@ runs/                      每次执行的 prompt、输出、verify 日志与截
 | T-228 | 安全锁 + 记账提醒 + 桌面快捷记账：PIN 锁屏、每日提醒、manifest shortcuts 与 `?shortcut=` 直达 | `tests/t228.mjs` |
 | T-229 | 主页（首页）：问候与日期、本月概览、今日支出、快捷操作、最近记录、账户余额、本周小图、预算条、空态 | `tests/t229.mjs` |
 | T-230 | 存储适配层：`js/storage.js` 启动时选择后端（localStorage / 异步 / 原生桥），store 保持同步 API | `tests/t230.mjs` |
-| T-231 | 离线 APK 打包：Capacitor 壳 + www 静态产物 + 原生 Preferences 桥，产出 `dist/qingji.apk` 与安装说明 | `tests/t231.mjs`（依赖 `npm run build:apk`） |
+| T-231 | 安卓 APK 打包：Capacitor 壳 + www 静态产物 + 原生 Preferences 桥，产出 `dist/qingji.apk` 与安装说明 | `tests/t231.mjs`（依赖 `npm run build:apk`） |
 
 约定：卡片文字与测试不一致时以测试为准；实现者不修改 `tests/`、`prd.json`、`progress.txt`。

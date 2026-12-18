@@ -32,6 +32,70 @@ let scheduledTime = null; // 当前已排期的提醒时间 'HH:MM'（未排期�
 let tipTimer = null;
 let tipScheduledTime = null;
 
+// T-255 原生壳（Capacitor Android）：改用 @capacitor/local-notifications 的适配桥
+// （native/notifications.js 打包为 www/js/notifications.js）排期，不依赖 Service Worker。
+// 浏览器 / PWA 仍走上面的 periodicsync + 页面可见兜底，行为完全不变。
+let nativeNotificationsPromise = null;
+let nativeState = { reminder: null, tipSettings: null, budgetCents: 0 };
+
+function isNativeShell() {
+  try {
+    return typeof window !== 'undefined'
+      && window.Capacitor?.isNativePlatform?.() === true
+      && Boolean(window.androidBridge);
+  } catch {
+    return false;
+  }
+}
+
+function loadNativeNotifications() {
+  if (!nativeNotificationsPromise) {
+    nativeNotificationsPromise = import('./notifications.js').catch((error) => {
+      nativeNotificationsPromise = null;
+      throw error;
+    });
+  }
+  return nativeNotificationsPromise;
+}
+
+// 原生壳里两条通知共用 syncNativeNotifications（1001 每日记账提醒 + 1002 每日预算提示）。
+// 启动与设置入口会传入完整设置；首页首次授权入口只传提示相关的字段，剩下的一条沿用这里记住的值。
+export function rememberNativeNotificationState(patch = {}) {
+  if (!patch || typeof patch !== 'object') return nativeState;
+  if (patch.reminder !== undefined) nativeState = { ...nativeState, reminder: patch.reminder };
+  if (patch.tipSettings !== undefined) nativeState = { ...nativeState, tipSettings: patch.tipSettings };
+  if (patch.budgetCents !== undefined) nativeState = { ...nativeState, budgetCents: patch.budgetCents };
+  return nativeState;
+}
+
+/**
+ * 原生壳专用的通知排期入口：把当前设置交给 native/notifications.js 的 syncNativeNotifications。
+ * 非原生环境直接返回 'unsupported'（不加载原生模块，也不触碰 Service Worker）。
+ * @returns {Promise<string>} syncNativeNotifications 的结果（'scheduled' | 'cancelled' | 权限状态 | 'unsupported' | 'failed'）
+ */
+export async function syncNativeDailyNotifications({
+  reminder = undefined,
+  tipSettings = undefined,
+  budgetCents = undefined,
+  requestPermission = false,
+  onDenied = null,
+} = {}) {
+  if (!isNativeShell()) return 'unsupported';
+  rememberNativeNotificationState({ reminder, tipSettings, budgetCents });
+  try {
+    const mod = await loadNativeNotifications();
+    return await mod.syncNativeNotifications({
+      reminder: nativeState.reminder,
+      tipSettings: nativeState.tipSettings,
+      budgetCents: nativeState.budgetCents,
+      requestPermission: Boolean(requestPermission),
+      onDenied: typeof onDenied === 'function' ? onDenied : null,
+    });
+  } catch {
+    return 'failed';
+  }
+}
+
 function pad2(value) {
   return String(value).padStart(2, '0');
 }
@@ -169,6 +233,15 @@ if (typeof document !== 'undefined') {
  * @returns {Promise<'granted' | 'denied' | 'default' | 'unsupported'>}
  */
 export async function requestReminderPermission() {
+  if (isNativeShell()) {
+    try {
+      const mod = await loadNativeNotifications();
+      const result = await mod.requestNativeNotificationPermission();
+      return typeof result === 'string' ? result : 'default';
+    } catch {
+      return 'denied';
+    }
+  }
   if (typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') return 'unsupported';
   try {
     if (Notification.permission === 'granted') return 'granted';
@@ -192,6 +265,12 @@ export function scheduleDailyReminder(time) {
     timer = null;
   }
   if (scheduledTime === null) return Promise.resolve(false);
+  if (isNativeShell()) {
+    return syncNativeDailyNotifications({
+      reminder: { ...(nativeState.reminder || {}), enabled: true, time: scheduledTime },
+      requestPermission: false,
+    }).then((result) => result === 'scheduled');
+  }
   timer = setInterval(() => {
     fireIfDue().catch(() => {});
   }, CHECK_INTERVAL_MS);
@@ -220,6 +299,12 @@ export function unregisterDailyReminder() {
   if (timer !== null) {
     clearInterval(timer);
     timer = null;
+  }
+  if (isNativeShell()) {
+    return syncNativeDailyNotifications({
+      reminder: { ...(nativeState.reminder || {}), enabled: false },
+      requestPermission: false,
+    }).then((result) => result === 'scheduled' || result === 'cancelled');
   }
   return (async () => {
     const registration = await readyRegistration();
@@ -288,6 +373,12 @@ export function unregisterDailyTip() {
     clearInterval(tipTimer);
     tipTimer = null;
   }
+  if (isNativeShell()) {
+    return syncNativeDailyNotifications({
+      tipSettings: { ...(nativeState.tipSettings || {}), notify: false },
+      requestPermission: false,
+    }).then((result) => result === 'scheduled' || result === 'cancelled');
+  }
   return (async () => {
     const registration = await readyRegistration();
     if (!registration) return false;
@@ -310,6 +401,15 @@ export function unregisterDailyTip() {
  * @returns {Promise<'scheduled' | 'cancelled' | 'granted' | 'denied' | 'default' | 'unsupported' | 'failed'>}
  */
 export async function syncDailyTipNotification({ tipSettings, budgetCents = 0, requestPermission = false, onDenied = null } = {}) {
+  if (isNativeShell()) {
+    // 原生壳：由 native/notifications.js 统一排期两条每日本地通知（不经过 Service Worker）。
+    // 条件同浏览器路径：有当月预算 + tips.enabled + tips.notify + 合法的 notifyTime。
+    rememberNativeNotificationState({ tipSettings, budgetCents });
+    if (!tipNotificationEligible(tipSettings, budgetCents) || !TIME_RE.test(String(tipSettings && tipSettings.notifyTime))) {
+      return syncNativeDailyNotifications({ requestPermission: false });
+    }
+    return syncNativeDailyNotifications({ requestPermission, onDenied });
+  }
   if (!tipNotificationEligible(tipSettings, budgetCents) || !TIME_RE.test(String(tipSettings && tipSettings.notifyTime))) {
     await unregisterDailyTip();
     return 'cancelled';

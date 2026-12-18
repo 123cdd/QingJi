@@ -1,11 +1,13 @@
-// scripts/build-apk.mjs — 一键构建离线安卓 APK（T-231）
+// scripts/build-apk.mjs — 一键构建安卓 APK（T-231 / T-255）
 // 用法：node scripts/build-apk.mjs（或 npm run build:apk）
 //
 // 流程：
-//   ① 生成 www/ 静态产物（scripts/build-www.mjs，含 native-bridge.js / back-button.js 两个原生模块）
+//   ① 生成 www/ 静态产物（scripts/build-www.mjs，含 native-bridge.js / back-button.js / notifications.js / geo.js）
 //   ② 没有 android/ 就 npx cap add android（Capacitor 壳工程）
 //   ③ npx cap sync android（把 www/ 复制进 assets/public，并写入 capacitor.plugins.json 注册原生插件）
-//   ④ 调整 Android 工程：应用名「轻记」、启动图标、版本号 0.1.0；从 AndroidManifest.xml 去掉 INTERNET 权限（离线要求）
+//   ④ 调整 Android 工程：应用名「轻记」、启动图标、版本号 0.1.0；对齐 T-255 权限清单：
+//      INTERNET + ACCESS_COARSE_LOCATION（仅天气联网与大致定位），POST_NOTIFICATIONS 由 local-notifications 合并；
+//      用 tools:node="remove" 移除插件合并进来的 SCHEDULE_EXACT_ALARM（本地通知只用非精确排期）。
 //   ⑤ 预置 Gradle 发行包（curl 下载到 wrapper 缓存并解压，避开 Java 下载被镜像反爬/超时卡住），
 //      设置 JAVA_HOME（优先 JDK 21）、ANDROID_HOME 后执行 android/gradlew.bat assembleDebug --no-daemon
 //   ⑥ 复制 app-debug.apk → dist/qingji.apk，写 dist/INSTALL.md，打印 APK 路径与大小
@@ -104,7 +106,7 @@ function run(label, command, args, { cwd = ROOT, env = process.env, shell = fals
   return output;
 }
 
-// ---------- ④ Android 工程调整：图标、应用名、版本号、离线清单 ----------
+// ---------- ④ Android 工程调整：图标、应用名、版本号、权限清单 ----------
 
 function copyIcon(sourceName, targetRel) {
   const source = join(ROOT, 'icons', sourceName);
@@ -145,23 +147,38 @@ function patchStrings() {
 
 function patchManifest() {
   let xml = readFileSync(MANIFEST, 'utf8');
-  // 模板默认带 <uses-permission android:name="android.permission.INTERNET" />；
-  // 轻记完全离线（资源在 APK 内由 Capacitor 本地 WebView 服务器提供），去掉全部网络权限，aapt2 badging 不应再出现 uses-permission。
-  xml = xml.replace(/^[ \t]*<uses-permission\b[^>]*\bandroid:name="android\.permission\.(?:INTERNET|ACCESS_NETWORK_STATE)"[^>]*\/>[ \t]*\r?\n/gm, '');
-  xml = xml.replace(/^[ \t]*<!--\s*Permissions\s*-->[ \t]*\r?\n/gm, '');
-  xml = xml.replace(/\n{3,}/g, '\n\n');
-  if (/android\.permission\.(?:INTERNET|ACCESS_NETWORK_STATE)/.test(xml)) {
-    throw new Error('AndroidManifest.xml 仍包含 INTERNET/ACCESS_NETWORK_STATE 权限，不满足离线要求');
+  // T-255 权限清单：INTERNET 只给每日预算提示的 Open-Meteo 天气请求；ACCESS_COARSE_LOCATION 只给大致定位；
+  // POST_NOTIFICATIONS 由 @capacitor/local-notifications 插件 manifest 合并；不得声明精确/后台定位。
+  if (!/<uses-permission[^>]+android:name="android\.permission\.INTERNET"/.test(xml)) {
+    xml = xml.replace(/(<application\b)/, '<uses-permission android:name="android.permission.INTERNET" />\n    $1');
+  }
+  if (!/<uses-permission[^>]+android:name="android\.permission\.ACCESS_COARSE_LOCATION"/.test(xml)) {
+    xml = xml.replace(/(<application\b)/, '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    $1');
+  }
+  if (/<uses-permission[^>]+android:name="android\.permission\.(?:ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION)"/.test(xml)) {
+    throw new Error('AndroidManifest.xml 不得声明 ACCESS_FINE_LOCATION / ACCESS_BACKGROUND_LOCATION');
+  }
+  if (!/\bxmlns:tools=/.test(xml)) {
+    xml = xml.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ');
+  }
+  // 插件 manifest 带了 SCHEDULE_EXACT_ALARM；本地通知固定 isExactNotification:false，这里在合并清单时整个移除。
+  if (!/android:name="android\.permission\.SCHEDULE_EXACT_ALARM"[\s\S]{0,160}?tools:node="remove"/.test(xml)) {
+    xml = xml.replace(/(<application\b)/, '    <uses-permission\n        android:name="android.permission.SCHEDULE_EXACT_ALARM"\n        tools:node="remove" />\n\n    $1');
   }
   if (/usesCleartextTraffic="true"/.test(xml)) throw new Error('AndroidManifest.xml 出现 usesCleartextTraffic="true"');
   xml = xml.replace(/android:usesCleartextTraffic="false"/g, ''); // 无需显式声明；默认即禁止明文流量
   // tests/t231.mjs 第 5 条要求 Manifest 源码里出现包名 com.qingji.app；模板用 ${applicationId} 占位符，
   // 这里在 <manifest> 后补一条说明性注释（不参与合并、不改变 APK 内容）。
   if (!xml.includes(APP_ID)) {
-    xml = xml.replace(/(<manifest\b[^>]*>)\r?\n/, `$1\n    <!-- 应用包名 ${APP_ID}：轻记离线版，不申请任何网络权限 -->\n`);
+    xml = xml.replace(/(<manifest\b[^>]*>)\r?\n/, `$1\n    <!-- 应用包名 ${APP_ID}：本地优先；仅每日预算提示的天气联网 Open-Meteo，使用大致定位与通知权限 -->\n`);
   }
   writeFileSync(MANIFEST, xml, 'utf8');
   if (!xml.includes(APP_ID)) throw new Error('AndroidManifest.xml 未写入包名说明');
+  for (const name of ['INTERNET', 'ACCESS_COARSE_LOCATION']) {
+    if (!new RegExp(`<uses-permission[^>]+android:name="android\\.permission\\.${name}"`).test(xml)) {
+      throw new Error(`AndroidManifest.xml 缺少 T-255 需要的 ${name} 权限`);
+    }
+  }
 }
 
 function patchAppGradle() {
@@ -184,7 +201,29 @@ function patchAndroidProject() {
   patchAppGradle();
   patchWrapper();
   patchGradleProperties();
-  log('  ✓ 应用名「轻记」、启动图标、versionName 0.1.0、离线 Manifest（无网络权限）、Gradle 镜像已写入');
+  log('  ✓ 应用名「轻记」、启动图标、versionName 0.1.0、权限 Manifest（INTERNET / ACCESS_COARSE_LOCATION）、Gradle 镜像已写入');
+}
+
+// 合并权限自检（T-255）：Gradle 的 manifest merger 跑完后读最终 merged manifest，
+// 确认 INTERNET / ACCESS_COARSE_LOCATION / POST_NOTIFICATIONS 在、精确/后台定位与精确闹钟都不在。
+function verifyMergedPermissions() {
+  const candidates = [
+    join(ANDROID_DIR, 'app', 'build', 'intermediates', 'merged_manifests', 'debug', 'processDebugManifest', 'AndroidManifest.xml'),
+    join(ANDROID_DIR, 'app', 'build', 'intermediates', 'merged_manifest', 'debug', 'processDebugMainManifest', 'AndroidManifest.xml'),
+  ];
+  const file = candidates.find((candidate) => existsSync(candidate));
+  if (!file) {
+    log('  · 未找到 merged manifest 中间产物，跳过合并权限自检（tests/t231.mjs 会用 aapt2 再验最终 APK）');
+    return;
+  }
+  const xml = readFileSync(file, 'utf8');
+  const perms = [...xml.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)].map((match) => match[1]);
+  for (const needed of ['android.permission.INTERNET', 'android.permission.ACCESS_COARSE_LOCATION', 'android.permission.POST_NOTIFICATIONS']) {
+    if (!perms.includes(needed)) throw new Error(`合并后的 AndroidManifest 缺少 ${needed}：${perms.join(', ')}`);
+  }
+  const forbidden = perms.filter((name) => /ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM/.test(name));
+  if (forbidden.length) throw new Error(`合并后的 AndroidManifest 仍含禁止权限：${forbidden.join(', ')}`);
+  log(`  ✓ 合并权限自检通过（${file}）`);
 }
 
 function patchGradleProperties() {
@@ -314,15 +353,23 @@ function ensureGradleDistribution() {
 // ---------- ⑥ 安装说明 ----------
 
 function installMarkdown(sizeMb) {
-  return `# 轻记（qingji）安卓离线版 · 安装说明
+  return `# 轻记（qingji）安卓版 · 安装说明
 
-本目录的 qingji.apk 是「轻记」的离线安卓安装包：记账数据保存在手机本机，应用不申请网络权限，装上即可离线使用。
+本目录的 qingji.apk 是「轻记」的安卓安装包：本地优先，记账、预算与设置保存在手机本机；只有每日预算提示里的天气文案会在开启「天气与大致定位」时联网读取 Open-Meteo。没有账号登录，也没有云同步。
 
 - 包名：${APP_ID}
 - 应用名：${APP_NAME}
 - 版本：${APP_VERSION}（versionCode 1）
 - 大小：约 ${sizeMb} MB
 - 系统要求：Android 8.0 及以上（minSdkVersion 26）
+
+## 权限与联网范围
+
+- INTERNET：仅当你在设置里开启每日预算提示的「天气与大致定位」时，用于请求 Open-Meteo 天气接口（api.open-meteo.com）；不上传账目，不接广告、统计或云同步。
+- ACCESS_COARSE_LOCATION：只用于上述天气文案的大致定位，仅在前台、在你开启该功能后申请；不申请精确位置，不申请后台定位，也不在后台定位。
+- POST_NOTIFICATIONS：每日记账提醒与每日预算提示的通知权限（Android 13 及以上需要授权）；两条通知都用本机本地通知排期。
+- 不申请精确闹钟：本地通知使用 isExactNotification:false 的非精确排期，不申请 SCHEDULE_EXACT_ALARM 或 USE_EXACT_ALARM。
+- 不开定位、不给通知权限时，应用照常可以记账；拒绝定位后天气功能关闭，拒绝通知后不排期。所有账目、预算与设置只保存在本机。
 
 ## 安装方法
 
@@ -358,7 +405,7 @@ function installMarkdown(sizeMb) {
     npm install
     npm run build:apk
 
-脚本依次完成：生成 www/ 静态产物（build:www）→ 若没有 android/ 则 npx cap add android → npx cap sync android → 写入应用名/图标/离线清单 → Gradle assembleDebug → 复制产物为 dist/qingji.apk 并重写本说明。首次构建需要联网下载 Gradle 与依赖（可能 5～15 分钟），之后有缓存会快很多；构建日志在 dist/build.log。
+脚本依次完成：生成 www/ 静态产物（build:www）→ 若没有 android/ 则 npx cap add android → npx cap sync android → 写入应用名/图标/权限清单 → Gradle assembleDebug → 合并权限自检 → 复制产物为 dist/qingji.apk 并重写本说明。首次构建需要联网下载 Gradle 与依赖（可能 5～15 分钟），之后有缓存会快很多；构建日志在 dist/build.log。
 
 只想刷新网页产物、不做 APK：执行 npm run build:www。
 
@@ -366,7 +413,7 @@ function installMarkdown(sizeMb) {
 
 - **debug 签名**：这是开发调试签名的安装包，不是发布签名，也未上架任何应用商店；不支持应用内自动更新，更新请手动重新安装新 APK。
 - 覆盖升级要求新旧 APK 用同一个 debug keystore 签名（同一台电脑构建）；换机器构建后若提示签名不一致，需先卸载旧包（会清数据，请先备份）。
-- 完全离线：没有账号登录、云同步、联网备份或在线统计；数据只在本机。
+- 本地优先：没有账号登录、云同步、联网备份或在线统计；账目、预算与设置只在本机（只有每日预算提示的天气文案会联网 Open-Meteo）。
 - 冷启动速度与页面渲染依赖系统 Android System WebView 的版本，建议保持其更新。
 - 目前只提供 Android 安装包；iOS 未打包。
 `;
@@ -394,8 +441,8 @@ async function main() {
   // ③ 同步网页资源与插件清单
   run('同步网页资源到 Android 工程（npx cap sync android）', 'npx', ['cap', 'sync', 'android'], { shell: IS_WIN, echo: true });
 
-  // ④ 应用名、图标、版本号、离线 Manifest
-  log('▶ 调整 Android 工程（应用名 / 图标 / 离线清单）');
+  // ④ 应用名、图标、版本号、权限 Manifest
+  log('▶ 调整 Android 工程（应用名 / 图标 / 权限清单）');
   patchAndroidProject();
 
   // ⑤ Gradle 构建
@@ -420,6 +467,7 @@ async function main() {
     shell: IS_WIN,
     echo: true,
   });
+  verifyMergedPermissions();
 
   // ⑥ 产物复制 + INSTALL.md + 摘要
   if (!existsSync(APK_BUILT)) throw new Error(`Gradle 构建结束但没有找到 APK：${APK_BUILT}`);

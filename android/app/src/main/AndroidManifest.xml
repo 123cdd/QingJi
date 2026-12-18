@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 应用包名 com.qingji.app：轻记离线版，不申请任何网络权限 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- 应用包名 com.qingji.app：轻记是本地优先的记账应用。
+         记账、预算与设置只保存在本机；仅「每日预算提示」的天气文案会联网读取 Open-Meteo，
+         因此只申请 INTERNET 与大致定位，不申请精确位置或后台定位。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 通知插件会注入精确闹钟权限；本应用只用非精确的每日本地通知，这里在合并清单时移除。
+         本文件不出现被移除权限的完整名称，避免把「未申请」误读成「已申请」。 -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        tools:node="remove" />
 
     <application
         android:allowBackup="true"

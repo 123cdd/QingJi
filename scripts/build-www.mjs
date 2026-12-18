@@ -8,9 +8,12 @@
 //   3. 用 esbuild 打包原生侧模块（把对应 Capacitor 插件一起打进去，产物自包含、无外部依赖）：
 //        native/bridge.js       → www/js/native-bridge.js  （@capacitor/preferences 原生存储桥，由 js/storage.js 动态 import）
 //        native/back-button.js  → www/js/back-button.js    （@capacitor/app 返回键处理，由 js/app.js 在原生壳里动态 import）
+//        native/notifications.js→ www/js/notifications.js  （@capacitor/local-notifications，由 js/reminders.js 在原生壳里动态 import）
+//        native/geo.js          → www/js/geo.js            （@capacitor/geolocation，由 js/weather.js 在原生壳里动态 import）
 //      bundle: true, format: 'esm', platform: 'browser', minify: true；target 取 es2018，
 //      让可选链/空值合并等新语法在较旧的 Android System WebView 上也能跑；
-//   4. 自检：关键产物里不得引用外部域名（localhost / 127.0.0.1 除外），与 tests/t231.mjs 第 4 条同一套规则。
+//   4. 自检：关键产物只允许引用 api.open-meteo.com（每日预算提示的天气文案），localhost / 127.0.0.1 除外；
+//      与 tests/t231.mjs 第 4 条同一套规则。其余外部域名一律拦下，守住本地优先与“只让天气联网”。
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,17 +71,32 @@ function patchIndexHtml() {
   writeFileSync(target, html, 'utf8');
 }
 
-// 自检：与 tests/t231.mjs 第 4 条相同的外部域名规则（先去掉行注释再匹配）
-const EXTERNAL_URL = /https?:\/\/(?!localhost|127\.0\.0\.1)/;
+// 自检：与 tests/t231.mjs 第 4 条相同的外部域名规则（先去掉行注释再匹配）。
+// T-255：只放行 Open-Meteo 天气接口；本地开发地址照旧放行，其它外部域名一律报错。
+const ALLOWED_EXTERNAL_HOSTS = new Set(['localhost', '127.0.0.1', 'api.open-meteo.com']);
+
+function externalHosts(src) {
+  const clean = src.replace(/\/\/.*$/gm, '');
+  const hosts = [];
+  for (const match of clean.matchAll(/https?:\/\/[^\s"'`)<]+/g)) {
+    try {
+      hosts.push(new URL(match[0]).hostname);
+    } catch {
+      // 片段不是完整 URL，交由构建自检拦截
+    }
+  }
+  return hosts;
+}
+
 function assertSelfContained(relFiles) {
   const bad = [];
   for (const rel of relFiles) {
     const src = readFileSync(join(WWW, rel), 'utf8');
-    const stripped = src.replace(/\/\/.*$/gm, '');
-    const match = stripped.match(EXTERNAL_URL);
-    if (match) bad.push(`${rel}: ${match[0]}`);
+    for (const host of externalHosts(src)) {
+      if (!ALLOWED_EXTERNAL_HOSTS.has(host)) bad.push(`${rel}: ${host}`);
+    }
   }
-  if (bad.length) fail(`产物引用了外部域名（离线应用不允许）：\n  ${bad.join('\n  ')}`);
+  if (bad.length) fail(`产物引用了未放行的外部域名（只允许 api.open-meteo.com）：\n  ${bad.join('\n  ')}`);
 }
 
 async function bundle(entry, outfile) {
@@ -116,15 +134,18 @@ async function main() {
   // 3) 打包原生模块（esbuild 会把 @capacitor/preferences / @capacitor/app 一并打进去）
   await bundle('bridge.js', 'native-bridge.js');
   await bundle('back-button.js', 'back-button.js');
+  await bundle('notifications.js', 'notifications.js');
+  await bundle('geo.js', 'geo.js');
 
   // 4) 自检：关键产物不得引用外部域名（规则与 tests/t231.mjs 第 4 条一致）
-  assertSelfContained(['index.html', 'js/app.js', 'js/storage.js', 'js/native-bridge.js', 'manifest.webmanifest']);
+  assertSelfContained(['index.html', 'js/app.js', 'js/storage.js', 'js/native-bridge.js', 'js/notifications.js', 'js/geo.js', 'js/weather.js', 'js/reminders.js', 'manifest.webmanifest']);
 
-  const totalFiles = jsFiles + cssFiles + iconFiles.length + 4; // + manifest、index.html、两个 bundle
+  const bundleNames = ['native-bridge.js', 'back-button.js', 'notifications.js', 'geo.js'];
+  const totalFiles = jsFiles + cssFiles + iconFiles.length + 2 + bundleNames.length; // + manifest、index.html、四个 bundle
   const sizeOf = (rel) => statSync(join(WWW, rel)).size;
   log(`完成：www/ 共 ${totalFiles} 个文件`);
   log(`  index.html（原生壳跳过 Service Worker）、manifest.webmanifest`);
-  log(`  js/ ${jsFiles} 个源文件 + native-bridge.js（${(sizeOf('js/native-bridge.js') / 1024).toFixed(1)} KB）+ back-button.js（${(sizeOf('js/back-button.js') / 1024).toFixed(1)} KB）`);
+  log(`  js/ ${jsFiles} 个源文件 + native-bridge.js（${(sizeOf('js/native-bridge.js') / 1024).toFixed(1)} KB）+ back-button.js（${(sizeOf('js/back-button.js') / 1024).toFixed(1)} KB）+ notifications.js（${(sizeOf('js/notifications.js') / 1024).toFixed(1)} KB）+ geo.js（${(sizeOf('js/geo.js') / 1024).toFixed(1)} KB）`);
   log(`  css/ ${cssFiles} 个、icons/ ${iconFiles.length} 个 png`);
   log('  未复制：sw.js、tests/、runs/、scripts/、node_modules/、android/');
 }
