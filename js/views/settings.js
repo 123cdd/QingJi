@@ -1,7 +1,7 @@
 // js/views/settings.js — 设置页 2.0：品牌头卡（今日 / 本月概览、净资产）、页签栏（账本 / 偏好 / 安全 / 数据 / 关于，
 //      同一时刻只挂载当前页签的分组卡片）、
 //      本月预算（摘要行 + 编辑面板：输入 / 保存 / 已花 / 剩余 / 进度条 / 日均可用）、账户管理（底部弹层：各账户余额，
-//      点行弹出“初始余额”对话框）、分类管理（内联编辑器 + SVG 图标选择器 + 列表：按类型筛选 / 隐藏 / 删除）、
+//      点行弹出“初始余额”对话框）、分类管理（内联编辑器 + SVG 图标选择器 + 列表：按类型筛选 / 折叠 / 隐藏 / 删除）、
 //      外观与货币、导入 / 导出 / 清空、关于卡片（版本 / 存储占用 / 品牌横幅 / 数据构成条）、
 //      周期记账（底部弹层：规则列表 + 新增规则对话框；规则由 store.applyDueRules 在启动 / 回到前台时补记成普通记录）
 //      回收站（数据组入口行「回收站 · N 笔」+ 底部弹层：逐条恢复 / 彻底删除、清空；删除的记录保留 30 天，过期由 store.applyDueRules 清理）
@@ -12,6 +12,9 @@
 //      tests/t223.mjs（回收站：trash-open 行 / trash-sheet 弹层 / trash-row / trash-restore / trash-delete / trash-empty）、
 //      tests/t224.mjs（多账本：book-open 行 / book-sheet 弹层 / book-row（data-name）/ book-add / book-dialog 表单（book-name / book-save）/
 //      book-rename / book-delete（拒绝时提示中文原因））。
+//      tests/t249.mjs（分类列表折叠：默认只渲染当前筛选结果的前 6 个；超过 6 个时列表底部挂 cat-fold
+//      “展开其余 N 个分类”/“收起分类列表”，aria-expanded 与 aria-controls="settings-cat-list" 同步；
+//      切换筛选重置为折叠态，新增分类后切到所属类型并展开列表，隐藏 / 显示 / 删除保持当前折叠态）。
 //      tests/t233.mjs（页签：settings-tabs 容器 / settings-tab[data-tab=ledger|prefs|security|data|about]、aria-selected 与 .is-active、
 //      同一时刻 DOM 里只有一个 [data-testid="group"]；其余页签的行与控件不在 DOM 里；切页签不改 location.hash、不压 history，
 //      路由重新挂载默认回到「账本」；「导入 / 清空」后 ctx.refresh() 重新挂载仍停在「数据」页签）。
@@ -53,6 +56,8 @@ const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
 // 自定义分类的颜色：按已有个数轮换
 const CUSTOM_COLORS = ['#5c7cfa', '#20c997', '#fcc419', '#fa5252', '#e599f7', '#339af0', '#94d82d', '#ffa94d', '#f06595', '#38d9a9'];
+// 分类列表折叠（T-249）：默认只渲染当前筛选结果的前 6 个分类，其余由列表底部的折叠按钮展开
+const CAT_FOLD_LIMIT = 6;
 // 账户图标 / 配色：按账户名（默认账户的 id 与名称相同）
 const ACCOUNT_ICONS = { 现金: 'cash', 微信: 'wechat', 支付宝: 'alipay', 银行卡: 'card' };
 const ACCOUNT_COLORS = { 现金: '#f59e0b', 微信: '#07c160', 支付宝: '#1677ff', 银行卡: '#6366f1' };
@@ -208,8 +213,8 @@ export function mount(container, ctx) {
   const now = new Date();
   const ym = { year: now.getFullYear(), month: now.getMonth() + 1 };
   const monthKeyText = `${ym.year}-${pad2(ym.month)}`;
-  // 本页状态：分类列表的类型筛选、编辑器是否展开、最近一次新增的分类（用于高亮）
-  const page = { catFilter: 'all', expanded: false };
+  // 本页状态：分类列表的类型筛选、分类列表是否展开（T-249）、编辑器是否展开、最近一次新增的分类（用于高亮）
+  const page = { catFilter: 'all', catListExpanded: false, expanded: false };
   // 展开中的分类编辑器占用的历史记录（openHistoryLayer）；null 表示编辑器没有占用记录
   let editorLayer = null;
   // 打开中的底部弹层（presentSheet 的返回值 { el, backdrop, close, dismiss }）：账户管理 / 周期记账各自同一时刻最多一个；
@@ -1392,8 +1397,9 @@ export function mount(container, ctx) {
     catName.value = '';
     resetIconPicker();
     collapseEditor();
-    // 切到新增分类所在的类型，保证它在列表里可见
+    // 切到新增分类所在的类型并展开列表（T-249）：新分类排在同类型末尾，折叠态下不展开会看不到它
     page.catFilter = kind;
+    page.catListExpanded = true;
     renderCategories({ highlightId: added ? added.id : '' });
   }
 
@@ -1463,11 +1469,33 @@ export function mount(container, ctx) {
     ),
   );
   const catCountEl = h('span', { class: 'cat-list-note' });
-  const catListEl = h('ul', { class: 'cat-list' });
+  const catListEl = h('ul', { class: 'cat-list', id: 'settings-cat-list' });
+  // 折叠按钮（T-249）：只在当前筛选结果超过 CAT_FOLD_LIMIT 个时挂在列表底部；同一节点复用，展开 / 收起不丢焦点
+  const catFoldLabelEl = h('span', { class: 'cat-fold-label' });
+  const catFoldEl = h(
+    'button',
+    {
+      class: 'cat-fold',
+      type: 'button',
+      'data-testid': 'cat-fold',
+      'aria-controls': 'settings-cat-list',
+      'aria-expanded': 'false',
+      onclick: () => toggleCatFold(),
+    },
+    catFoldLabelEl,
+    iconEl('chevron-down', { size: 18 }),
+  );
+  const catListPanelEl = h('div', { class: 'cat-list-panel' }, catListEl);
   const catSubEl = h('span', { class: 'settings-row-sub' });
 
   function setFilter(value) {
     page.catFilter = value;
+    page.catListExpanded = false; // 切换筛选重置为折叠态
+    renderCategories();
+  }
+
+  function toggleCatFold() {
+    page.catListExpanded = !page.catListExpanded;
     renderCategories();
   }
 
@@ -1489,12 +1517,25 @@ export function mount(container, ctx) {
     catSubEl.textContent = `支出 ${counts.expense} · 收入 ${counts.income}${custom ? ` · 自定义 ${custom}` : ''}`;
     catCountEl.textContent = hidden ? `共 ${categories.length} 个，已隐藏 ${hidden} 个` : `共 ${categories.length} 个`;
     const visible = categories.filter((category) => page.catFilter === 'all' || category.kind === page.catFilter);
+    // 折叠态：筛选结果超过 6 个才需要折叠按钮；不足 / 等于 6 个时把状态归零（不留“隐形展开”状态）
+    const canFold = visible.length > CAT_FOLD_LIMIT;
+    if (!canFold) page.catListExpanded = false;
+    const shown = canFold && !page.catListExpanded ? visible.slice(0, CAT_FOLD_LIMIT) : visible;
     clear(catListEl);
     if (!visible.length) {
+      catFoldEl.remove();
       catListEl.appendChild(h('li', { class: 'cat-list-empty' }, '这一类还没有分类，在上方添加一个吧'));
       return;
     }
-    for (const category of visible) catListEl.appendChild(categoryRow(category, category.id === highlightId));
+    for (const category of shown) catListEl.appendChild(categoryRow(category, category.id === highlightId));
+    if (canFold) {
+      // 列表底部的折叠按钮：文案与 aria-expanded 始终跟当前展开状态同步
+      catFoldEl.setAttribute('aria-expanded', String(page.catListExpanded));
+      catFoldLabelEl.textContent = page.catListExpanded ? '收起分类列表' : `展开其余 ${visible.length - CAT_FOLD_LIMIT} 个分类`;
+      if (catFoldEl.parentNode !== catListPanelEl) catListPanelEl.appendChild(catFoldEl);
+    } else {
+      catFoldEl.remove();
+    }
   }
 
   const catRow = row({
@@ -1512,7 +1553,7 @@ export function mount(container, ctx) {
   catOpenBtn = catRow.querySelector('[data-testid="cat-open"]');
   catOpenBtn.setAttribute('aria-controls', 'settings-cat-editor');
   catOpenBtn.setAttribute('aria-expanded', 'false');
-  const catBlock = h('div', { class: 'cat-panel' }, catForm, h('div', { class: 'cat-toolbar' }, ...filterChips, catCountEl), h('div', { class: 'cat-list-panel' }, catListEl));
+  const catBlock = h('div', { class: 'cat-panel' }, catForm, h('div', { class: 'cat-toolbar' }, ...filterChips, catCountEl), catListPanelEl);
 
   // ---------- 外观 / 货币 ----------
 

@@ -6335,6 +6335,42 @@ button:active:not(:disabled),
   text-align: center;
 }
 
+/* 分类列表折叠按钮（T-249）：固定在列表底部整行可点；高 46px（按下 scale(.96) 后仍 ≥44），展开时箭头翻转 */
+.cat-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cat-fold .icon {
+  width: 18px;
+  height: 18px;
+  transition: transform 0.2s var(--ease);
+}
+
+.cat-fold[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+
+.cat-fold:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
 /* ---------- 导入面板 ---------- */
 .import-panel {
   display: flex;
