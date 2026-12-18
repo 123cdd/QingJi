@@ -33,13 +33,19 @@ function pad2(value) {
 }
 
 // 按小时段的问候语：5–8 早上好 / 8–11 上午好 / 11–13 中午好 / 13–18 下午好 / 18–23 晚上好 / 其他 夜深了
+// 每个时段带 period（页头柔光与徽标配色用：.home-header[data-period] / .home-greeting[data-period]）
+// 与 icon（问候语旁的小徽章：白天太阳、傍晚与夜里月亮）。
+const GREETING_SLOTS = [
+  { from: 5, to: 8, greeting: '早上好', period: 'morning', icon: 'sun' },
+  { from: 8, to: 11, greeting: '上午好', period: 'forenoon', icon: 'sun' },
+  { from: 11, to: 13, greeting: '中午好', period: 'noon', icon: 'sun' },
+  { from: 13, to: 18, greeting: '下午好', period: 'afternoon', icon: 'sun' },
+  { from: 18, to: 23, greeting: '晚上好', period: 'evening', icon: 'moon' },
+];
+const NIGHT_GREETING = { greeting: '夜深了', period: 'night', icon: 'moon' };
+
 function greetingFor(hour) {
-  if (hour >= 5 && hour < 8) return '早上好';
-  if (hour >= 8 && hour < 11) return '上午好';
-  if (hour >= 11 && hour < 13) return '中午好';
-  if (hour >= 13 && hour < 18) return '下午好';
-  if (hour >= 18 && hour < 23) return '晚上好';
-  return '夜深了';
+  return GREETING_SLOTS.find((slot) => hour >= slot.from && hour < slot.to) || NIGHT_GREETING;
 }
 
 // 'YYYY-MM-DD' 是星期几：0 = 周日 … 6 = 周六（按日期字符串算，不受设备时区影响）
@@ -116,18 +122,28 @@ export function mount(container, ctx) {
   const report = monthReport(records, records, { year: ym.year, month: ym.month, today: Number(today.slice(8, 10)) });
   const todayExpense = expenseTotal(monthRecords.filter((record) => record.date === today));
   const streak = streakDays(new Set(records.map((record) => record.date)), today);
+  const greeting = greetingFor(now.getHours());
 
   // ---------- 页头 ----------
   const header = h(
     'header',
-    { class: 'home-header' },
+    { class: 'home-header', 'data-period': greeting.period },
     h(
       'div',
       { class: 'home-header-top' },
       h(
         'div',
         { class: 'home-heading' },
-        h('h1', { class: 'home-greeting', 'data-testid': 'home-greeting' }, greetingFor(now.getHours())),
+        h(
+          'h1',
+          { class: 'home-greeting', 'data-testid': 'home-greeting', 'data-period': greeting.period },
+          h(
+            'span',
+            { class: 'home-greeting-icon', 'aria-hidden': 'true', 'data-icon': greeting.icon },
+            iconEl(greeting.icon, { size: 22 }),
+          ),
+          h('span', { class: 'home-greeting-text' }, greeting.greeting),
+        ),
         h('p', { class: 'home-date', 'data-testid': 'home-date' }, `${ym.month}月${Number(today.slice(8, 10))}日 ${WEEKDAY_NAMES[weekdayOf(today)]}`),
       ),
       h(

@@ -9381,3 +9381,195 @@ html.has-lock body {
   cursor: default;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ===================== UI 小巧思（T-239）：装饰性动效 =====================
+ * 全部为追加样式，不改动上方既有规则；prefers-reduced-motion 由文件前部的全局规则统一关闭动画。
+ * 页面结构见 js/views/home.js：页头（data-period 时段 + 问候徽章）、空态插画；底栏 .tab.active；
+ * 统计页 .daily-day.is-today；设置页 .settings-hero-mark。 */
+
+/* ---------- 首页页头：柔光氛围 + 时段徽章 ---------- */
+.home-header {
+  position: relative;
+  isolation: isolate;
+}
+
+/* 左上角柔光：紫蓝径向渐变，10s 缓慢呼吸漂移；z-index:-1 垫在页头内容后面 */
+.home-header::before {
+  content: "";
+  position: absolute;
+  top: -18px;
+  left: -24px;
+  z-index: -1;
+  width: 220px;
+  height: 160px;
+  pointer-events: none;
+  background:
+    radial-gradient(150px 110px at 28% 32%, rgba(99, 102, 241, 0.26), rgba(99, 102, 241, 0) 70%),
+    radial-gradient(120px 90px at 72% 20%, rgba(59, 130, 246, 0.18), rgba(59, 130, 246, 0) 72%);
+  animation: home-ambient 10s ease-in-out infinite alternate;
+}
+
+/* 傍晚 / 夜里换成暖色柔光（琥珀 + 粉），与月亮徽章呼应 */
+.home-header[data-period="evening"]::before,
+.home-header[data-period="night"]::before {
+  background:
+    radial-gradient(150px 110px at 28% 32%, rgba(251, 146, 60, 0.24), rgba(251, 146, 60, 0) 70%),
+    radial-gradient(120px 90px at 72% 20%, rgba(244, 114, 182, 0.16), rgba(244, 114, 182, 0) 72%);
+}
+
+/* 问候语行：徽章 + 文字垂直居中；徽章 34×34 圆角方块，白天太阳 / 傍晚夜里月亮 */
+.home-greeting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-greeting-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  animation: home-icon-float 4.8s ease-in-out infinite;
+}
+
+.home-greeting-icon svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.home-greeting[data-period="evening"] .home-greeting-icon,
+.home-greeting[data-period="night"] .home-greeting-icon {
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--warning);
+}
+
+@keyframes home-ambient {
+  0% {
+    opacity: 0.65;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(10px, 6px, 0) scale(1.06);
+  }
+}
+
+@keyframes home-icon-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(4deg);
+  }
+}
+
+/* ---------- 底部导航：选中图标轻弹 + 标签后小圆点 ---------- */
+.tab.active .tab-icon {
+  animation: tab-bounce 0.36s var(--ease);
+}
+
+.tab.active .tab-label::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+}
+
+@keyframes tab-bounce {
+  0% {
+    transform: scale(0.86);
+  }
+  45% {
+    transform: scale(1.08) translateY(-2px);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---------- 空态插画：两颗错峰闪烁的小星点（放上方两个角，不压下方按钮）---------- */
+.empty-art {
+  position: relative;
+}
+
+.empty-art::before,
+.empty-art::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 6px rgba(79, 70, 229, 0.55), 0 0 14px rgba(124, 58, 237, 0.3);
+  pointer-events: none;
+  animation: empty-twinkle 2.4s ease-in-out infinite;
+}
+
+.empty-art::before {
+  top: 4px;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+}
+
+.empty-art::after {
+  top: 10px;
+  right: 4px;
+  width: 4px;
+  height: 4px;
+  animation-delay: -1.2s;
+}
+
+@keyframes empty-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+/* ---------- 统计页打卡日历：今天呼吸光晕（保留原有 3px 色环）---------- */
+.daily-day.is-today {
+  animation: today-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes today-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(240, 85, 90, 0.42), 0 0 0 3px var(--cat-tint, rgba(240, 85, 90, 0.18));
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(240, 85, 90, 0), 0 0 0 3px var(--cat-tint, rgba(240, 85, 90, 0.18));
+  }
+}
+
+/* ---------- 设置页品牌徽记：柔闪（父级浮动动画保持不变）---------- */
+.settings-hero-mark .icon {
+  animation: settings-twinkle 3.6s ease-in-out 0.8s infinite;
+}
+
+@keyframes settings-twinkle {
+  0%,
+  100% {
+    opacity: 0.75;
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.8));
+  }
+}
