@@ -1065,6 +1065,31 @@
         "log": "runs/T-238-20261217-190254/verify.log",
         "seconds": 24.8
       }
+    },
+    {
+      "id": "T-239",
+      "title": "UI 小巧思：首页问候时段徽章与柔光、底部导航选中弹跳/圆点、空态星点、统计今日呼吸、设置水印柔闪",
+      "priority": 1,
+      "allowed_paths": [
+        "js/views/home.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/t239.mjs",
+      "acceptance": [
+        "首页问候按 6 个时段配 sun/moon 小徽章（data-period/data-icon），h1 文字不变；页头 ::before 柔光动效",
+        "空态 .empty-art 有 ::before/::after 两枚闪烁星点，不遮挡「记一笔」按钮",
+        "底部导航选中 Tab 图标 tab-bounce，文字后出现 4px 圆点，未选中无圆点",
+        "统计趋势「今天」药丸 today-pulse 呼吸光晕；设置头卡水印 settings-twinkle 柔闪",
+        "无横向溢出、控件≥44px、无错误，不回归既有测试"
+      ],
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T01:13:17.675Z",
+        "exitCode": 0,
+        "log": "runs/T-239-20261218-091312/verify.log",
+        "seconds": 5.5
+      }
     }
   ]
 }
