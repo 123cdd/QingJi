@@ -547,6 +547,9 @@ export function mount(container, ctx) {
     enterkeyhint: 'done',
   });
   const budgetSave = h('button', { class: 'btn btn-primary budget-save', type: 'submit', 'data-testid': 'budget-save' }, '保存');
+  // 显式清除：空值保存不再静默清空预算，只有点击这里并在确认框里确认后才会把本月预算归零
+  const budgetClear = h('button', { class: 'btn btn-ghost budget-clear', type: 'button', 'data-testid': 'budget-clear', onclick: () => clearBudget() }, '清除预算');
+  const budgetClearRow = h('div', { class: 'budget-clear-row', hidden: true }, budgetClear);
   const budgetForm = h(
     'form',
     {
@@ -583,6 +586,7 @@ export function mount(container, ctx) {
       'div',
       { class: 'budget-editor' },
       budgetForm,
+      budgetClearRow,
       h('div', { class: 'budget-summary' }, h('div', { class: 'budget-stat' }, h('span', { class: 'budget-stat-label' }, '已花'), spentEl), h('div', { class: 'budget-stat' }, remainLabelEl, remainEl)),
       budgetBar,
       budgetDailyEl,
@@ -592,23 +596,43 @@ export function mount(container, ctx) {
   function saveBudget() {
     const text = budgetInput.value.trim();
     if (text === '') {
-      store.setBudget(monthKeyText, 0);
-      ctx.toast('已取消本月预算');
-    } else {
-      const cents = parseAmount(text);
-      if (cents === null || cents < 0) {
-        ctx.toast('请输入正确的预算金额');
-        return;
-      }
-      try {
-        store.setBudget(monthKeyText, cents);
-      } catch (error) {
-        ctx.toast(messageOf(error, '预算保存失败，请重试'));
-        return;
-      }
-      ctx.toast('预算已保存');
-      budgetInput.value = '';
+      // 空值不再静默清除预算：提示校验错误并保留原预算；要清除请点「清除预算」并确认
+      ctx.toast('预算金额不能为空，请输入金额；如需取消预算，请点「清除预算」');
+      return;
     }
+    const cents = parseAmount(text);
+    if (cents === null || cents < 0) {
+      ctx.toast('请输入正确的预算金额');
+      return;
+    }
+    try {
+      store.setBudget(monthKeyText, cents);
+    } catch (error) {
+      ctx.toast(messageOf(error, '预算保存失败，请重试'));
+      return;
+    }
+    ctx.toast('预算已保存');
+    budgetInput.value = '';
+    sync();
+  }
+
+  async function clearBudget() {
+    const label = monthLabel(ym.year, ym.month);
+    const ok = await ctx.confirm({
+      title: `清除${label}的预算？`,
+      message: '清除后本月预算将回到「未设置」，已记录的花销不受影响。之后仍可随时重新设置预算。',
+      confirmText: '清除预算',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      store.setBudget(monthKeyText, 0);
+    } catch (error) {
+      ctx.toast(messageOf(error, '预算清除失败，请重试'));
+      return;
+    }
+    budgetInput.value = '';
+    ctx.toast('已清除本月预算');
     sync();
   }
 
@@ -616,6 +640,8 @@ export function mount(container, ctx) {
     const budgetCents = store.getBudget(monthKeyText) || 0;
     const progress = budgetProgress(store.listRecords(ym), { ...ym, budgetCents, today });
     const hasBudget = budgetCents > 0;
+    budgetClearRow.hidden = !hasBudget;
+    budgetClear.disabled = !hasBudget;
     const ratio = hasBudget ? progress.ratio : 0;
     const percent = Math.round(ratio * 100);
     const over = hasBudget && progress.spent > budgetCents;
@@ -1997,8 +2023,21 @@ export function mount(container, ctx) {
 
   const versionValueEl = h('span', { class: 'settings-row-value', 'data-testid': 'about-version' });
   const storageValueEl = h('span', { class: 'settings-row-value', 'data-testid': 'about-storage' });
-  const versionRow = row({ iconName: 'info', tone: 'slate', title: '版本', sub: '轻记 · 安卓记账 PWA', valueEl: versionValueEl });
-  const storageRow = row({ iconName: 'database', tone: 'primary', title: '存储占用', sub: '数据只保存在本机浏览器', valueEl: storageValueEl });
+  // 副标题随运行环境切换：原生 APK 里不再自称 PWA / 浏览器；本地浏览器预览保留原有说明
+  const versionSubEl = h('span', { class: 'settings-row-sub' });
+  const storageSubEl = h('span', { class: 'settings-row-sub' });
+  const versionRow = row({ iconName: 'info', tone: 'slate', title: '版本', subEl: versionSubEl, valueEl: versionValueEl });
+  const storageRow = row({ iconName: 'database', tone: 'primary', title: '存储占用', subEl: storageSubEl, valueEl: storageValueEl });
+  // 帮助与说明：关于页入口，打开底部说明弹层（帮助内容见 openHelpSheet）
+  const helpRow = row({
+    iconName: 'info',
+    tone: 'sky',
+    title: '帮助与说明',
+    sub: '账户余额、笔数统计、数据导入与应用锁',
+    testid: 'help-open',
+    onClick: openHelpSheet,
+  });
+  let helpSheet = null;
 
   const aboutMark = h('span', { class: 'about-brand-mark', 'aria-hidden': 'true' });
   aboutMark.innerHTML = icon('sparkles', { size: 140 });
@@ -2017,9 +2056,36 @@ export function mount(container, ctx) {
     h('div', { class: 'about-data' }, h('div', { class: 'about-data-head' }, h('span', null, '本机数据构成'), h('span', { class: 'about-data-size', 'data-testid': 'about-data-size' })), dataBarEl, legendEl),
   );
 
+  function storageKind() {
+    try {
+      return window.__QINGJI_STORAGE_KIND__ || (window.__qingjiStorage && window.__qingjiStorage.kind) || 'local';
+    } catch {
+      return 'local';
+    }
+  }
+
+  // 读取完整的数据 JSON：优先走存储门面（localStorage / 异步后端 / 原生桥都在门面里提供同步读取），
+  // 门面不可用时再回退到 localStorage（例如直接以 createStore(localStorage) 挂载的调试场景）。
+  function readRawStorage() {
+    try {
+      const facade = window.__qingjiStorage;
+      if (facade && typeof facade.getItem === 'function') {
+        const value = facade.getItem(STORAGE_KEY);
+        if (typeof value === 'string') return value;
+      }
+    } catch {
+      // 忽略，回退到 localStorage
+    }
+    try {
+      return window.localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  }
+
   function readStorage() {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = readRawStorage();
       const encoder = new TextEncoder();
       const bytes = raw ? encoder.encode(raw).length : 0;
       let parts = null;
@@ -2037,6 +2103,9 @@ export function mount(container, ctx) {
   }
 
   function renderAbout() {
+    const nativeShell = storageKind() === 'native';
+    versionSubEl.textContent = nativeShell ? '轻记 · 安卓应用' : '轻记 · 安卓记账 PWA';
+    storageSubEl.textContent = nativeShell ? '数据仅保存在本机应用内' : '数据只保存在本机浏览器';
     const { bytes, parts } = readStorage();
     versionValueEl.textContent = `v${APP_VERSION}`;
     storageValueEl.textContent = storageSizeText(bytes);
@@ -2061,6 +2130,53 @@ export function mount(container, ctx) {
       dot.style.background = color;
       legendEl.appendChild(h('span', { class: 'about-legend-item' }, dot, `${label} ${share}%`));
     }
+  }
+
+  // 帮助与说明弹层：关于页的「帮助与说明」行打开；复用 presentSheet（返回键 / 遮罩 / Escape 均可关闭，关闭后节点移除）
+  function openHelpSheet() {
+    if (helpSheet) return;
+    const titleId = `qingji-help-title-${(dialogSeq += 1)}`;
+    const helpSection = (title, text) =>
+      h('section', { class: 'sheet-section help-section' }, h('h3', { class: 'help-title' }, title), h('p', { class: 'help-text' }, text));
+    const body = h(
+      'div',
+      { class: 'sheet help-sheet' },
+      h('span', { class: 'sheet-handle', 'aria-hidden': 'true' }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h('div', { class: 'sheet-heading' }, h('h2', { class: 'sheet-title', id: titleId }, '帮助与说明'), h('p', { class: 'sheet-sub' }, '关于余额、笔数、导入与应用锁的口径')),
+        h('button', { class: 'icon-btn help-close', type: 'button', 'data-testid': 'help-close', 'aria-label': '关闭帮助', onclick: () => helpSheet && helpSheet.dismiss() }, iconEl('close', { size: 22 })),
+      ),
+      h(
+        'div',
+        { class: 'sheet-scroll' },
+        helpSection(
+          '账户余额怎么算',
+          '「账户管理」里的余额按「初始余额 + 收入 − 支出」计算。账户之间转账只改变各账户的余额，不会改变净资产，也不计入收入或支出。',
+        ),
+        helpSection(
+          '记账笔数怎么算',
+          '首页、明细和概览里的笔数按记录条数统计：每笔支出、收入、转账各算 1 笔；移入回收站或彻底删除后，不再计入笔数。',
+        ),
+        helpSection(
+          '数据导入：合并与替换',
+          '导入支持轻记导出的 JSON 备份。合并模式会把导入的记录追加到现有数据后面；替换模式会先预览，再整体覆盖当前数据。替换前建议先在「数据」页导出一次备份。',
+        ),
+        helpSection(
+          '应用锁 PIN 忘记怎么办',
+          '应用锁 PIN 只保存加盐哈希，忘记后无法找回；轻记不保存明文，也不会上传到任何服务器。关闭应用锁需要在「安全」页输入当前 PIN；如果彻底忘记了 PIN，只能清除轻记的应用数据（会同时删除全部账本记录）后重新开始。',
+        ),
+      ),
+    );
+    helpSheet = presentSheet(body, {
+      className: 'sheet help-sheet',
+      testid: 'help-sheet',
+      titleId,
+      onClose: () => {
+        helpSheet = null;
+      },
+    });
   }
 
   // ---------- 安全与提醒（T-228）----------
@@ -2376,11 +2492,15 @@ export function mount(container, ctx) {
     ),
     security: group('security', '安全与提醒', 2, lockRow, reminderRow, reminderTimeRow),
     data: group('data', '数据', 3, exportJsonRow, exportCsvRow, importRow, h('div', { class: 'settings-row-block' }, importBlock), trashRow, clearRow),
-    about: group('about', '关于轻记', 4, versionRow, storageRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
+    about: group('about', '关于轻记', 4, versionRow, storageRow, helpRow, h('div', { class: 'settings-row-block about-block' }, aboutBlock)),
   };
   for (const [name, card] of Object.entries(groups)) card.id = `settings-group-${name}`;
   const groupsHost = h('div', { class: 'settings-groups' });
   const tabButtons = new Map();
+
+  // 紧凑页头（T-246）：所有页签共用，右侧显示当前页签名；大 Hero 只在「关于」页展开，其余页签任务区首屏靠上
+  const headTabEl = h('span', { class: 'settings-head-tab' });
+  const headEl = h('header', { class: 'settings-head', 'data-testid': 'settings-head' }, h('h1', { class: 'settings-head-title' }, '设置'), headTabEl);
 
   // 页签键盘操作：←/→ 循环、Home/End 跳到首尾；焦点跟着新页签走（roving tabindex：只有当前页签 Tab 可聚焦）
   function onTabKeydown(event, name) {
@@ -2430,12 +2550,16 @@ export function mount(container, ctx) {
     // 离开「账本」时收起展开着的分类编辑器：它占着一条历史记录（openHistoryLayer），留在内存里的卡片里会变成“按返回键没反应”
     if (activeTab === 'ledger' && name !== 'ledger') collapseEditor();
     activeTab = name;
+    headTabEl.textContent = (TABS.find(([tabName]) => tabName === name) || [name, name])[1];
     for (const [tabName, button] of tabButtons) {
       const selected = tabName === name;
       button.classList.toggle('is-active', selected);
       button.setAttribute('aria-selected', String(selected));
       button.tabIndex = selected ? 0 : -1;
     }
+    // 大 Hero 只在关于页显示：插在页签栏与任务卡片之间；切到其他页签时从 DOM 移除
+    if (name === 'about') groupsHost.before(heroEl);
+    else heroEl.remove();
     const card = groups[name];
     card.classList.toggle('is-instant', instant);
     groupsHost.replaceChildren(card);
@@ -2445,7 +2569,7 @@ export function mount(container, ctx) {
 
   mountView(
     container,
-    h('section', { class: 'page settings-page', 'data-testid': 'settings-view' }, h('h1', { class: 'visually-hidden' }, '设置'), heroEl, tabBar, groupsHost),
+    h('section', { class: 'page settings-page', 'data-testid': 'settings-view' }, headEl, tabBar, groupsHost),
   );
   // 首屏与同一路由内重新挂载（ctx.refresh()，导入 / 清空后）时确定当前页签：刷新前记下的页签优先（pendingSettingsTab），
   // 否则回到缺省「账本」。路由切换不会设置 pendingSettingsTab，所以切走再回来、刷新页面都从「账本」开始。
@@ -2464,6 +2588,7 @@ export function mount(container, ctx) {
       editorLayer = null;
       bookSheet = null;
       bookListEl = null;
+      helpSheet = null;
       const staleEntries = closeAllModals();
       if (staleEntries > 0) history.go(-staleEntries);
     },

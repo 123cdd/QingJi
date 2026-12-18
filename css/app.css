@@ -9847,3 +9847,84 @@ html.has-lock body {
     filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.8));
   }
 }
+
+/* ---------- T-246：设置页紧凑页头 / 预算显式清除 / 帮助与说明弹层 ---------- */
+
+/* 所有页签共用的紧凑页头：标题 + 当前页签名；大 Hero 只在关于页出现 */
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(12px + var(--safe-top)) 16px 0;
+}
+
+.settings-head-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.settings-head-tab {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+/* 预算清除按钮：只在设置了预算时出现，独立一行避免挤压小屏下的金额输入框 */
+.budget-clear-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.budget-clear-row[hidden] {
+  display: none;
+}
+
+.budget-clear {
+  flex: none;
+}
+
+/* 帮助与说明弹层：复用 .sheet 外壳，正文使用可过 AA 的 text / text-2 */
+.help-sheet .sheet-scroll {
+  padding-bottom: 2px;
+}
+
+.help-section {
+  padding: 14px 0;
+}
+
+.help-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.help-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.help-close {
+  flex: none;
+  color: var(--text-2);
+}
+
+/* 关于页品牌卡：为底部固定导航留出滚动边距，scrollIntoView / 返回定位时卡片底部（数据构成图例）不被底栏遮住 */
+.about-brand {
+  scroll-margin-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}

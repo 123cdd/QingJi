@@ -378,6 +378,9 @@ function publishStorage(win, storage) {
   try {
     win.__qingjiStorage = {
       kind: storage.kind,
+      // 同步读取接口：localStorage / 异步后端 / 原生桥的数据都在门面的内存快照里，
+      // 供设置页「关于」等只需要同步读取的界面使用（不再直接依赖 window.localStorage）。
+      getItem: (key) => storage.getItem(String(key)),
       flush: () => Promise.all(Array.from(instances, (item) => Promise.resolve().then(() => item.flush()))).then(() => undefined),
     };
   } catch {
@@ -412,7 +415,7 @@ function createLocalAppStorage(win) {
  *   a) 原生壳 → 原生桥，kind = 'native'；桥不可用/import 失败 → c)，kind = 'local'
  *   b) ?storage=async → 异步测试后端，kind = 'async'
  *   c) 默认 → 包装 window.localStorage，kind = 'local'
- * 副作用：win.__QINGJI_STORAGE_KIND__ = kind（同步设置，早于 load 事件）；win.__qingjiStorage = { flush, kind }（数据加载完成后）。
+ * 副作用：win.__QINGJI_STORAGE_KIND__ = kind（同步设置，早于 load 事件）；win.__qingjiStorage = { getItem, flush, kind }（数据加载完成后）。
  */
 export async function createAppStorage(win = window) {
   // a) 原生壳（Capacitor）：优先走原生桥
