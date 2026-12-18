@@ -1411,8 +1411,14 @@
         "首页：打开主页时先调用 settleTipPool(今天) 再处理今日提示；新增 UI 控件 testid：home-tip-pool（文案含“弹性额度”和两位小数余额）、home-tip-pool-input（单位元）、home-tip-pool-save、home-tip-today（含今日可花金额 T+X 两位小数）；保存输入调用 reserveTipUse(今日, 分)，非法金额保持中文提示且不改写；预留后余额不变但 home-tip-today 显示 T+X；次日结算后余额按实际支出扣减；已结算日补记后余额不变；控件 ≥44px、输入字号 ≥16px、无横向溢出、无 JS 错误；不回归 T-251 的首页冻结与设置页契约。",
         "仅修改 allowed_paths 内的文件；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、package.json、包装脚本；测试契约 tests/t252.mjs（及验收中的既有测试），verify 全部通过。"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T13:13:31.045Z",
+        "exitCode": 0,
+        "log": "runs/T-252-20261218-211238/verify.log",
+        "seconds": 52.1
+      }
     }
   ]
 }
