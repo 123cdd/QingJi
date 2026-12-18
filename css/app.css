@@ -4279,60 +4279,103 @@ body.has-batch-bar .toast-host {
   text-align: center;
 }
 
-/* ---------- 每日支出柱：整月每天一根，星期 / 日号两行标签；点按后气泡显示金额 ---------- */
+/* ---------- 每日支出柱（T-247）：常驻详情卡 + 三档 y 轴 + 水平网格 + 摘要 + 大号日期按钮 ---------- */
 .daily {
   position: relative;
-  padding-top: 34px;
 }
 
+/* 固定详情卡：始终可见；未选日期为“点按日期”提示，选中后显示当天金额 / 没有支出 */
 .bar-value {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  z-index: 2;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  max-width: 100%;
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: var(--text);
-  color: var(--bg);
-  font-size: 12px;
+  min-height: 42px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  transition: left 0.3s var(--ease);
-  pointer-events: none;
+  line-height: 1.35;
 }
 
-/* 气泡下方的小箭头 */
-.bar-value::after {
-  content: "";
-  position: absolute;
-  left: var(--arrow-x, 50%);
-  bottom: -4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 1px;
-  background: inherit;
-  transform: translateX(-50%) rotate(45deg);
+.bar-value.is-selected {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px transparent;
+  color: var(--primary);
 }
 
 .bar-value.is-in {
   animation: stats-tip-in 0.3s var(--ease);
 }
 
+/* 绘图区：左侧 y 轴刻度列 + 右侧图；svg、星期行、日号行共用同一列宽，网格线与刻度严格对齐 */
+.daily-plot {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 6px;
+}
+
+.daily-chart {
+  display: contents;
+}
+
+.daily-yaxis {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1;
+  width: 40px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 三档刻度与 svg 内三条网格线（y=24 / 70 / 116，viewBox 高 120）垂直居中对齐 */
+.daily-tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.daily-tick.is-top {
+  top: 20%;
+}
+
+.daily-tick.is-mid {
+  top: 58.33%;
+}
+
+.daily-tick.is-bottom {
+  top: 96.67%;
+}
+
 .daily-svg {
   display: block;
+  grid-column: 2;
+  grid-row: 1;
   width: 100%;
   aspect-ratio: 341 / 120;
   height: auto;
   overflow: visible;
 }
 
+/* 水平网格线：与左侧三档刻度一一对齐 */
+.daily-grid line {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.daily-grid .is-mid {
+  stroke-dasharray: 3 5;
+}
+
+/* 旧柱子只展示、不再可点（选日期由下方大号日期按钮负责） */
 .bar {
-  cursor: pointer;
   transition: opacity var(--dur) var(--ease);
 }
 
@@ -4352,7 +4395,6 @@ body.has-batch-bar .toast-host {
   transition: fill-opacity var(--dur) var(--ease), fill var(--dur) var(--ease);
 }
 
-.bar:hover .bar-col,
 .bar.is-selected .bar-col {
   fill-opacity: 0.95;
 }
@@ -4408,6 +4450,7 @@ body.has-batch-bar .toast-host {
 
 .daily-labels {
   display: grid;
+  grid-column: 2;
   margin-top: 6px;
   text-align: center;
   font-size: 12px;
@@ -4451,7 +4494,91 @@ body.has-batch-bar .toast-host {
   color: var(--text-3);
 }
 
+/* 大号日期按钮（T-247）：原生 button，≥44×44；列宽自适应（390 → 6 列，320 → 5 列） */
+.day-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.day-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.day-pick:active {
+  transform: scale(0.96);
+}
+
+/* 有支出的日期在按钮底部加一个小圆点提示 */
+.day-pick.has-expense::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--expense);
+}
+
+.day-pick.is-today {
+  border-color: var(--expense);
+  color: var(--expense);
+  box-shadow: inset 0 0 0 1px var(--expense);
+}
+
+.day-pick.is-future {
+  border-style: dashed;
+  color: var(--text-2);
+}
+
+/* 选中态：与固定详情卡同色系，键盘焦点走 focus-visible 轮廓 */
+.day-pick.is-selected,
+.day-pick[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.day-pick.is-selected.has-expense::after {
+  background: currentColor;
+}
+
+.day-pick:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* ---------- 近 6 个月趋势：双系列平滑折线 + 渐变面积 + 节点；每列是可点的热区 ---------- */
+/* T-247：极窄屏（≤340px）把趋势图向两侧各外扩 6px，让 6 个月份热区仍 ≥44px
+ * （320 视口：卡片内容宽 256 → 268px，每列 44.7px；仍在卡片与视口内，不产生横向溢出） */
+@media (max-width: 340px) {
+  .trend {
+    margin-left: -6px;
+    margin-right: -6px;
+  }
+}
+
 .trend-svg {
   display: block;
   width: 100%;
@@ -4812,10 +4939,6 @@ button.report-tile {
   overflow: visible;
 }
 
-.year-bar {
-  cursor: pointer;
-}
-
 .year-band {
   fill: var(--primary-soft);
 }
@@ -4839,11 +4962,6 @@ button.report-tile {
   fill-opacity: 0.7;
 }
 
-.year-bar:hover .income,
-.year-bar:hover .expense {
-  fill-opacity: 1;
-}
-
 .year-bar.is-current .income {
   fill-opacity: 0.95;
 }
@@ -4851,10 +4969,6 @@ button.report-tile {
 .year-bar.is-current .expense {
   fill: url(#year-grad-expense);
   fill-opacity: 1;
-}
-
-.year-hit {
-  cursor: pointer;
 }
 
 .year-avg {
@@ -7637,16 +7751,11 @@ button:active:not(:disabled),
   overflow: visible;
 }
 
-.nw-col {
-  cursor: pointer;
-}
-
 .nw-band {
   fill: transparent;
   transition: fill var(--dur) var(--ease);
 }
 
-.nw-col:hover .nw-band,
 .nw-col.is-active .nw-band {
   fill: var(--primary-soft);
 }
@@ -7767,12 +7876,65 @@ button:active:not(:disabled),
   height: 22px;
   border-radius: 999px;
   white-space: nowrap;
+  /* T-247：12 个月标签只显示当前选中月一个（随选中月移动），避免窄屏挤成一行；无过渡，选中即刻可见 */
+  opacity: 0;
 }
 
 .nw-labels .is-active {
   background: var(--primary-soft);
   color: var(--primary);
   font-weight: 700;
+  opacity: 1;
+}
+
+/* T-247：净资产 / 年度图的月份按钮（原生 button，≥44×44；窄屏按 auto-fill 自动 5–6 列） */
+.nw-months,
+.year-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.nw-month,
+.year-month {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.nw-month:active,
+.year-month:active {
+  transform: scale(0.96);
+}
+
+.nw-month[aria-pressed="true"],
+.nw-month.is-selected,
+.year-month[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.nw-month:focus-visible,
+.year-month:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* ---------- 分类预算：每个设了预算的分类一行（分类图标 + 名称 + 已用 / 预算 + 进度条 + 修改按钮） ---------- */

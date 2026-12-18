@@ -301,33 +301,44 @@ export function mount(container, ctx) {
   const cbList = h('ul', { class: 'cb-list', 'data-testid': 'cat-budget-list' });
   const cbEmptyMark = h('span', { class: 'cb-empty-mark', 'aria-hidden': 'true' });
   cbEmptyMark.innerHTML = icon('budget', { size: 28 });
-  const cbEmptyButton = h('button', {
-    class: 'btn btn-ghost', type: 'button', 'data-testid': 'cat-budget-open', onclick: () => openBudgetDialog(),
-  }, iconEl('plus', { size: 18 }), h('span', {}, '设置预算'));
+  // 空态只保留卡片右上角这一个「设置预算」入口（T-247：不再放第二个重复按钮，文案也不再指向“右上角”）
   const cbEmpty = h('div', { class: 'empty cb-empty', hidden: true },
     cbEmptyMark,
     h('span', { class: 'empty-text' }, '还没有分类预算'),
-    h('span', { class: 'cb-empty-hint' }, '点右上角设置预算'),
-    cbEmptyButton);
+    h('span', { class: 'cb-empty-hint' }, '设定每月预算后，这里会显示各类别的使用进度'));
   const catBudgetsCard = h('section', { class: 'card stats-card cat-budgets', 'data-testid': 'cat-budgets', style: { '--i': 1 } },
     h('div', { class: 'stats-card-head' }, h('h2', { class: 'card-title' }, '分类预算'), cbOpenButton),
     cbList,
     cbEmpty);
 
-  // ---------- 每日支出柱 ----------
-  const barValueEl = h('div', { class: 'bar-value', 'data-testid': 'bar-value', role: 'status', 'aria-live': 'polite', hidden: true });
+  // ---------- 每日支出柱（T-247：常驻详情卡 + 三档 y 轴 + 水平网格 + 摘要 + 大号日期按钮）----------
+  // 固定详情卡始终可见：未选日期显示“点按日期”提示，选中后显示当天金额 / 没有支出。
+  const barValueEl = h('div', {
+    class: 'bar-value', 'data-testid': 'bar-value', role: 'status', 'aria-live': 'polite',
+  }, '点按日期查看当天支出');
+  const dailySummaryEl = h('span', { class: 'daily-summary', 'data-testid': 'daily-summary' });
+  const dailyTickEls = ['is-top', 'is-mid', 'is-bottom'].map((cls) => h('span', {
+    class: `daily-tick ${cls}`, 'data-testid': 'daily-tick', 'aria-hidden': 'true',
+  }));
+  const dailyYAxisEl = h('div', { class: 'daily-yaxis', 'aria-hidden': 'true' }, ...dailyTickEls);
   const dailySvg = svgRoot('daily-svg', DAILY.w, DAILY.h, {},
     h('defs', {}, gradient('daily-grad-today', 'grad-today'), gradient('daily-grad-max', 'grad-max')));
   const wdayEl = h('div', { class: 'daily-labels' });
   const dayEl = h('div', { class: 'daily-labels daily-days' });
-  const dailyEl = h('div', { class: 'daily', 'data-testid': 'daily-bars' }, barValueEl, dailySvg, wdayEl, dayEl);
+  const dailyChartEl = h('div', { class: 'daily-chart' }, dailySvg, wdayEl, dayEl);
+  const dailyPlotEl = h('div', { class: 'daily-plot' }, dailyYAxisEl, dailyChartEl);
+  // 大号日期按钮：原生 button，≥44×44；点击 / Enter / Space 都能选日期（键盘由原生按钮触发 click）
+  const dayPicksEl = h('div', { class: 'day-picks', role: 'group', 'aria-label': '选择日期查看当天支出' });
+  const dailyEl = h('div', { class: 'daily', 'data-testid': 'daily-bars' }, barValueEl, dailyPlotEl, dayPicksEl);
   const dailyCard = h('section', { class: 'card stats-card', 'data-testid': 'daily-card', style: { '--i': 2 } },
-    cardHead('每日支出', null, '点按柱子查看金额'),
+    cardHead('每日支出', dailySummaryEl, '点按日期查看金额'),
     dailyEl);
 
   // ---------- 净资产：近 12 个月月末总资产折线 ----------
   const nwSvg = svgRoot('nw-svg', NET_WORTH.w, NET_WORTH.h, { 'data-testid': 'net-worth-chart', 'aria-label': '近 12 个月净资产折线' });
   const nwLabels = h('div', { class: 'nw-labels', 'aria-hidden': 'true' });
+  // T-247：月份选择改为下方 12 个大号原生按钮，图表本身只负责展示与高亮
+  const nwMonthsEl = h('div', { class: 'nw-months', role: 'group', 'aria-label': '选择月份查看净资产' });
   const nwAmountEl = h('span', { class: 'nw-amount' });
   const nwDeltaEl = h('span', { class: 'nw-delta' });
   const netWorthCard = h('section', { class: 'card stats-card net-worth', 'data-testid': 'net-worth', style: { '--i': 3 } },
@@ -339,7 +350,8 @@ export function mount(container, ctx) {
       nwAmountEl,
       nwDeltaEl),
     h('div', { class: 'nw-chart' }, nwSvg, nwLabels),
-    h('p', { class: 'trend-note' }, '各账户余额合计（含初始余额，转账不计）· 点按月份查看金额'));
+    nwMonthsEl,
+    h('p', { class: 'trend-note' }, '各账户余额合计（含初始余额，转账不计）· 点选月份查看金额'));
 
   // ---------- 近 6 个月趋势 ----------
   const trendSvg = svgRoot('trend-svg', TREND.w, TREND.h, { 'aria-label': '近 6 个月收支趋势' },
@@ -389,11 +401,14 @@ export function mount(container, ctx) {
   const yearTitle = h('h2', { class: 'card-title' });
   const yearSvg = svgRoot('year-svg', YEAR.w, YEAR.h, { 'aria-label': '每月收支柱状图' });
   const yearLabels = h('div', { class: 'year-labels' });
+  // T-247：月份跳转改为下方 12 个大号原生按钮，旧年柱热区不再可交互
+  const yearMonthsEl = h('div', { class: 'year-months', role: 'group', 'aria-label': '选择月份查看该月明细' });
   const yearCard = h('section', { class: 'card stats-card', 'data-testid': 'year-chart', style: { '--i': 0 } },
     h('div', { class: 'stats-card-head' }, yearTitle, yearAvgChip),
     yearSvg,
     yearLabels,
-    h('p', { class: 'trend-note' }, '各按自身峰值缩放 · 点按某月查看该月明细'));
+    yearMonthsEl,
+    h('p', { class: 'trend-note' }, '各按自身峰值缩放 · 点选月份查看明细'));
 
   // ---------- 分区页签：分类 / 趋势 / 资产 / 报告（T-236）----------
   // 只显示当前页签的面板；切页签只切 hidden 可见性，不重新挂载，月份 / 类型 / 图表选中值全部保留。
@@ -437,11 +452,11 @@ export function mount(container, ctx) {
   syncMode();
   mountView(container, section);
 
-  // 点柱图外任意区域（hero、其他卡片、页签…）都清除每日柱选中，避免气泡残留；
-  // 柱子本身由 click 里的 selectDay 切换，这里命中 .bar（含内部 rect）就直接放过。
+  // 点日期按钮 / 柱图以外任意区域（hero、其他卡片、页签…）都清除日期选中并恢复固定详情卡的提示；
+  // 日期按钮本身由 click 里的 selectDay 切换，这里命中日期按钮或旧 .bar 就直接放过（不拦截冒泡）。
   const clearOutsideBar = (event) => {
     const target = event.target;
-    if (target && typeof target.closest === 'function' && target.closest('.bar')) return;
+    if (target && typeof target.closest === 'function' && target.closest('.bar, [data-testid="day-pick"]')) return;
     clearDaySelection();
   };
   section.addEventListener('pointerdown', clearOutsideBar);
@@ -769,31 +784,53 @@ export function mount(container, ctx) {
     const pitch = DAILY.w / days;
     const barW = Math.min(pitch * 0.62, 12);
     const isFutureMonth = ym.year > now.getFullYear() || (ym.year === now.getFullYear() && ym.month > now.getMonth() + 1);
+    const isFutureDay = (day) => isFutureMonth || (isCurrent && day > today);
     // 横轴只标少数日期（1 / 10 的倍数 / 今天 / 不与今天或已标日号相邻的月末），星期行跟随日号标注
     const labelDays = dailyLabelDays(days, isCurrent ? today : 0);
+    const total = series.reduce((sum, item) => sum + item.total, 0);
+    // 与 monthReport 同口径：日均 = round(当月总支出分 / 今天日期)；非当月按整月天数。
+    const daysElapsed = isCurrent ? today : daysInMonth(ym.year, ym.month);
+    const avgCents = Math.round(total / Math.max(1, daysElapsed));
+    const peak = series.reduce((best, item) => (item.total > best.total ? item : best), series[0]);
+
+    // y 轴三档刻度：顶 = 当月最高单日支出、中 = 其一半（四舍五入到分）、底 = 0；每个 tick 只输出一个数值
+    const axisTop = total > 0 ? peak.total : 0;
+    dailyTickEls[0].textContent = (axisTop / 100).toFixed(2);
+    dailyTickEls[1].textContent = (Math.round(axisTop / 2) / 100).toFixed(2);
+    dailyTickEls[2].textContent = '0';
+    dailySummaryEl.textContent = peak.total > 0
+      ? `最高 ${peak.day}日 ${formatMoney(peak.total, symbol)} · 日均 ${formatMoney(avgCents, symbol)}`
+      : `最高 — · 日均 ${formatMoney(avgCents, symbol)}`;
 
     clear(dailySvg);
     // 清空时连同渐变定义一起去掉了，这里补回
     dailySvg.appendChild(h('defs', {}, gradient('daily-grad-today', 'grad-today'), gradient('daily-grad-max', 'grad-max')));
+    // 水平网格线：与左侧三档刻度一一对齐（顶部 = 绘图区上沿 y=24，中部 y=70，底部基线 y=116）
+    const topY = DAILY.h - DAILY.base - DAILY.plot;
+    const baseY = DAILY.h - DAILY.base;
+    dailySvg.appendChild(h('g', { class: 'daily-grid', 'data-testid': 'daily-grid', 'aria-hidden': 'true' },
+      h('line', { x1: 0, y1: topY, x2: DAILY.w, y2: topY, class: 'is-top' }),
+      h('line', { x1: 0, y1: ((topY + baseY) / 2).toFixed(1), x2: DAILY.w, y2: ((topY + baseY) / 2).toFixed(1), class: 'is-mid' }),
+      h('line', { x1: 0, y1: baseY, x2: DAILY.w, y2: baseY, class: 'is-bottom' })));
     clear(wdayEl);
     clear(dayEl);
     wdayEl.style.gridTemplateColumns = `repeat(${days}, minmax(0, 1fr))`;
     dayEl.style.gridTemplateColumns = `repeat(${days}, minmax(0, 1fr))`;
-    dailySvg.setAttribute('aria-label', `每日支出柱状图，${state.month}月共支出 ${formatMoney(series.reduce((s, item) => s + item.total, 0), symbol)}`);
+    dailySvg.setAttribute('aria-label', `每日支出柱状图，${state.month}月共支出 ${formatMoney(total, symbol)}`);
 
     series.forEach((item, i) => {
       const isToday = isCurrent && item.day === today;
-      const future = isFutureMonth || (isCurrent && item.day > today);
+      const future = isFutureDay(item.day);
       const height = item.total > 0 ? Math.max(DAILY.least, (item.total / max) * DAILY.plot) : DAILY.stub;
       const x = i * pitch + (pitch - barW) / 2;
       const y = DAILY.h - DAILY.base - height;
       const isMax = item.total > 0 && item.total === max;
+      // 旧柱子只负责展示（不再可点、无 tabindex / role / onclick），选日期交给下方大号日期按钮
       const g = h('g', {
         class: 'bar',
         'data-testid': 'bar',
         'data-day': item.day,
         style: { '--i': String(i) },
-        onclick: () => selectDay(item.day),
       },
       h('rect', {
         class: `bar-col${isToday ? ' is-today' : ''}${isMax ? ' is-max' : ''}`,
@@ -814,31 +851,52 @@ export function mount(container, ctx) {
       wdayEl.appendChild(h('span', { class: `daily-wday${showNumber && isWeekend ? ' is-weekend' : ''}` }, showNumber ? weekday : ''));
       dayEl.appendChild(h('span', { class: `daily-day${isToday ? ' is-today' : ''}${future ? ' is-future' : ''}` }, showNumber ? String(item.day) : ''));
     });
+
+    // 大号日期按钮：每天一个原生 button，≥44×44；aria-label 含日期与当天金额（无支出写“没有支出”）
+    clear(dayPicksEl);
+    dayPicksEl.setAttribute('aria-label', `${state.month}月日期，点按查看当天支出`);
+    series.forEach((item) => {
+      const isToday = isCurrent && item.day === today;
+      const future = isFutureDay(item.day);
+      const weekday = WEEKDAY_NAMES[new Date(ym.year, ym.month - 1, item.day).getDay()];
+      const amountText = item.total > 0 ? `支出 ${formatMoney(item.total, symbol)}` : '没有支出';
+      dayPicksEl.appendChild(h('button', {
+        type: 'button',
+        class: `day-pick${isToday ? ' is-today' : ''}${item.total > 0 ? ' has-expense' : ''}${future ? ' is-future' : ''}`,
+        'data-testid': 'day-pick',
+        'data-day': item.day,
+        'aria-pressed': String(state.day === item.day),
+        'aria-label': `${state.month}月${item.day}日 ${weekday}，${amountText}`,
+        onclick: () => selectDay(item.day),
+      }, h('span', { class: 'day-pick-num', 'aria-hidden': 'true' }, String(item.day))));
+    });
     renderBarTip();
   }
 
+  // 固定详情卡与选中态：未选日期显示“点按日期”提示；选中后显示日期、金额（或没有支出）与笔数。
   function renderBarTip() {
-    barValueEl.hidden = state.day === 0;
     dailySvg.classList.toggle('has-selected', state.day !== 0);
     for (const g of dailySvg.querySelectorAll('.bar')) {
       g.classList.toggle('is-selected', Number(g.getAttribute('data-day')) === state.day);
     }
-    if (state.day === 0) return;
-    const item = series[state.day - 1];
-    if (!item) return;
+    for (const button of dayPicksEl.querySelectorAll('.day-pick')) {
+      const active = Number(button.getAttribute('data-day')) === state.day;
+      button.setAttribute('aria-pressed', String(active));
+      button.classList.toggle('is-selected', active);
+    }
     const symbol = currency();
+    const item = state.day > 0 ? series[state.day - 1] : null;
+    if (!item) {
+      barValueEl.textContent = '点按日期查看当天支出';
+      barValueEl.classList.remove('is-selected');
+      return;
+    }
     const weekday = WEEKDAY_NAMES[new Date(state.year, state.month - 1, state.day).getDay()];
     const count = dayCounts[state.day - 1];
     barValueEl.textContent = item.total > 0
       ? `${state.month}月${state.day}日 ${weekday} · ${formatMoney(item.total, symbol)} · ${count} 笔`
       : `${state.month}月${state.day}日 ${weekday} · 没有支出`;
-    // 气泡居中到所选柱子上方，并夹在图表范围内（两端不会超出屏幕）
-    const days = series.length;
-    const center = ((state.day - 0.5) / days) * dailyEl.clientWidth;
-    const half = barValueEl.offsetWidth / 2;
-    const left = Math.min(Math.max(center, half), dailyEl.clientWidth - half);
-    barValueEl.style.left = `${left}px`;
-    barValueEl.style.setProperty('--arrow-x', `${Math.min(Math.max(center - left, 12), barValueEl.offsetWidth - 12)}px`);
+    barValueEl.classList.add('is-selected');
     restart(barValueEl, 'is-in');
   }
 
@@ -1165,12 +1223,11 @@ export function mount(container, ctx) {
         : null,
       ...ticks.map((tick) => h('text', { class: 'nw-tick', x: NET_WORTH.left - 6, y: (tick.y + 3.5).toFixed(1), 'text-anchor': 'end' },
         compactMoney(Math.round(valueAt(tick.y)), symbol)))));
-    // 每个月一列：透明热区承接触摸（列宽不足 44px，不做可点角色，与年视图的柱子一致）；<title> 提供悬停提示
+    // 每个月一列：只负责选中高亮与悬停提示（T-247：月份选择交给下方 ≥44px 的大号按钮，旧列不再可点）
     series.forEach((item, i) => {
       const g = h('g', {
         class: 'nw-col',
         'data-month': item.ym,
-        onclick: () => selectNetWorth(item.ym),
       },
         h('title', {}, `${item.ym} ${netMoney(item.cents, symbol)}`),
         h('rect', {
@@ -1213,17 +1270,33 @@ export function mount(container, ctx) {
     nwSvg.appendChild(valueEl);
 
     clear(nwLabels);
+    const buttons = [];
+    clear(nwMonthsEl);
     series.forEach((item) => {
-      const label = h('span', {}, `${Number(item.ym.slice(5, 7))}月`);
+      const month = Number(item.ym.slice(5, 7));
+      const year = item.ym.slice(0, 4);
+      const label = h('span', {}, `${month}月`);
       labels.push(label);
       nwLabels.appendChild(label);
+      // 原生 button：≥44×44，aria-label 含“N月”和“净资产”，aria-pressed 与选中月同步
+      const button = h('button', {
+        type: 'button',
+        class: 'nw-month',
+        'data-testid': 'nw-month',
+        'data-month': item.ym,
+        'aria-pressed': String(item.ym === state.nwKey),
+        'aria-label': `${year}年${month}月，净资产 ${netMoney(item.cents, symbol)}`,
+        onclick: () => selectNetWorth(item.ym),
+      }, `${month}月`);
+      buttons.push(button);
+      nwMonthsEl.appendChild(button);
     });
-    return { series, symbol, points, cols, nodes, labels, valueEl };
+    return { series, symbol, points, cols, nodes, labels, valueEl, buttons };
   }
 
   function applyNetWorthSelection() {
     if (!nwBuilt || !nwBuilt.series.length) return;
-    const { series, points, cols, nodes, labels, valueEl } = nwBuilt;
+    const { series, points, cols, nodes, labels, valueEl, buttons } = nwBuilt;
     const symbol = currency();
     const sel = Math.max(0, series.findIndex((item) => item.ym === state.nwKey));
     series.forEach((item, i) => {
@@ -1231,12 +1304,15 @@ export function mount(container, ctx) {
       cols[i].classList.toggle('is-active', active);
       nodes[i].classList.toggle('is-active', active);
       labels[i].classList.toggle('is-active', active);
+      buttons[i].setAttribute('aria-pressed', String(active));
+      buttons[i].classList.toggle('is-selected', active);
     });
     // 靠近顶部时标在节点下方，其余标在上方
     const [x, y] = points[sel];
     valueEl.style.transform = `translate(${x.toFixed(1)}px, ${(y + (y < NET_WORTH.top + 18 ? 20 : -10)).toFixed(1)}px)`;
     valueEl.textContent = netMoney(series[sel].cents, symbol);
-    nwSvg.setAttribute('aria-label', `近 12 个月净资产折线，${series[sel].ym} 为 ${netMoney(series[sel].cents, symbol)}`);
+    const activeYm = series[sel].ym;
+    nwSvg.setAttribute('aria-label', `近 12 个月净资产折线，${Number(activeYm.slice(0, 4))}年${Number(activeYm.slice(5, 7))}月为 ${netMoney(series[sel].cents, symbol)}`);
 
     const latest = series[series.length - 1];
     const prev = series[series.length - 2];
@@ -1346,12 +1422,12 @@ export function mount(container, ctx) {
       const he = heightOf(item.expense, maxExpense);
       const hi = heightOf(item.income, maxIncome);
       const current = isCurrentYear && item.month === currentMonth;
+      // 旧年柱只负责展示（不再可点、无 tabindex / role / onclick），跳转月份交给下方大号按钮
       const g = h('g', {
         class: `year-bar${current ? ' is-current' : ''}`,
         'data-testid': 'year-bar',
         'data-month': item.month,
         style: { '--i': String(i) },
-        onclick: () => jumpToMonth(item.month),
       },
       current ? h('rect', { class: 'year-band', x: (colW * i + 1).toFixed(1), y: 2, width: (colW - 2).toFixed(1), height: YEAR.h - 4, rx: 8 }) : null,
       h('rect', { class: 'income', 'data-total': item.income, x: (cx + 1.5).toFixed(1), y: (YEAR.bottom - hi).toFixed(1), width: barW.toFixed(1), height: hi.toFixed(1), rx: 3 }),
@@ -1364,6 +1440,19 @@ export function mount(container, ctx) {
     months.forEach((item) => {
       const current = isCurrentYear && item.month === currentMonth;
       yearLabels.appendChild(h('span', { class: current ? 'is-current' : '' }, `${item.month}月`));
+    });
+    // 大号月份按钮：原生 button，≥44×44；点击 / Enter / Space 跳到该月并切回月模式
+    clear(yearMonthsEl);
+    months.forEach((item) => {
+      yearMonthsEl.appendChild(h('button', {
+        type: 'button',
+        class: 'year-month',
+        'data-testid': 'year-month',
+        'data-month': item.month,
+        'aria-pressed': String(item.month === state.month),
+        'aria-label': `${state.year}年${item.month}月，查看该月明细`,
+        onclick: () => jumpToMonth(item.month),
+      }, `${item.month}月`));
     });
   }
 
