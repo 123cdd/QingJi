@@ -1419,6 +1419,31 @@
         "log": "runs/T-252-20261218-211238/verify.log",
         "seconds": 52.1
       }
+    },
+    {
+      "id": "T-253",
+      "title": "天气与大致定位提示：Open-Meteo 文案、按天缓存、拒绝降级与设置开关",
+      "priority": 24,
+      "allowed_paths": [
+        "js/tips.js",
+        "js/store.js",
+        "js/weather.js",
+        "js/views/home.js",
+        "js/views/settings.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t253 t252 t251 t202 t208 t228 t229 t250",
+      "acceptance": [
+        "js/views/home.js 的首页 Tips 卡（testid home-tip）内新增单元素 testid home-tip-copy，用同一句展示“天气 + 今日建议金额 + 与平常比较”：2026-01-09（p=+6，B=100000、G=20000、S=0、N=23）晴天为“今天天气不错，今日建议¥46.07，比平常多6%。”；2026-02-06（p=-8）雨天为“今天有雨，今日建议¥39.99，比平常少8%。”；2026-01-13（p=0）晴天为“今天天气不错，今日建议¥52.63，与平常持平。”。金额取当天已锁定快照，天气不得改变随机金额/快照；无天气时用无天气前缀的金额句“今日建议¥X，比平常多/少Y%。”或“…，与平常持平。”。",
+        "天气数据只请求 https://api.open-meteo.com/v1/forecast（current=weather_code,temperature_2m；latitude/longitude 保留两位小数；HTTPS）；不调用其他域名、不新增其他网络请求。无月预算、tips.enabled=false 或 tips.weather=false 时绝不请求定位或天气；同一日期已有缓存时不重复请求。",
+        "大致定位与按天缓存：有预算且 tips.enabled 与 tips.weather 为真时，首页首次挂载申请定位（不启用高精度；不请求精确/后台定位），测试通过 navigator.permissions 与 navigator.geolocation stub 注入；拿到坐标后按本地日期缓存当天的坐标与天气，同日刷新直接复用，次日重新获取。天气异步加载不得阻塞首页/Tips/额度渲染：加载期间立即显示无天气版文案，返回成功后原位替换为天气版。",
+        "降级与隐私：天气 fetch reject、HTTP 错误或超时（不超过 8 秒）时静默保留无天气版，不产生 console/page 错误，且当天失败后不自动反复请求；位置只用于天气请求，不长期保存位置历史；权限被拒后将 tips.weather 持久化置 false，不自动再次申请；用户在设置重新开启 tip-weather 时再手动重试。",
+        "设置开关：新增 checkbox testid tip-enabled、tip-weather（可点区域 ≥44px、标签中文，输入字号 ≥16px），放在偏好页 security 分组内，不新增页签或分组，保持 T-250 的 4 tab/5 groups 以及现有应用锁/提醒行；默认二者均为 true。tip-enabled=false 隐藏整个 Tips 卡但保留预算卡且不请求定位/天气；tip-weather=false 不请求定位/天气、保留无天气版金额句；切换需持久化，重新进入/刷新后仍生效。",
+        "兼容与质量：保持 T-251 的锁定/目标/弹性额度与 T-252 的自动存入/手动预留/月结全部行为，保持 t202/t208/t228/t229/t250 回归；定位/天气逻辑在浏览器测试中必须命中上述 stub。原生定位桥（@capacitor/geolocation）与 Android 权限清单由后续卡处理，本卡不修改 native/、scripts/、AndroidManifest.xml、package.json；无外部库，无 console/page 错误，无横向溢出。",
+        "仅修改 allowed_paths 内的文件；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、package.json、构建与打包脚本。测试契约是 tests/t253.mjs，verify 必须全部通过。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
