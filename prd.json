@@ -1230,8 +1230,14 @@
         "连续统计不跨缺口：今天已记但昨天断档时只计今天 1 天；今天与昨天都无记录时显示 0 天并保留「今天记一笔」引导",
         "只改 js/views/home.js；不改数据与存储口径；393px 无横向溢出、可点控件 ≥44px、无控制台错误；t245 与 t240/t229 通过"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-18T05:33:39.187Z",
+        "exitCode": 0,
+        "log": "runs/T-245-20261218-133321/verify.log",
+        "seconds": 17.6
+      }
     }
   ]
 }
