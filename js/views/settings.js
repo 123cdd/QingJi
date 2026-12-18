@@ -2247,7 +2247,11 @@ export function mount(container, ctx) {
       bodyEl.append(
         first.field,
         second.field,
-        h('p', { class: 'rule-hint' }, 'PIN 只以加盐哈希的形式保存在本机，无法找回；忘记后只能清除浏览器数据'),
+        h(
+          'p',
+          { class: 'rule-hint' },
+          'PIN 只以加盐哈希的形式保存在本机，无法找回；忘记后只能清除本机全部数据并重置应用锁。建议先导出备份（设置 → 数据 → 导出备份），之后可在其他设备导入备份恢复数据。',
+        ),
       );
       actionsEl.append(cancelButton(changing ? '返回' : '取消', () => (changing ? renderStatus() : modal.close())), h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'lock-save', onclick: save }, '保存'));
       first.input.focus();

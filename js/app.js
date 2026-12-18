@@ -9,6 +9,10 @@
 //      锁定期间不挂载业务视图；冷启动解锁后进入首页（tests/t228.mjs 的要求：解锁即可看到记录——首页的「最近记录」同样是 record-row；
 //      桌面快捷方式进入时仍是记一笔页），
 //      回到前台重新上锁的解锁留在原页面。PIN 只以「盐 + SHA-256」的形式存在 store 里（见 store.js 的 setLock）。
+// 忘记 PIN（T-243）：锁屏上的「忘记 PIN？」打开叠加在锁屏之上的恢复面板（role="alertdialog"、aria-modal="true"；
+//      锁屏 z-index 300 压在通用对话框 100 之上，所以不在 js/ui.js 里复用 openModal，而是自建全屏遮罩 + 焦点限制）。
+//      面板说明 PIN 无法找回、只能清除本机数据；清除需二次确认，确认后走 store.clearAll()（一并移除应用锁）并等待落盘
+//      （原生 / 异步存储桥也要把清空后的数据写下去），再移除锁屏、落到首页空态（#/），刷新后不再上锁。
 // 桌面快捷方式（T-228）：从 /?shortcut=expense|income 进入时直接落到记一笔页（不经过首页），记一笔页切到对应的收支类型，
 //      随后把参数从地址栏去掉。
 // 每日提醒（T-228）：启动时若提醒已开启，交给 js/reminders.js 恢复排期（调度细节见该文件）。
@@ -316,6 +320,11 @@ async function boot() {
   let verifyingPin = false; // 正在校验（校验是异步的，期间忽略按键）
   let unlockedAt = -Infinity; // 最近一次解锁的时间戳
   let pendingShortcut = null; // 桌面快捷方式指定的类型（expense / income），记一笔页挂载后消费
+  // 忘记 PIN（T-243）：叠加在锁屏之上的恢复面板与二次确认（逻辑见下方「忘记 PIN」段）
+  let lockForgotLayerEl = null; // 全屏遮罩层；非 null 表示恢复面板正开着
+  let lockForgotPanelEl = null; // 第一步：恢复说明 + 「取消」/「清除数据并解锁」
+  let lockForgotConfirmEl = null; // 第二步：清除确认（打开时临时 append 到遮罩层，取消即从 DOM 移除）
+  let resettingAll = false; // 正在执行清除（防止重复点击）
 
   // 从 ?shortcut=expense|income 读出快捷方式；读到就把参数从地址栏去掉（刷新、分享链接时不再带着它）
   function readShortcut() {
@@ -422,6 +431,11 @@ async function boot() {
       lockDotsWrap,
       lockErrorEl,
       keypad,
+      ui.h(
+        'button',
+        { type: 'button', class: 'lock-forgot', 'data-testid': 'lock-forgot', 'aria-haspopup': 'dialog', onclick: openLockForgotPanel },
+        '忘记 PIN？',
+      ),
     );
   }
 
@@ -449,7 +463,9 @@ async function boot() {
   // 解锁：移除锁屏，重新渲染。冷启动解锁后进入首页（先看到本月概览与最近的记录；tests/t228.mjs 要求解锁后即可看到记录行，
   // 首页的「最近记录」同样是 record-row）；从桌面快捷方式进入时仍是记一笔页；
   // 回到前台时重新上锁的解锁留在原来的页面
-  function unlock() {
+  // targetHash：优先生效的目标路由（「忘记 PIN → 清除数据并解锁」固定落到首页空态 '#/'）
+  function unlock({ targetHash = null } = {}) {
+    if (lockForgotLayerEl) closeLockForgotPanel({ restoreFocus: false });
     if (lockScreenEl) {
       lockScreenEl.remove();
       lockScreenEl = null;
@@ -462,12 +478,198 @@ async function boot() {
     setAppInert(false);
     doc.documentElement.classList.remove('has-lock');
     unlockedAt = Date.now();
-    const target = kind === 'launch' ? (pendingShortcut ? '#/add' : DEFAULT_HASH) : null;
+    const target = targetHash ?? (kind === 'launch' ? (pendingShortcut ? '#/add' : DEFAULT_HASH) : null);
     if (target && location.hash !== target) {
       location.replace(target); // 同文档跳转：替换当前历史条目（解锁后按返回键 = 离开应用），hashchange 监听会调用 render()
       return;
     }
     render();
+  }
+
+  // ---------- 忘记 PIN：恢复面板与清除重置（T-243）----------
+  // 锁屏（z-index 300）压在通用对话框（z-index 100）之上，且锁屏期间 body 下其余节点都被设为 inert，
+  // 因此恢复面板不复用 ui.openModal：这里在 body 下自建一层全屏遮罩（z-index 320）与面板，叠在锁屏之上。
+  // 两个面板都带 role="alertdialog" / aria-modal="true"；打开时锁屏设为 inert、焦点立即进入面板，
+  // Tab / Shift+Tab 在面板内循环，Esc / 点遮罩关闭当前一层（确认层先关回恢复面板）。
+
+  // 面板内可聚焦且可见的控件（供焦点循环使用；确认层打开时恢复面板是 hidden，不会混进来）
+  function lockFocusable(root) {
+    if (!root) return [];
+    const selector = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(root.querySelectorAll(selector)).filter((el) => {
+      if (!el.getClientRects().length) return false;
+      const style = window.getComputedStyle(el);
+      return style.visibility !== 'hidden' && style.display !== 'none';
+    });
+  }
+
+  function onLockForgotKeydown(event) {
+    if (!lockForgotLayerEl) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (lockForgotConfirmEl) closeLockForgotConfirm();
+      else closeLockForgotPanel();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const dialog = lockForgotConfirmEl || lockForgotPanelEl;
+    const items = lockFocusable(dialog);
+    if (!items.length) {
+      event.preventDefault();
+      return;
+    }
+    const index = items.indexOf(doc.activeElement);
+    if (event.shiftKey) {
+      if (index <= 0) {
+        event.preventDefault();
+        items[items.length - 1].focus();
+      }
+    } else if (index === -1 || index === items.length - 1) {
+      event.preventDefault();
+      items[0].focus();
+    }
+  }
+
+  // 打开恢复面板（第一步）：说明 PIN 无法找回、只能清除本机数据，以及清除前如何导出 / 导入备份
+  function openLockForgotPanel() {
+    if (!lockScreenEl || lockForgotLayerEl) return;
+    const titleId = 'qingji-lock-forgot-title';
+    const descId = 'qingji-lock-forgot-desc';
+    const panel = ui.h(
+      'div',
+      {
+        class: 'lock-recovery-panel',
+        role: 'alertdialog',
+        'aria-modal': 'true',
+        'aria-labelledby': titleId,
+        'aria-describedby': descId,
+        'data-testid': 'lock-forgot-panel',
+        tabindex: '-1',
+      },
+      ui.h('h2', { class: 'lock-recovery-title', id: titleId }, '忘记 PIN 码？'),
+      ui.h('p', { class: 'lock-recovery-text', id: descId }, 'PIN 码只以加盐哈希的形式保存在本机，无法找回。'),
+      ui.h('p', { class: 'lock-recovery-text' }, '如果忘记了 PIN，只能清除本机全部数据并重置应用锁；清除后数据无法恢复。'),
+      ui.h(
+        'p',
+        { class: 'lock-recovery-tip' },
+        '清除前建议先导出备份：如果还能进入应用，请在「设置 → 数据」里使用「导出备份」保存 JSON 备份；之后可在其他设备上导入备份恢复数据。',
+      ),
+      ui.h(
+        'div',
+        { class: 'lock-recovery-actions' },
+        ui.h('button', { type: 'button', class: 'btn btn-ghost', 'data-testid': 'lock-forgot-cancel', onclick: () => closeLockForgotPanel() }, '取消'),
+        ui.h('button', { type: 'button', class: 'btn btn-danger', 'data-testid': 'lock-forgot-reset', onclick: openLockForgotConfirm }, '清除数据并解锁'),
+      ),
+    );
+    const layer = ui.h(
+      'div',
+      {
+        class: 'lock-recovery-layer',
+        'data-testid': 'lock-recovery-layer',
+        onclick: (event) => {
+          if (event.target !== layer) return; // 只处理点遮罩本身；点面板内部不关闭
+          if (lockForgotConfirmEl) closeLockForgotConfirm();
+          else closeLockForgotPanel();
+        },
+      },
+      panel,
+    );
+    lockForgotLayerEl = layer;
+    lockForgotPanelEl = panel;
+    lockForgotConfirmEl = null;
+    doc.body.appendChild(layer);
+    lockScreenEl.setAttribute('inert', ''); // 面板打开期间锁屏不可交互、不可聚焦
+    doc.addEventListener('keydown', onLockForgotKeydown);
+    // 同步聚焦：tests/t243.mjs 在点击后立刻检查 activeElement 在面板内
+    panel.focus({ preventScroll: true });
+  }
+
+  // 打开二次确认（第二步）：恢复面板收起，确认面板挂到遮罩层里；取消时确认节点从 DOM 移除（面板重新显示）
+  function openLockForgotConfirm() {
+    if (!lockForgotLayerEl || !lockForgotPanelEl || lockForgotConfirmEl) return;
+    const titleId = 'qingji-lock-confirm-title';
+    const descId = 'qingji-lock-confirm-desc';
+    const confirm = ui.h(
+      'div',
+      {
+        class: 'lock-recovery-panel lock-recovery-confirm',
+        role: 'alertdialog',
+        'aria-modal': 'true',
+        'aria-labelledby': titleId,
+        'aria-describedby': descId,
+        'data-testid': 'lock-forgot-confirm',
+        tabindex: '-1',
+      },
+      ui.h('h2', { class: 'lock-recovery-title', id: titleId }, '确认清除本机全部数据？'),
+      ui.h(
+        'p',
+        { class: 'lock-recovery-text', id: descId },
+        '清除后，本机上的所有账目、分类、预算、账本、模板、周期规则和设置都会被永久删除，无法恢复；应用锁也会一并移除。',
+      ),
+      ui.h('p', { class: 'lock-recovery-tip' }, '此操作不可撤销。如果还需要这些数据，请先取消并导出备份；之后可在其他设备上导入备份恢复数据。'),
+      ui.h(
+        'div',
+        { class: 'lock-recovery-actions' },
+        ui.h('button', { type: 'button', class: 'btn btn-ghost', 'data-testid': 'lock-forgot-confirm-cancel', onclick: () => closeLockForgotConfirm() }, '取消'),
+        ui.h('button', { type: 'button', class: 'btn btn-danger', 'data-testid': 'lock-forgot-confirm-ok', onclick: confirmLockForgotReset }, '确认清除'),
+      ),
+    );
+    lockForgotConfirmEl = confirm;
+    lockForgotPanelEl.hidden = true;
+    lockForgotLayerEl.appendChild(confirm);
+    confirm.focus({ preventScroll: true });
+  }
+
+  // 关闭二次确认：移除确认节点、恢复面板重新显示，焦点回到「清除数据并解锁」（键盘用户不会误触确认）
+  function closeLockForgotConfirm({ restoreFocus = true } = {}) {
+    if (!lockForgotConfirmEl) return;
+    lockForgotConfirmEl.remove();
+    lockForgotConfirmEl = null;
+    if (lockForgotPanelEl) {
+      lockForgotPanelEl.hidden = false;
+      if (restoreFocus) {
+        const resetButton = lockForgotPanelEl.querySelector('[data-testid="lock-forgot-reset"]');
+        (resetButton || lockForgotPanelEl).focus({ preventScroll: true });
+      }
+    }
+  }
+
+  // 关闭恢复面板（取消 / Esc / 点遮罩）：整层从 DOM 移除，解除锁屏的 inert 并把焦点还给「忘记 PIN？」按钮
+  function closeLockForgotPanel({ restoreFocus = true } = {}) {
+    if (lockForgotLayerEl) {
+      lockForgotLayerEl.remove();
+      lockForgotLayerEl = null;
+    }
+    lockForgotPanelEl = null;
+    lockForgotConfirmEl = null;
+    doc.removeEventListener('keydown', onLockForgotKeydown);
+    if (lockScreenEl) {
+      lockScreenEl.removeAttribute('inert');
+      if (restoreFocus) {
+        const forgot = lockScreenEl.querySelector('[data-testid="lock-forgot"]');
+        if (forgot) forgot.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  // 确认清除：复用 store.clearAll()（清空全部数据、分类、账户、预算、设置、模板、规则、回收站、账本，并删掉 settings.lock），
+  // 再等一次 flushStorage()——原生桥 / 异步后端的落盘是防抖异步写，必须落盘后再解锁，刷新后才不会再要求 PIN。
+  // 成功后移除面板与锁屏，强制落到首页空态（#/）；失败则保持锁屏不动。
+  async function confirmLockForgotReset() {
+    if (resettingAll) return;
+    resettingAll = true;
+    try {
+      store.clearAll();
+      await flushStorage();
+    } catch (error) {
+      console.error(error);
+      resettingAll = false;
+      return;
+    }
+    resettingAll = false;
+    pendingShortcut = null; // 清除后总是进入首页空态，不因桌面快捷方式跳到记一笔页
+    closeLockForgotPanel({ restoreFocus: false });
+    unlock({ targetHash: DEFAULT_HASH });
   }
 
   // 回到前台：有锁、且距上次解锁已超过 RELOCK_DELAY_MS → 重新上锁（刚解锁就切出去再回来不用再输一遍）
