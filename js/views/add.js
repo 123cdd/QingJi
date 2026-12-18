@@ -1,9 +1,12 @@
-// js/views/add.js — 记一笔页 2.0：渐变头卡（金额 / 类型切换 / 摘要 / 今日小结）、常用分类、最近记录、分类网格、
-//      转账的“从 → 到”账户选择、备注 / 日期、账户余额、吸底金额键盘 + “保存 / 再记一笔”
+// js/views/add.js — 记一笔页 2.0：渐变头卡（金额 / 类型切换 / 摘要 / 今日小结）、模板 / 常用分类 / 最近记录、账户 chip、分类网格、
+//      转账的“从 → 到”账户选择、备注 / 日期、标签、吸底金额键盘 + “保存 / 再记一笔”
 // 契约：导出 mount(container, ctx)，返回 { unmount() }：卸载时移除 body 上的 has-keydock（提示条位置 / #view 底部留白随之恢复）并清理定时器。
+// 账户（T-242）：支出 / 收入始终有且仅有一个有效账户被选中，首次进入默认选中账户表第一个账户；再点已选账户不会清空选择；
+//       套用没有账户（或账户已不存在）的最近记录 / 模板时保留当前选中的有效账户；保存时把选中账户写入记录。
+//       账户 chip 排在模板 / 常用 / 最近之后、分类网格之前，393×844 首屏（scrollTop = 0）即可见，不用滚过分类网格。
 // 保存：金额 > 0 时 ctx.store.addRecord(...)，成功提示“已记一笔”，金额弹跳（.pop）一次；
-//       “保存”：键盘、备注、账户复位，类型 / 分类 / 日期保持不变，留在本页方便连记；
-//       “再记一笔”：只清零金额，分类 / 账户 / 备注保留，方便连续记同一类开销。
+//       “保存”：键盘、备注、标签复位，账户保留（下一次保存仍用同一账户），类型 / 分类 / 日期保持不变，留在本页方便连记；
+//       “再记一笔”：只清零金额，分类 / 账户 / 备注 / 标签保留，方便连续记同一类开销。
 //       金额为 0 提示“请输入金额”；addRecord 抛错（如日期为空）时提示 err.message。不调用 ctx.refresh()。
 // 转账（kind = 'transfer'）：头卡切换为第三段“转账”，不渲染分类网格 / 常用 / 最近 / 账户 chip，改为一行“从 [账户] → 到 [账户]”
 //       （transfer-from / transfer-to，原生 select，选项来自账户表，默认 现金 → 微信）；保存的记录没有分类（categoryId = ''），
@@ -130,10 +133,11 @@ function dateLabel(iso) {
  */
 export function mount(container, ctx) {
   const keypad = createAmountInput();
-  // account：支出 / 收入的账户 chip 选中项（可为空）；from / to：转账的转出 / 转入账户（只在转账类型下有意义）
+  // account：支出 / 收入的账户 chip 选中项，默认账户表第一个账户，之后始终是有效账户（T-242）；
+  // from / to：转账的转出 / 转入账户（只在转账类型下有意义）
   // tags：当前表单已添加的标签（字符串数组，顺序即加入顺序）
   // date：当前表单的日期（ISO，默认今天），保存时写入记录的 date
-  const state = { kind: 'expense', categoryId: '', account: '', from: '', to: '', tags: [], date: todayISO() };
+  const state = { kind: 'expense', categoryId: '', account: firstAccountId(), from: '', to: '', tags: [], date: todayISO() };
   const currency = ctx.settings().currency || '¥';
   let popTimer = 0;
   // 两个保存键都是 submit：点“再记一笔”时先记下模式，提交时读取并复位
@@ -332,6 +336,19 @@ export function mount(container, ctx) {
 
   function accounts() {
     return ctx.store.getAccounts();
+  }
+
+  // 默认账户：账户表第一个有效账户（账户表为空时返回 ''）
+  function firstAccountId() {
+    const list = ctx.store.getAccounts();
+    return list.length ? list[0].id : '';
+  }
+
+  // 保证 state.account 是有效账户：当前选中仍在账户表里就保留，否则回退到默认（第一个）账户；返回最终值
+  function ensureAccount() {
+    const list = accounts();
+    if (!list.some((account) => account.id === state.account)) state.account = list.length ? list[0].id : '';
+    return state.account;
   }
 
   function findCategory(id) {
@@ -687,6 +704,7 @@ export function mount(container, ctx) {
     }
     const hasCategory = [...categoryGrid.children].some((button) => button.dataset.id === template.categoryId);
     selectCategory(hasCategory ? template.categoryId : '');
+    // 模板没有账户（或账户已不存在）时保留当前选中的有效账户，不会回退成“未选”
     setAccount(accountExists(template.account) ? template.account : '');
     noteEl.value = template.note || '';
     if (chip) bounce(chip);
@@ -837,6 +855,8 @@ export function mount(container, ctx) {
       return;
     }
     accountRow.hidden = false;
+    // 首次渲染 / 账户表变化 / 从转账切回收支时兜底：始终有且仅有一个有效账户被选中
+    ensureAccount();
     const accounts = ctx.store.getAccounts();
     const balances = accountBalances(allRecords(), accounts);
     clear(accountRow);
@@ -853,7 +873,8 @@ export function mount(container, ctx) {
             'data-id': account.id,
             'aria-pressed': String(state.account === account.id),
             onclick: (event) => {
-              setAccount(state.account === account.id ? '' : account.id);
+              // 再点已选账户保持选中（不清空选择）；点其他账户切换过去
+              setAccount(account.id);
               bounce(event.currentTarget);
             },
           },
@@ -895,10 +916,12 @@ export function mount(container, ctx) {
     layer.addEventListener('animationend', () => layer.remove(), { once: true });
   }
 
-  // 账户 chip：传空字符串表示全部取消选中（账户可为空）
+  // 账户 chip：选中有效账户；传空 / 无效值不会清空选择（保留当前有效账户或回退到默认账户），点已选账户保持不变
   function setAccount(id) {
-    state.account = id;
-    for (const button of accountRow.children) button.setAttribute('aria-pressed', String(button.dataset.id === id));
+    const list = accounts();
+    if (list.some((account) => account.id === id)) state.account = id;
+    else ensureAccount();
+    for (const button of accountRow.children) button.setAttribute('aria-pressed', String(button.dataset.id === state.account));
     renderSummary();
   }
 
@@ -999,7 +1022,8 @@ export function mount(container, ctx) {
     return true;
   }
 
-  // 点最近记录：把金额 / 分类 / 账户 / 备注 / 标签填入当前表单，日期重置为今天（保存后生成今天的新记录）
+  // 点最近记录：把金额 / 分类 / 账户 / 备注 / 标签填入当前表单，日期重置为今天（保存后生成今天的新记录）；
+  // 记录没有账户（或账户已不存在）时保留当前选中的有效账户
   function applyRecord(record) {
     setKind(record.kind);
     keypad.clear();
@@ -1044,7 +1068,8 @@ export function mount(container, ctx) {
         categoryId: transfer ? '' : state.categoryId,
         date: state.date,
         note: noteEl.value.trim(),
-        account: transfer ? state.from : state.account,
+        // 支出 / 收入取当前选中的有效账户（T-242：保存始终写入一个有效账户）
+        account: transfer ? state.from : ensureAccount(),
         toAccount: transfer ? state.to : '',
         tags: [...state.tags],
       });
@@ -1055,17 +1080,15 @@ export function mount(container, ctx) {
     ctx.toast('已记一笔');
     keypad.clear();
     renderAmount();
-    // “保存”复位备注 / 标签 / 账户；“再记一笔”保留分类 / 账户 / 备注 / 标签
+    // “保存”复位备注 / 标签，账户保留（下一次保存仍用同一账户）；“再记一笔”保留分类 / 账户 / 备注 / 标签
     if (mode !== 'again') {
       noteEl.value = '';
       state.tags = [];
-      // “保存”复位账户：转账回到默认的 现金 → 微信；“再记一笔”保留转账方向
+      // “保存”复位转账方向（回到默认的 现金 → 微信）；“再记一笔”保留转账方向
       if (transfer) {
         state.from = '';
         state.to = '';
         initTransferSelection();
-      } else {
-        setAccount('');
       }
     }
     renderSummary();
@@ -1098,11 +1121,11 @@ export function mount(container, ctx) {
         },
         heroEl,
         blocks,
+        accountRow,
         categoryGrid,
         transferRow,
         h('div', { class: 'add-fields' }, notePill, dateEl),
         tagBlock,
-        accountRow,
         dock,
       ),
     ),

@@ -617,7 +617,8 @@ export function mount(container, ctx) {
     if (isTransfer) meta.push(transferPath(record));
     else {
       if (note) meta.push(category.name);
-      if (record.account) meta.push(record.account);
+      // 历史 / 导入记录可能没有账户（T-242）：明细里显式标出“未指定账户”，不留空白，也不改动 store 对空账户的兼容
+      meta.push(record.account || '未指定账户');
     }
     const amountText = rowAmountText(record);
     const iconWrap = isTransfer
@@ -1530,7 +1531,7 @@ export function mount(container, ctx) {
     }
 
     function syncAccountTrigger() {
-      setPickerTrigger(accountEl, edit.account, edit.account || '不选');
+      setPickerTrigger(accountEl, edit.account, edit.account || '未指定账户');
     }
 
     function syncToTrigger() {
@@ -1547,10 +1548,10 @@ export function mount(container, ctx) {
       return list.length ? list.map((category) => ({ value: category.id, label: category.name })) : [{ value: '', label: '没有可选分类' }];
     }
 
-    // 账户选择面板的选项：转账必须选转出账户（没有“不选”），其他类型账户可选
+    // 账户选择面板的选项：转账必须选转出账户（没有“未指定账户”），其他类型可保留空账户（显示“未指定账户”）
     function accountPickerOptions(transfer) {
       const list = transfer ? [...ACCOUNTS] : ['', ...ACCOUNTS];
-      return list.map((name) => ({ value: name, label: name === '' ? '不选' : name }));
+      return list.map((name) => ({ value: name, label: name === '' ? '未指定账户' : name }));
     }
 
     // 选项只放分类名；之前的选择仍然有效则保留，否则取第一个可选分类
@@ -1561,7 +1562,7 @@ export function mount(container, ctx) {
       syncCategoryTrigger();
     }
 
-    // 原来的账户不在选项里时，转账取第一个账户、其他类型按“不选”
+    // 原来的账户不在选项里时，转账取第一个账户、其他类型按空账户（触发按钮显示“未指定账户”）
     function renderAccountOptions() {
       const transfer = edit.kind === 'transfer';
       edit.account = ACCOUNTS.includes(edit.account) ? edit.account : transfer ? ACCOUNTS[0] : '';
