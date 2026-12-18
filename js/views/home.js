@@ -1,16 +1,16 @@
 // js/views/home.js — 主页面（首页，T-229）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }；根元素 [data-testid="home"]（tests/t229.mjs）。
-// 结构（自上而下）：页头（问候 + 日期 +「本月已记 N 笔 · 连续记账 N 天」）→ 本月概览渐变卡（支出 / 收入 / 结余，点进 #/stats）
-//      → 今日支出行（今日合计 + 较上月）→ 快捷操作（记支出 / 记收入 / 转账 / 看统计）→ 最近记录（本月最多 5 条，与明细页相同的 record-row）
+// 结构（自上而下）：页头（问候 + 日期 +「本月已记 N 笔（含转账 M 笔）· 连续记账 N 天」）→ 本月概览渐变卡（支出 / 收入 / 结余，点进 #/stats）
+//      → 今日支出行（今日合计 + 较昨日）→ 快捷操作（记支出 / 记收入 / 转账 / 看统计）→ 最近记录（本月最多 5 条，与明细页相同的 record-row）
 //      → 账户余额 → 本周小图（周一到周日）→ 预算条。卡片之间 12px、内边距 16px、进入时错峰淡入上移（css/app.css「主页面」一节）。
 // 数据：只看当前账本（与明细 / 统计页一致）。本月概览 = monthReport（与统计页「本月」一致，转账不计）；今日支出 = 今天的支出合计；
-//      较上月 = monthReport.momRatio（上月支出为 0 时显示「上月无支出」）；账户 = accountBalances(本月记录)：初始余额 + 本月收入 − 本月支出
-//      （转账不计，与 tests/t229.mjs 的期望值一致）；预算 = store.getBudget('YYYY-MM')（为 0 时显示「未设置预算」+「去设置」）。
+//      较昨日 = 今天支出与昨天支出比较（昨天无支出时显示「昨日无支出」）；账户 = accountBalances(全部记录)：初始余额 + 全部收入 − 全部支出
+//      （含上月记录与转账，即当前余额，与记一笔 / 设置账户弹层同口径）；预算 = store.getBudget('YYYY-MM')（为 0 时显示「未设置预算」+「去设置」）。
 // 时间：与项目其他页面一样用设备本地时区（js/ui.js 的 todayISO、js/stats.js 的 monthKey / shiftMonth），手机上即北京时间。
 // 跳转：快捷记账按钮进入 #/add?kind=expense|income|transfer，由 js/app.js 在记一笔页挂载后切到对应类型并去掉参数；其余入口直接 navigate。
 import { icon, iconEl, categoryIconName } from '../icons.js';
 import { formatAmount, formatMoney } from '../money.js';
-import { accountBalances, budgetProgress, monthKey, monthReport, shiftMonth } from '../stats.js';
+import { accountBalances, budgetProgress, monthKey, monthReport } from '../stats.js';
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
@@ -110,9 +110,7 @@ export function mount(container, ctx) {
   const now = new Date();
   const today = ui.todayISO(now);
   const ym = yearMonthOf(today);
-  const prev = shiftMonth(ym, -1);
   const monthText = monthKey(today); // 'YYYY-MM'
-  const prevText = `${prev.year}-${pad2(prev.month)}`;
   const accounts = store.getAccounts();
   const categories = new Map(store.getCategories().map((category) => [category.id, category]));
   const currency = ctx.settings().currency || '¥';
@@ -121,8 +119,12 @@ export function mount(container, ctx) {
   const monthRecords = records.filter((record) => record.date.slice(0, 7) === monthText);
   const report = monthReport(records, records, { year: ym.year, month: ym.month, today: Number(today.slice(8, 10)) });
   const todayExpense = expenseTotal(monthRecords.filter((record) => record.date === today));
+  const yesterdayExpense = expenseTotal(records.filter((record) => record.date === shiftDate(today, -1)));
   const streak = streakDays(new Set(records.map((record) => record.date)), today);
   const greeting = greetingFor(now.getHours());
+  // 本月已记：全部记录（含收入与转账）；有转账时注明其中转账的笔数
+  const monthTransferCount = monthRecords.filter((record) => record.kind === 'transfer').length;
+  const monthCountText = `本月已记 ${monthRecords.length} 笔${monthTransferCount > 0 ? `（含转账 ${monthTransferCount} 笔）` : ''}`;
 
   // ---------- 页头 ----------
   const header = h(
@@ -156,7 +158,7 @@ export function mount(container, ctx) {
       'p',
       { class: 'home-streak', 'data-testid': 'home-streak' },
       iconEl('sparkles', { size: 14 }),
-      `本月已记 ${monthRecords.length} 笔 · 连续记账 ${streak} 天`,
+      `${monthCountText} · 连续记账 ${streak} 天`,
     ),
   );
 
@@ -206,14 +208,13 @@ export function mount(container, ctx) {
     ),
   );
 
-  // ---------- 今日支出 + 较上月 ----------
-  const prevExpense = expenseTotal(records.filter((record) => record.date.slice(0, 7) === prevText));
+  // ---------- 今日支出 + 较昨日 ----------
   let delta;
-  if (prevExpense <= 0) delta = { tone: 'is-flat', icon: 'minus', text: '上月无支出' };
-  else if (report.momRatio === 0) delta = { tone: 'is-flat', icon: 'minus', text: '与上月持平' };
+  if (yesterdayExpense <= 0) delta = { tone: 'is-flat', icon: 'minus', text: '昨日无支出' };
+  else if (todayExpense === yesterdayExpense) delta = { tone: 'is-flat', icon: 'minus', text: '与昨日持平' };
   else {
-    const up = report.momRatio > 0;
-    delta = { tone: up ? 'is-up' : 'is-down', icon: up ? 'arrow-up' : 'arrow-down', text: `比上月${up ? '多' : '少'} ${percentText(report.momRatio)}` };
+    const up = todayExpense > yesterdayExpense;
+    delta = { tone: up ? 'is-up' : 'is-down', icon: up ? 'arrow-up' : 'arrow-down', text: `比昨日${up ? '多' : '少'} ${percentText((todayExpense - yesterdayExpense) / yesterdayExpense)}` };
   }
   const todayCard = h(
     'section',
@@ -233,7 +234,7 @@ export function mount(container, ctx) {
       'div',
       { class: `home-delta ${delta.tone}`, 'data-testid': 'home-expense-delta' },
       h('span', { class: 'home-delta-line' }, iconEl(delta.icon, { size: 16 }), delta.text),
-      h('span', { class: 'home-delta-sub' }, `上月 ${currency}${formatAmount(prevExpense)}`),
+      yesterdayExpense > 0 ? h('span', { class: 'home-delta-sub' }, `昨日 ${currency}${formatAmount(yesterdayExpense)}`) : null,
     ),
   );
 
@@ -355,12 +356,12 @@ export function mount(container, ctx) {
         ),
   );
 
-  // ---------- 账户余额（初始余额 + 本月收支）----------
-  const balances = accountBalances(monthRecords, accounts);
+  // ---------- 账户余额（初始余额 + 全部收支与转账 = 当前余额）----------
+  const balances = accountBalances(records, accounts);
   const accountsCard = h(
     'section',
     { class: 'card home-section home-accounts-card home-rise', style: { '--i': '4' }, 'data-testid': 'home-accounts-card' },
-    sectionHead('账户', '本月', linkButton('home-accounts-all', '管理', '#/settings')),
+    sectionHead('账户', '当前余额', linkButton('home-accounts-all', '管理', '#/settings')),
     h(
       'div',
       { class: 'home-accounts', 'data-testid': 'home-accounts' },
@@ -373,7 +374,7 @@ export function mount(container, ctx) {
             'data-testid': 'home-account',
             'data-id': item.name,
             'data-balance': item.balanceCents,
-            'aria-label': `${item.name}，本月 ${currency}${signedAmount(item.balanceCents)}，点按管理账户`,
+            'aria-label': `${item.name}，当前余额 ${currency}${signedAmount(item.balanceCents)}，点按管理账户`,
             onclick: navigate('#/settings'),
           },
           h('span', { class: 'home-account-icon', 'aria-hidden': 'true' }, iconEl(Object.hasOwn(ACCOUNT_ICONS, item.name) ? ACCOUNT_ICONS[item.name] : 'wallet', { size: 20 })),

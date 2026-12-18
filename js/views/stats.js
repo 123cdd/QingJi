@@ -230,7 +230,10 @@ export function mount(container, ctx) {
     class: 'icon-btn', type: 'button', 'data-testid': 'month-next', 'aria-label': '下一个月', onclick: () => shift(1),
   }, iconEl('chevron-right', { size: 22 }));
   const heroLabel = h('span', { class: 'stats-hero-label' });
-  const heroChip = h('span', { class: 'stats-hero-chip' });
+  // 头卡右上角：stats-count 只放「共 N 笔」（支出笔数；没有支出时「还没有记录」），年模式的「最高 M月」放在同胶囊内的后一个节点
+  const heroCountEl = h('span', { 'data-testid': 'stats-count' });
+  const heroPeakEl = h('span');
+  const heroChip = h('span', { class: 'stats-hero-chip' }, heroCountEl, heroPeakEl);
   const currencyEl = h('span', { class: 'stats-currency', 'aria-hidden': 'true' });
   const expenseEl = h('span', { class: 'stats-amount', 'data-testid': 'stat-expense' });
   const incomeEl = h('span', { class: 'stats-stat-value income', 'data-testid': 'stat-income' });
@@ -630,8 +633,13 @@ export function mount(container, ctx) {
 
     const summary = summarize(records, ym);
     const isCurrent = ym.year === now.getFullYear() && ym.month === now.getMonth() + 1;
+    // 头卡笔数只算支出（收入与转账不计），与报告卡的支出笔数同口径
+    const report = monthReport(records, records, {
+      year: ym.year, month: ym.month, today: isCurrent ? now.getDate() : daysInMonth(ym.year, ym.month),
+    });
     heroLabel.textContent = isCurrent ? '本月支出' : `${state.month}月支出`;
-    heroChip.textContent = summary.count > 0 ? `共 ${summary.count} 笔` : '还没有记录';
+    heroCountEl.textContent = report.expenseCount > 0 ? `共 ${report.expenseCount} 笔` : '还没有记录';
+    heroPeakEl.textContent = '';
     setAmount(expenseEl, formatMoney(summary.expense, symbol));
     setAmount(incomeEl, formatMoney(summary.income, symbol));
     setAmount(balanceEl, signedMoney(summary.balance, symbol));
@@ -1296,10 +1304,10 @@ export function mount(container, ctx) {
   function renderYear(records, symbol) {
     const yearKey = `${state.year}-`;
     const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, expense: 0, income: 0 }));
-    let count = 0;
+    let expenseCount = 0;
     for (const record of records) {
       if (!record.date.startsWith(yearKey)) continue;
-      count += 1;
+      if (record.kind === 'expense') expenseCount += 1;
       const bucket = months[Number(record.date.slice(5, 7)) - 1];
       if (!bucket) continue;
       bucket[record.kind === 'income' ? 'income' : 'expense'] += record.amountCents;
@@ -1312,7 +1320,9 @@ export function mount(container, ctx) {
     const peak = months.reduce((best, item) => (item.expense > best.expense ? item : best), months[0]);
 
     heroLabel.textContent = `${state.year}年支出`;
-    heroChip.textContent = count > 0 ? `共 ${count} 笔${peak.expense > 0 ? ` · 最高 ${peak.month}月` : ''}` : '还没有记录';
+    // 年模式头卡笔数同样只算支出；「最高 M月」放在胶囊内的后一个节点，stats-count 只保留笔数
+    heroCountEl.textContent = expenseCount > 0 ? `共 ${expenseCount} 笔` : '还没有记录';
+    heroPeakEl.textContent = expenseCount > 0 && peak.expense > 0 ? ` · 最高 ${peak.month}月` : '';
     setAmount(yearExpenseEl, formatMoney(yearExpense, symbol));
     setAmount(yearIncomeEl, formatMoney(yearIncome, symbol));
     setAmount(yearBalanceEl, signedMoney(yearIncome - yearExpense, symbol));

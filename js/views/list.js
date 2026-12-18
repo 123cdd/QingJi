@@ -7,6 +7,7 @@
 //       ctx.store.getBudget('YYYY-MM')。
 // 月份：默认当前月（本地时区）；切换月份只改本页状态并重建列表，不改 hash；头卡上左右滑动也可切换。
 // 金额：头卡（同时是 [data-testid="month-summary"]）用 formatMoney——带货币符号、不带千分位，始终是整月合计，不受搜索 / 筛选影响；
+//       头卡右上角的 list-count「共 N 笔」只统计支出（收入与转账不计）；
 //       明细行 [data-testid="record-amount"] 只放“符号 + 两位小数”（支出 −12.50、收入 +8000.00，不带千分位与货币符号）。
 // 筛选：弹层（底部滑入，复用 openModal 的遮罩与历史栈：返回键只关弹层）内的修改只作用于草稿，点“应用”才生效；“重置”清空草稿；
 //       点遮罩 / 返回键 / Esc 放弃草稿。搜索与筛选叠加；按日期排序时按日分组，按金额排序时平铺并在行内显示日期。
@@ -126,6 +127,11 @@ function rowAmountText(record) {
   if (record.kind === 'transfer') return formatAmount(record.amountCents);
   const text = formatAmount(record.amountCents);
   return record.kind === 'income' ? `+${text}` : `${MINUS}${text}`;
+}
+
+// 头卡「共 N 笔」的支出笔数：只算支出，收入与转账不计
+function expenseCountOf(records) {
+  return records.filter((record) => record.kind === 'expense').length;
 }
 
 // 转账行的副标题：转出账户 → 转入账户
@@ -258,7 +264,7 @@ export function mount(container, ctx) {
 
   const currencyEl = h('span', { class: 'hero-currency', 'aria-hidden': 'true' });
   const amountEl = h('span', { class: 'amount hero-amount', 'data-testid': 'hero-amount' });
-  const countEl = h('span', { class: 'hero-chip' });
+  const countEl = h('span', { class: 'hero-chip', 'data-testid': 'list-count' });
   const incomeEl = h('span', { class: 'amount hero-stat-value income' });
   const balanceEl = h('span', { class: 'amount hero-stat-value' });
   const budgetEl = h('div', { class: 'hero-budget' });
@@ -412,7 +418,7 @@ export function mount(container, ctx) {
     // 多账本：不止一个账本时，大数字上方的说明带上当前账本名（只有一个账本时保持原文案）
     const bookName = store.listBooks().length > 1 ? activeBookName() : '';
     heroLabelEl.textContent = (isCurrentMonth() ? '本月支出' : `${ym.month}月支出`) + (bookName ? ` · ${bookName}` : '');
-    countEl.textContent = `共 ${summary.count} 笔`;
+    countEl.textContent = `共 ${expenseCountOf(monthRecords)} 笔`;
     // 货币符号单独放在左侧的小号 .hero-currency 里，大数字本身不再带符号
     setAmount(amountEl, formatAmount(summary.expense));
     setAmount(incomeEl, formatMoney(summary.income, currency));
