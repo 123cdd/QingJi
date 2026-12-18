@@ -5,6 +5,11 @@ Thumbs.db
 .DS_Store
 .memsearch/
 
+# 本地工具与技能产物（不属于交付物）
+.dsh/
+.impeccable/
+.tmp-*/
+
 # T-231 离线 APK 打包：网页构建产物与 Gradle 缓存/中间产物不入库；dist/ 里的 APK 与文档是交付物，必须入库
 www/
 android/app/build/
