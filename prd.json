@@ -1353,6 +1353,35 @@
         "5 个设置组各有至少 8 个字的说明 .settings-group-desc；.settings-row-icon 收紧到 24–34px 且设置页行图标总数≥9；保留分类折叠 [data-testid=\"cat-fold\"]、帮助面板、真实存储占用等既有行为，不改其他页面。",
         "仅修改 js/views/settings.js 与 css/app.css；测试契约以 t250.mjs 及改后的 t216/t228/t233/t234/t235/t239/t243/t244/t246 为准；verify 命令全部通过，t249/t248/t232/t208 不回归；不动 tests/、prd.json 等。"
       ],
+      "passes": true,
+      "attempted": 2,
+      "lastVerify": {
+        "at": "2026-12-18T10:21:55.842Z",
+        "exitCode": 0,
+        "log": "runs/T-250-20261218-181758/verify.log",
+        "seconds": 236.5
+      }
+    },
+    {
+      "id": "T-251",
+      "title": "每日预算提示基础：日期种子、今日锁定、月储蓄目标与弹性额度存储字段",
+      "priority": 1,
+      "allowed_paths": [
+        "js/tips.js",
+        "js/store.js",
+        "js/views/home.js",
+        "js/views/settings.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t251 t202 t208 t228 t229 t250",
+      "acceptance": [
+        "js/tips.js 新增并导出 tipPercentForDate、monthCapForBudget、dailyBaseForBudget、buildTipSnapshot、weeklyBaseSummary；日期种子按 tests/t251.mjs 顶部契约注释的 FNV-1a 32 位公式与 80/20 区间实现；纯函数、无 DOM/存储依赖；非法输入抛中文错误（含 日期/天数/预算/金额/储蓄目标/上限 等关键字）。",
+        "store 新增 getMonthGoal/setMonthGoal、getTipSettings/setTipSettings、getTipDay/setTipDay：默认值、校验、拷贝语义、月份与日期格式；目标不得超过当前月预算；设置目标前必须已有预算；清空预算同时清空目标；降低非零预算不自动截断目标；提示设置默认 {enabled:true,weather:true,notify:true,notifyTime:\"08:30\",savePool:true,poolCapCents:null}，支持部分更新与 null 上限清空，所有失败不改动已有值。",
+        "持久化与兼容：goals、tipDays、settings.tips 在载入旧数据时给默认值；exportJSON 包含 goals、tipDays、settings.tips；importJSON 的 replace/merge 能恢复或回默认；clearAll 清空目标、快照、提示设置回默认；不破坏 t202 的导入导出、合并与订阅行为。",
+        "首页在存在月预算且每日提示 enabled 时显示 [data-testid=\"home-tip\"]：首次打开按当日基准、日期种子锁定快照（存 storeTipDay），显示锁定金额、比平常多/少 X%、平常一天金额与本周基准汇总；切换页签或重载不重算；后续支出变化时月预算卡日均实时重算但今日提示金额不变；无预算或 enabled=false 时隐藏；weather=false 仍显示；不新增控制台错误或横向溢出。",
+        "设置-账本页月预算区新增 testid：goal-hint、goal-input、goal-save、budget-status、budget-cap、budget-daily；保留既有 budget-spent/budget-remaining/budget-bar/budget-input/budget-save/budget-clear。无预算提示“先设置本月预算”；有预算无目标提示“未设月储蓄目标”；设置后提示含“已预留”和格式化金额；toast 文案分别含“正确的储蓄目标金额”“不能超过月预算”；目标 0 可清除；保存非零预算不覆盖目标；清除预算同时清目标；通过 API 降预算后页面显示“月储蓄目标高于月预算”且不截断目标；日均与 9% 月上限展示正确金额；控件不小于 44px、无横向溢出。",
+        "仅修改 allowed_paths 内的文件；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、package.json、包装脚本；测试契约为 tests/t251.mjs（及验收中的既有测试列表），其顶部注释给出缺失的 API 形状；verify 命令全部通过。"
+      ],
       "passes": false,
       "attempted": 0
     }

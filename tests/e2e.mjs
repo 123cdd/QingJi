@@ -41,9 +41,10 @@ export async function shot(page, name) {
 
 /**
  * Launch the app in a mobile-emulated browser. Returns { page, context, browser, url, port, errors, noErrors, close }.
- * options: viewport {width,height} (default Pixel 5), colorScheme 'light'|'dark', initScript(fn) run before page scripts.
+ * options: viewport {width,height} (default Pixel 5), colorScheme 'light'|'dark', initScript(fn) run before page scripts,
+ *          now(ISO string, optional) pins the app's Date to a controllable test clock (localStorage key __qingji_test_now__).
  */
-export async function launchApp({ viewport, colorScheme = 'light', initScript, url = '/' } = {}) {
+export async function launchApp({ viewport, colorScheme = 'light', initScript, url = '/', now } = {}) {
   const srv = await startServer({ port: 0 });
   const browser = await chromium.launch({ executablePath: findBrowser(), headless: true });
   const context = await browser.newContext({
@@ -54,6 +55,31 @@ export async function launchApp({ viewport, colorScheme = 'light', initScript, u
     timezoneId: 'Asia/Shanghai',
     acceptDownloads: true,
   });
+  if (now) {
+    await context.addInitScript((defaultNow) => {
+      const RealDate = Date;
+      const KEY = '__qingji_test_now__';
+      const readNow = () => {
+        let stored = null;
+        try {
+          stored = window.localStorage.getItem(KEY);
+        } catch {
+          /* about:blank / storage unavailable */
+        }
+        return new RealDate(stored || defaultNow);
+      };
+      function FakeDate(...args) {
+        if (!new.target) return new RealDate(readNow()).toString();
+        if (args.length === 0) return new RealDate(readNow().getTime());
+        return new RealDate(...args);
+      }
+      FakeDate.prototype = RealDate.prototype;
+      FakeDate.now = () => readNow().getTime();
+      FakeDate.parse = RealDate.parse;
+      FakeDate.UTC = RealDate.UTC;
+      window.Date = FakeDate;
+    }, new Date(now).toISOString());
+  }
   if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
@@ -83,6 +109,13 @@ export async function launchApp({ viewport, colorScheme = 'light', initScript, u
       await srv.close();
     },
   };
+}
+
+// Advance/rewind the optional fake clock installed by launchApp({ now }) and reload the app.
+// Callers must have launched with a `now` option; tests without it keep the real clock.
+export async function setNow(page, iso) {
+  await page.evaluate((v) => window.localStorage.setItem('__qingji_test_now__', v), new Date(iso).toISOString());
+  await page.reload({ waitUntil: 'load' });
 }
 
 export async function noOverflow(page, label = '') {
@@ -212,6 +245,9 @@ export const storeList = (page) => page.evaluate(async () => { const { createSto
 export const storeCategories = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getCategories(); });
 export const storeBudget = (page, month) => page.evaluate(async (m) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getBudget(m); }, month);
 export const storeSettings = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getSettings(); });
+export const storeGoal = (page, month) => page.evaluate(async (m) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getMonthGoal(m); }, month);
+export const storeTipSettings = (page) => page.evaluate(async () => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getTipSettings(); });
+export const storeTipDay = (page, date) => page.evaluate(async (d) => { const { createStore } = await import('/js/store.js'); return createStore(localStorage).getTipDay(d); }, date);
 
 export async function seedRecords(page, records) {
   await page.evaluate(async (recs) => {
