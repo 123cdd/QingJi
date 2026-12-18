@@ -11,6 +11,7 @@
 import { icon, iconEl, categoryIconName } from '../icons.js';
 import { formatAmount, formatMoney } from '../money.js';
 import { accountBalances, budgetProgress, monthKey, monthReport } from '../stats.js';
+import { buildTipSnapshot, dailyBaseForBudget, weeklyBaseSummary } from '../tips.js';
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const FALLBACK_COLOR = '#868e96';
@@ -462,13 +463,22 @@ export function mount(container, ctx) {
 
   // ---------- 预算条 ----------
   const budgetCents = store.getBudget(monthText);
+  const goalCents = store.getMonthGoal(monthText);
+  let tipCard = null;
   let budgetCard;
   if (budgetCents > 0) {
     const progress = budgetProgress(monthRecords, { year: ym.year, month: ym.month, budgetCents, today });
+    // 月预算卡的日均随目标与已花实时重算（T-251）
+    const dailyBase = dailyBaseForBudget({
+      budgetCents,
+      goalCents,
+      spentCents: progress.spent,
+      daysLeft: progress.daysLeft,
+    });
     const pct = Math.round(progress.ratio * 100);
     const state = progress.ratio > 1 ? ' is-over' : progress.ratio >= 0.8 ? ' is-near' : '';
     const sub = progress.remaining >= 0
-      ? `剩余 ${formatMoney(progress.remaining, currency)} · 还可用 ${progress.daysLeft} 天 · 日均 ${formatMoney(progress.dailyAllowance, currency)}`
+      ? `剩余 ${formatMoney(progress.remaining, currency)} · 还可用 ${progress.daysLeft} 天 · 日均 ${formatMoney(dailyBase, currency)}`
       : `已超支 ${formatMoney(progress.spent - progress.budget, currency)} · 本月还剩 ${progress.daysLeft} 天`;
     budgetCard = h(
       'section',
@@ -491,6 +501,47 @@ export function mount(container, ctx) {
       h('p', { class: 'home-budget-text' }, `本月预算 ${formatMoney(progress.budget, currency)} · 已用 ${formatMoney(progress.spent, currency)} / ${formatMoney(progress.budget, currency)}`),
       h('p', { class: 'home-budget-sub' }, sub),
     );
+
+    // 今日提示：有预算且提示启用时显示；当天快照只构建一次并保存，之后支出 / 切换页面都不重算
+    if (store.getTipSettings().enabled) {
+      let snapshot = store.getTipDay(today);
+      if (!snapshot) {
+        snapshot = buildTipSnapshot({
+          date: today,
+          budgetCents,
+          goalCents,
+          spentCents: progress.spent,
+          daysLeft: progress.daysLeft,
+        });
+        store.setTipDay(today, snapshot);
+      }
+      const weekly = weeklyBaseSummary({ baseCents: snapshot.baseCents, date: today });
+      const diffText = snapshot.percent > 0
+        ? `比平常多 ${snapshot.percent}%`
+        : snapshot.percent < 0
+          ? `比平常少 ${Math.abs(snapshot.percent)}%`
+          : '和平常一样';
+      tipCard = h(
+        'section',
+        { class: 'card home-section home-tip home-rise', style: { '--i': '7' }, 'data-testid': 'home-tip' },
+        sectionHead('今日弹性额度', `${Number(today.slice(5, 7))}月${Number(today.slice(8, 10))}日`),
+        h(
+          'p',
+          { class: 'home-tip-amount' },
+          `今天可以花 ${formatMoney(snapshot.tipCents, currency)}`,
+        ),
+        h(
+          'p',
+          { class: 'home-tip-diff' },
+          `${diffText} · 平常一天 ${formatMoney(snapshot.baseCents, currency)}`,
+        ),
+        h(
+          'p',
+          { class: 'home-tip-week' },
+          `本周 ${weekly.days} 天基准合计 ${formatMoney(weekly.totalCents, currency)}`,
+        ),
+      );
+    }
   } else {
     budgetCard = h(
       'section',
@@ -514,7 +565,7 @@ export function mount(container, ctx) {
     );
   }
 
-  ui.mountView(container, h('section', { class: 'page home', 'data-testid': 'home' }, header, hero, todayCard, quick, recentCard, accountsCard, weekCard, budgetCard));
+  ui.mountView(container, h('section', { class: 'page home', 'data-testid': 'home' }, header, hero, todayCard, quick, recentCard, accountsCard, weekCard, budgetCard, tipCard));
   return {
     unmount() {
       // 首页没有对话框、定时器或 store 订阅，无需清理

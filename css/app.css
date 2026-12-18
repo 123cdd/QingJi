@@ -5795,6 +5795,45 @@ button:active:not(:disabled),
   margin-top: 0;
 }
 
+/* 月储蓄目标（T-251）：提示、状态与 9% 月宽限上限 */
+.budget-goal-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.budget-goal-hint.is-warn {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.budget-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.budget-status,
+.budget-cap {
+  overflow-wrap: anywhere;
+}
+
+.budget-status.is-warn {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.budget-daily {
+  overflow-wrap: anywhere;
+}
+
 /* ---------- 分类管理面板 ---------- */
 .cat-panel {
   display: flex;
@@ -8855,6 +8894,26 @@ html.has-lock body {
 
 .home-budget.is-over .home-budget-sub {
   color: var(--danger);
+}
+
+/* 今日弹性额度（T-251）：锁定金额 / 较平常多少 / 本周基准 */
+.home-tip-amount {
+  margin: 10px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.home-tip-diff,
+.home-tip-week {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
 @keyframes home-fill-in {

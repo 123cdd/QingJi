@@ -22,6 +22,9 @@
 //   length 只记位数，用来让锁屏在输满时自动校验并显示错误；接口 setLock / verifyPin 是仅有的两个异步 API（摘要计算是异步的）。
 // 每日提醒（settings.reminder，T-228）：{ enabled: boolean, time: 'HH:MM' }，缺省 { enabled: false, time: '21:30' }；接口 getReminder / setReminder。
 //   两项都随 settings 一起备份与导入。
+// 每日预算提示（T-251）：目标 goals = { 'YYYY-MM': 分 }（接口 getMonthGoal / setMonthGoal），
+//   今日快照 tipDays = { 'YYYY-MM-DD': 快照 }（接口 getTipDay / setTipDay），提示设置 settings.tips（接口 getTipSettings / setTipSettings）。
+//   goals / tipDays 与 budgets 同级；settings.tips 随 settings 备份与导入；旧数据缺这些字段时给默认值。
 import { formatAmount } from './money.js';
 import { defaultCategories, makeCategoryId, validateCategory } from './categories.js';
 import { ACCOUNTS, createRecord, isValidDate, normalizeTags, validateRecord } from './domain.js';
@@ -37,7 +40,9 @@ const FREQS = ['daily', 'weekly', 'monthly'];
 // 规则的 day 上限：每月几号 1～28（避开 29～31 这些不是每个月都有的日期）；周几 0～6（周日 = 0）
 const RULE_DAY_MAX = { monthly: 28, weekly: 6 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto' });
+// 每日预算提示设置（T-251）的缺省值
+const DEFAULT_TIPS = Object.freeze({ enabled: true, weather: true, notify: true, notifyTime: '08:30', savePool: true, poolCapCents: null });
+const DEFAULT_SETTINGS = Object.freeze({ currency: '¥', theme: 'auto', tips: DEFAULT_TIPS });
 // 每日提醒的缺省值：关闭、每晚 21:30
 const DEFAULT_REMINDER = Object.freeze({ enabled: false, time: '21:30' });
 const PIN_RE = /^\d{4,8}$/; // 应用锁 PIN：4～8 位数字
@@ -261,6 +266,7 @@ function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
     ...base,
     categoryBudgets: normalizeCategoryBudgets(isObject(raw) ? raw.categoryBudgets : null, base.categoryBudgets),
     reminder: normalizeReminder(isObject(raw) ? raw.reminder : null, base.reminder),
+    tips: normalizeTips(isObject(raw) ? raw.tips : null, base.tips),
   };
   // 应用锁：base 有就先沿用（导入合并时不会丢掉当前的锁）；raw 里有合法的锁则覆盖；没有锁时不写 lock 键（保持 undefined）
   if (isObject(base) && base.lock) out.lock = normalizeLock(base.lock);
@@ -290,6 +296,49 @@ function normalizeBudgets(raw) {
   if (!isObject(raw)) return out;
   for (const [month, cents] of Object.entries(raw)) {
     if (MONTH_RE.test(month) && Number.isInteger(cents) && cents >= 0) out[month] = cents;
+  }
+  return out;
+}
+
+// 提示设置：{ enabled, weather, notify, notifyTime, savePool, poolCapCents }。缺失或非法的项沿用 base（旧数据回默认）
+function normalizeTips(raw, base = DEFAULT_TIPS) {
+  const source = isObject(raw) ? raw : {};
+  const prior = isObject(base) ? base : DEFAULT_TIPS;
+  const boolOf = (key) => (typeof source[key] === 'boolean' ? source[key] : typeof prior[key] === 'boolean' ? prior[key] : DEFAULT_TIPS[key]);
+  const priorTime = typeof prior.notifyTime === 'string' && TIME_RE.test(prior.notifyTime) ? prior.notifyTime : DEFAULT_TIPS.notifyTime;
+  const priorCap = prior.poolCapCents === null || (Number.isInteger(prior.poolCapCents) && prior.poolCapCents >= 0) ? prior.poolCapCents : DEFAULT_TIPS.poolCapCents;
+  let poolCapCents = priorCap;
+  if (hasOwn(source, 'poolCapCents')) {
+    if (source.poolCapCents === null) poolCapCents = null;
+    else if (Number.isInteger(source.poolCapCents) && source.poolCapCents >= 0) poolCapCents = source.poolCapCents;
+  }
+  return {
+    enabled: boolOf('enabled'),
+    weather: boolOf('weather'),
+    notify: boolOf('notify'),
+    notifyTime: typeof source.notifyTime === 'string' && TIME_RE.test(source.notifyTime) ? source.notifyTime : priorTime,
+    savePool: boolOf('savePool'),
+    poolCapCents,
+  };
+}
+
+// 月储蓄目标：{ 'YYYY-MM': 分 }；只保留月份合法且为正整数的项（旧数据没有时为空表）
+function normalizeGoals(raw) {
+  const out = {};
+  if (!isObject(raw)) return out;
+  for (const [month, cents] of Object.entries(raw)) {
+    if (MONTH_RE.test(month) && Number.isInteger(cents) && cents > 0) out[month] = cents;
+  }
+  return out;
+}
+
+// 每日提示快照：{ 'YYYY-MM-DD': 快照 }；只保留日期合法且为对象的项（旧数据没有时为空表）
+function normalizeTipDays(raw) {
+  const out = {};
+  if (!isObject(raw)) return out;
+  for (const [date, snapshot] of Object.entries(raw)) {
+    if (!isValidDate(date) || !isObject(snapshot)) continue;
+    out[date] = { ...snapshot, date };
   }
   return out;
 }
@@ -525,6 +574,8 @@ function defaultState() {
     categories: defaultCategories(),
     accounts: defaultAccounts(),
     budgets: {},
+    goals: {},
+    tipDays: {},
     settings: normalizeSettings(),
     templates: [],
     rules: [],
@@ -602,6 +653,8 @@ function loadState(backend) {
     categories: categories.length ? categories : defaultCategories(),
     accounts: normalizeAccounts(parsed.accounts),
     budgets: normalizeBudgets(parsed.budgets),
+    goals: normalizeGoals(parsed.goals),
+    tipDays: normalizeTipDays(parsed.tipDays),
     settings: normalizeSettings(parsed.settings),
     templates: normalizeTemplates(parsed.templates, now),
     rules,
@@ -651,7 +704,7 @@ export function createStore(storage) {
   const categoryNames = () => new Map(state.categories.map((category) => [category.id, category.name]));
 
   function persist() {
-    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash, books: state.books, activeBookId: state.activeBookId };
+    const data = { version: DATA_VERSION, records: state.records, categories: state.categories, accounts: state.accounts, budgets: state.budgets, goals: state.goals, tipDays: state.tipDays, settings: state.settings, templates: state.templates, rules: state.rules, trash: state.trash, books: state.books, activeBookId: state.activeBookId };
     backend.write(STORAGE_KEY, JSON.stringify(data));
   }
 
@@ -1023,8 +1076,75 @@ export function createStore(storage) {
     if (typeof month !== 'string' || !MONTH_RE.test(month)) throw new Error('月份格式不正确，应为 YYYY-MM');
     if (!Number.isInteger(cents) || cents < 0) throw new Error('预算金额必须是不小于 0 的整数（单位：分）');
     state.budgets[month] = cents;
+    // 清空预算时同时清掉该月储蓄目标；降低非零预算不自动截断已有目标
+    if (cents === 0) delete state.goals[month];
     commit('budgets', 'set');
     return cents;
+  }
+
+  // ---------- 月储蓄目标（goals：{ 'YYYY-MM': 分 }，T-251）----------
+
+  function getMonthGoal(month) {
+    if (typeof month !== 'string' || !MONTH_RE.test(month)) throw new Error('月份格式不正确，应为 YYYY-MM');
+    return hasOwn(state.goals, month) ? state.goals[month] : 0;
+  }
+
+  // 设置 / 清除某月的储蓄目标：必须先有正数预算，目标不得超过该月预算；0 表示清除目标
+  function setMonthGoal(month, cents) {
+    if (typeof month !== 'string' || !MONTH_RE.test(month)) throw new Error('月份格式不正确，应为 YYYY-MM');
+    if (!Number.isInteger(cents) || cents < 0) throw new Error('储蓄目标金额必须是不小于 0 的整数（单位：分）');
+    const budget = getBudget(month);
+    if (!(budget > 0)) throw new Error('请先设置本月预算，再设置储蓄目标');
+    if (cents > budget) throw new Error('储蓄目标不能超过月预算');
+    if (cents === 0) delete state.goals[month];
+    else state.goals[month] = cents;
+    commit('goals', 'set');
+    return cents;
+  }
+
+  // ---------- 每日提示设置（settings.tips）与今日快照（tipDays：{ 'YYYY-MM-DD': 快照 }，T-251）----------
+
+  function getTipSettings() {
+    return normalizeTips(state.settings.tips);
+  }
+
+  // 部分更新提示设置；全部校验通过后才写入，失败不改动已有值
+  function setTipSettings(patch) {
+    if (!isObject(patch)) throw new Error('提示设置不合法，应为对象');
+    const next = getTipSettings();
+    for (const key of ['enabled', 'weather', 'notify', 'savePool']) {
+      if (!hasOwn(patch, key)) continue;
+      if (typeof patch[key] !== 'boolean') throw new Error('提示设置里的开关必须是布尔值');
+      next[key] = patch[key];
+    }
+    if (hasOwn(patch, 'notifyTime')) {
+      if (typeof patch.notifyTime !== 'string' || !TIME_RE.test(patch.notifyTime)) throw new Error('提示时间格式不正确，应为 HH:MM');
+      next.notifyTime = patch.notifyTime;
+    }
+    if (hasOwn(patch, 'poolCapCents')) {
+      if (patch.poolCapCents !== null && !(Number.isInteger(patch.poolCapCents) && patch.poolCapCents >= 0)) {
+        throw new Error('提示上限必须是不小于 0 的整数（单位：分）或 null');
+      }
+      next.poolCapCents = patch.poolCapCents;
+    }
+    state.settings = { ...state.settings, tips: next };
+    commit('settings', 'tips');
+    return { ...next };
+  }
+
+  function getTipDay(date) {
+    if (!isValidDate(date)) throw new Error('日期格式不正确，应为 YYYY-MM-DD');
+    const snapshot = state.tipDays[date];
+    return snapshot ? { ...snapshot } : null;
+  }
+
+  // 保存某天的今日提示快照（同一天覆盖）；日期按 'YYYY-MM-DD' 严格校验
+  function setTipDay(date, snapshot) {
+    if (!isValidDate(date)) throw new Error('日期格式不正确，应为 YYYY-MM-DD');
+    if (!isObject(snapshot)) throw new Error('今日提示快照不合法，应为对象');
+    state.tipDays[date] = { ...snapshot, date };
+    commit('tipDays', 'set');
+    return getTipDay(date);
   }
 
   // ---------- 模板 ----------
@@ -1179,7 +1299,9 @@ export function createStore(storage) {
   }
 
   function getSettings() {
-    return { ...state.settings };
+    const out = { ...state.settings };
+    if (isObject(out.tips)) out.tips = { ...out.tips };
+    return out;
   }
 
   function updateSettings(patch) {
@@ -1298,6 +1420,8 @@ export function createStore(storage) {
         categories: getCategories(),
         accounts: getAccounts(),
         budgets: { ...state.budgets },
+        goals: { ...state.goals },
+        tipDays: { ...state.tipDays },
         settings: getSettings(),
         templates: listTemplates(),
         rules: listRules(),
@@ -1442,6 +1566,8 @@ export function createStore(storage) {
     for (const category of fileCategories) lookup.set(category.id, category);
     const fileRecords = parseFileRecords(data.records, [...lookup.values()], now, knownBookIds);
     const fileBudgets = normalizeBudgets(data.budgets);
+    const fileGoals = normalizeGoals(data.goals);
+    const fileTipDays = normalizeTipDays(data.tipDays);
     const fileTemplates = parseFileTemplates(data.templates, now);
     const fileRules = parseFileRules(data.rules, [...lookup.values()], now);
 
@@ -1459,6 +1585,8 @@ export function createStore(storage) {
       state.categories = replaceCategories;
       state.accounts = replaceAccounts;
       state.budgets = fileBudgets;
+      state.goals = fileGoals;
+      state.tipDays = fileTipDays;
       state.settings = normalizeSettings(data.settings);
       // 替换：以文件为准；旧版备份没有 templates 字段时模板为空
       state.templates = fileTemplates ?? [];
@@ -1485,6 +1613,8 @@ export function createStore(storage) {
         else state.accounts[index] = account;
       }
       Object.assign(state.budgets, fileBudgets);
+      Object.assign(state.goals, fileGoals);
+      Object.assign(state.tipDays, fileTipDays);
       state.settings = normalizeSettings(data.settings, state.settings);
       // 合并：文件里的账本按 id 合并，没有的追加；两边都有时保留较新改动的那一份（避免导入旧备份把改过的名字改回去）
       for (const book of fileBooks) {
@@ -1530,6 +1660,8 @@ export function createStore(storage) {
     state.categories = fresh.categories;
     state.accounts = fresh.accounts;
     state.budgets = fresh.budgets;
+    state.goals = fresh.goals;
+    state.tipDays = fresh.tipDays;
     state.settings = fresh.settings;
     state.templates = fresh.templates;
     state.rules = fresh.rules;
@@ -1539,7 +1671,7 @@ export function createStore(storage) {
     commit('all', 'clear');
   }
 
-  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|rules|trash|budgets|settings|all）
+  // 订阅数据变更；返回取消订阅函数。listener 收到 { type, action }（type: records|categories|accounts|templates|rules|trash|budgets|goals|tipDays|settings|all）
   // books 类型：账本的增删改与切换当前账本（books / activeBookId 变化；导入、清空这类整体变更按 all 通知）
   // trash 类型只在“仅回收站变化”时发出（purgeRecord / emptyTrash / applyDueRules 清理过期条目）；删除与恢复同时改变 records，按 records 类型通知
   function subscribe(listener) {
@@ -1574,6 +1706,12 @@ export function createStore(storage) {
     setActiveBook,
     getBudget,
     setBudget,
+    getMonthGoal,
+    setMonthGoal,
+    getTipSettings,
+    setTipSettings,
+    getTipDay,
+    setTipDay,
     listTemplates,
     addTemplate,
     deleteTemplate,

@@ -47,6 +47,7 @@ import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
 import { DEFAULT_BOOK_ID, createStore } from '../store.js';
 import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder } from '../reminders.js';
+import { dailyBaseForBudget, monthCapForBudget } from '../tips.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
 // 展示在“关于”里的版本号（与 manifest 一致，由实现者同步维护）
@@ -577,6 +578,35 @@ export function mount(container, ctx) {
     h('label', { class: 'budget-input-wrap', for: 'settings-budget-input' }, budgetCurrencyEl, budgetInput),
     budgetSave,
   );
+  // 月储蓄目标（T-251）：与预算输入同一行式；目标不能超过当月预算，0 表示清除
+  const goalCurrencyEl = h('span', { class: 'budget-currency', 'aria-hidden': 'true' }, '¥');
+  const goalInput = h('input', {
+    type: 'text',
+    inputmode: 'decimal',
+    id: 'settings-goal-input',
+    'data-testid': 'goal-input',
+    placeholder: '如 200',
+    'aria-label': '月储蓄目标金额',
+    autocomplete: 'off',
+    enterkeyhint: 'done',
+  });
+  const goalSave = h('button', { class: 'btn btn-primary budget-save goal-save', type: 'submit', 'data-testid': 'goal-save' }, '保存目标');
+  const goalForm = h(
+    'form',
+    {
+      class: 'budget-form goal-form',
+      novalidate: true,
+      onsubmit: (event) => {
+        event.preventDefault();
+        saveGoal();
+      },
+    },
+    h('label', { class: 'budget-input-wrap', for: 'settings-goal-input' }, goalCurrencyEl, goalInput),
+    goalSave,
+  );
+  const goalHintEl = h('p', { class: 'budget-goal-hint', 'data-testid': 'goal-hint' });
+  const budgetStatusEl = h('span', { class: 'budget-status', 'data-testid': 'budget-status' });
+  const budgetCapEl = h('span', { class: 'budget-cap', 'data-testid': 'budget-cap' });
   const spentEl = h('span', { class: 'budget-stat-value', 'data-testid': 'budget-spent' });
   const remainLabelEl = h('span', { class: 'budget-stat-label' }, '剩余');
   const remainEl = h('span', { class: 'budget-stat-value', 'data-testid': 'budget-remaining' });
@@ -586,7 +616,7 @@ export function mount(container, ctx) {
     { class: 'budget-bar', 'data-testid': 'budget-bar', role: 'progressbar', 'aria-label': '预算使用进度', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
     budgetBarFill,
   );
-  const budgetDailyEl = h('p', { class: 'budget-daily', 'aria-live': 'polite' });
+  const budgetDailyEl = h('p', { class: 'budget-daily', 'data-testid': 'budget-daily', 'aria-live': 'polite' });
   const budgetValueEl = h('span', { class: 'settings-row-value is-strong', 'data-testid': 'budget-summary-value' });
   const budgetSubEl = h('span', { class: 'settings-row-sub' });
   const budgetRow = row({
@@ -601,7 +631,10 @@ export function mount(container, ctx) {
       { class: 'budget-editor' },
       budgetForm,
       budgetClearRow,
+      goalForm,
+      goalHintEl,
       h('div', { class: 'budget-summary' }, h('div', { class: 'budget-stat' }, h('span', { class: 'budget-stat-label' }, '已花'), spentEl), h('div', { class: 'budget-stat' }, remainLabelEl, remainEl)),
+      h('div', { class: 'budget-meta' }, budgetStatusEl, budgetCapEl),
       budgetBar,
       budgetDailyEl,
     ),
@@ -630,6 +663,28 @@ export function mount(container, ctx) {
     sync();
   }
 
+  function saveGoal() {
+    const text = goalInput.value.trim();
+    if (text === '') {
+      ctx.toast('请输入正确的储蓄目标金额');
+      return;
+    }
+    const cents = parseAmount(text);
+    if (cents === null || cents < 0) {
+      ctx.toast('请输入正确的储蓄目标金额');
+      return;
+    }
+    try {
+      store.setMonthGoal(monthKeyText, cents);
+    } catch (error) {
+      ctx.toast(messageOf(error, '储蓄目标保存失败，请重试'));
+      return;
+    }
+    goalInput.value = '';
+    ctx.toast(cents === 0 ? '已清除本月储蓄目标' : '储蓄目标已保存');
+    sync();
+  }
+
   async function clearBudget() {
     const label = monthLabel(ym.year, ym.month);
     const ok = await ctx.confirm({
@@ -652,8 +707,14 @@ export function mount(container, ctx) {
 
   function renderBudget(currency, animate) {
     const budgetCents = store.getBudget(monthKeyText) || 0;
+    const goalCents = store.getMonthGoal(monthKeyText) || 0;
     const progress = budgetProgress(store.listRecords(ym), { ...ym, budgetCents, today });
     const hasBudget = budgetCents > 0;
+    const capCents = hasBudget ? monthCapForBudget(budgetCents) : 0;
+    const goalOverBudget = hasBudget && goalCents > budgetCents;
+    const dailyBase = hasBudget
+      ? dailyBaseForBudget({ budgetCents, goalCents, spentCents: progress.spent, daysLeft: progress.daysLeft })
+      : 0;
     budgetClearRow.hidden = !hasBudget;
     budgetClear.disabled = !hasBudget;
     const ratio = hasBudget ? progress.ratio : 0;
@@ -661,6 +722,7 @@ export function mount(container, ctx) {
     const over = hasBudget && progress.spent > budgetCents;
     const label = monthLabel(ym.year, ym.month);
     budgetCurrencyEl.textContent = currency;
+    goalCurrencyEl.textContent = currency;
     budgetValueEl.textContent = hasBudget ? formatMoney(budgetCents, currency) : '未设置';
     budgetValueEl.classList.toggle('is-muted', !hasBudget);
     budgetSubEl.textContent = hasBudget ? `已用 ${percent}% · ${label}` : `设置${label}的支出预算`;
@@ -673,6 +735,15 @@ export function mount(container, ctx) {
     budgetBar.setAttribute('aria-valuetext', hasBudget ? `已用 ${percent}%` : '未设置预算');
     budgetBarFill.classList.toggle('over', over);
     budgetBarFill.classList.toggle('is-near', !over && ratio >= 0.8);
+    // 月储蓄目标提示（T-251）：无预算 / 未设 / 已预留 / 高于预算
+    if (!hasBudget) goalHintEl.textContent = '先设置本月预算，再设置月储蓄目标';
+    else if (goalCents === 0) goalHintEl.textContent = '未设月储蓄目标，可设置每月想留下的钱';
+    else if (goalOverBudget) goalHintEl.textContent = `已预留 ${formatMoney(goalCents, currency)}，高于月预算`;
+    else goalHintEl.textContent = `已预留 ${formatMoney(goalCents, currency)}，按剩余天数安排每天可用`;
+    goalHintEl.classList.toggle('is-warn', goalOverBudget);
+    budgetStatusEl.textContent = !hasBudget ? '未设置预算' : goalOverBudget ? '月储蓄目标高于月预算' : progress.spent > capCents ? '已超月宽限上限' : '预算内';
+    budgetStatusEl.classList.toggle('is-warn', goalOverBudget || (hasBudget && progress.spent > capCents));
+    budgetCapEl.textContent = hasBudget ? `月宽限上限 ${formatMoney(capCents, currency)}` : '月宽限上限 —';
     const width = `${Math.min(100, Math.max(0, ratio * 100))}%`;
     if (!animate) {
       budgetBarFill.style.width = width;
@@ -684,8 +755,9 @@ export function mount(container, ctx) {
       });
     }
     if (!hasBudget) budgetDailyEl.textContent = '设置预算后，这里会显示本月还剩几天、日均可用多少';
+    else if (goalOverBudget) budgetDailyEl.textContent = `月储蓄目标高于月预算，日均按 ${formatMoney(dailyBase, currency)} 计算`;
     else if (progress.remaining <= 0) budgetDailyEl.textContent = `本月已超支，接下来 ${progress.daysLeft} 天量入为出`;
-    else budgetDailyEl.textContent = `本月还剩 ${progress.daysLeft} 天，日均可用 ${formatMoney(progress.dailyAllowance, currency)}`;
+    else budgetDailyEl.textContent = `本月还剩 ${progress.daysLeft} 天，日均可用 ${formatMoney(dailyBase, currency)}`;
   }
 
   // ---------- 账户管理 ----------
