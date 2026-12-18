@@ -5,7 +5,7 @@
 - 包名：com.qingji.app
 - 应用名：轻记
 - 版本：0.1.0（versionCode 1）
-- 大小：约 6.27 MB
+- 大小：约 6.32 MB
 - 系统要求：Android 8.0 及以上（minSdkVersion 26）
 
 ## 安装方法
