@@ -4,9 +4,9 @@
 
 ## 项目一句话
 
-一个适配安卓手机的记账应用：原生 HTML/CSS/ES modules，无运行时依赖，hash 路由。产品名 **轻记**，存储键 `qingji.v1`。
+一个适配安卓手机的记账应用：原生 HTML/CSS/ES modules，界面层无运行时依赖，hash 路由。Android 壳通过 Capacitor Preferences 做原生存储、Geolocation 取大致位置、Local Notifications 发每日本地通知。产品名 **轻记**，存储键 `qingji.v1`。
 
-**交付形态（用户 2026-12-17 再次强调）**：交付物是**离线运行的安卓应用（APK）**，不是浏览器页面。浏览器（`npm start` / Playwright）只用于开发与测试；测试里可以用浏览器 `localStorage` 存数据，但交付的 APK 必须走原生存储（Capacitor Preferences 桥，见 T-230 / T-231），且不申请网络权限。APK 由 `npm run build:apk` 产出到 `dist/qingji.apk`（安装说明 `dist/INSTALL.md`）。
+**交付形态（用户 2026-12-18 更新）**：交付物是**本地优先的安卓应用（APK）**，不是浏览器页面。浏览器（`npm start` / Playwright）只用于开发与测试；测试里可以用浏览器 `localStorage` 存数据，但交付的 APK 必须走原生存储（Capacitor Preferences 桥，见 T-230 / T-231）。记账、预算、设置等数据只保存在本机；只有每日预算提示的天气文案会在用户开启天气提示时联网读取 Open-Meteo（需要 `INTERNET` 权限），并使用大致定位（`ACCESS_COARSE_LOCATION`，不申请精确/后台定位、不申请精确闹钟）；每日预算提示与现有每日记账提醒的通知权限为 `POST_NOTIFICATIONS`。APK 由 `npm run build:apk` 产出到 `dist/qingji.apk`（安装说明 `dist/INSTALL.md`）。
 
 ## 谁可以写什么
 

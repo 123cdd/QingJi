@@ -1,4 +1,5 @@
-// T-231 离线 APK 打包：scripts/build-apk.mjs 产出 dist/qingji.apk（Capacitor 壳 + www 静态资源），壳内带原生存储桥
+// T-231 安卓 APK 打包：scripts/build-apk.mjs 产出 dist/qingji.apk（Capacitor 壳 + www 静态资源），壳内带原生存储桥
+// （T-255 起：天气联网与大致定位/通知权限取代“完全不联网”，本测试改为验证权限白名单与本地数据边界）
 import { suite, test, finish, assert, eq } from './harness.mjs';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,7 +8,22 @@ import { execFileSync } from 'node:child_process';
 const ROOT = process.cwd();
 const APK = join(ROOT, 'dist', 'qingji.apk');
 
-suite('T-231', '离线 APK 打包');
+suite('T-231', '安卓 APK 打包');
+
+const ALLOWED_EXTERNAL_HOSTS = new Set(['localhost', '127.0.0.1', 'api.open-meteo.com']);
+
+function externalHosts(src) {
+  const clean = src.replace(/\/\/.*$/gm, '');
+  const hosts = [];
+  for (const match of clean.matchAll(/https?:\/\/[^\s"'`)<]+/g)) {
+    try {
+      hosts.push(new URL(match[0]).hostname);
+    } catch {
+      /* 片段不是完整 URL，交由构建自检拦截 */
+    }
+  }
+  return hosts;
+}
 
 function findAapt2() {
   const base = process.env.ANDROID_HOME || join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk');
@@ -30,7 +46,7 @@ await test('1', 'dist/qingji.apk 存在且大于 1MB', () => {
   assert(statSync(APK).size > 1024 * 1024, `size ${statSync(APK).size}`);
 });
 
-await test('2', 'APK 包名 com.qingji.app、有应用名与启动 Activity、支持离线（无网络权限）', () => {
+await test('2', 'APK 包名 com.qingji.app、有应用名与启动 Activity；仅申请网络/大致定位/通知所需权限，不申请精确或后台定位与精确闹钟', () => {
   const aapt2 = findAapt2();
   assert(aapt2, 'aapt2 not found');
   const out = execFileSync(aapt2, ['dump', 'badging', APK], { encoding: 'utf8' });
@@ -39,27 +55,32 @@ await test('2', 'APK 包名 com.qingji.app、有应用名与启动 Activity、�
   assert(/^launchable-activity: name='[^']+'/m.test(out), 'has launchable activity');
   assert(/^(?:minSdkVersion|sdkVersion):'\d+'/m.test(out), 'has sdkVersion');
   const perms = [...out.matchAll(/^uses-permission: name='([^']+)'/gm)].map((m) => m[1]);
-  assert(!perms.some((p) => /INTERNET|ACCESS_NETWORK_STATE/.test(p)), `offline app must not request network: ${perms.join(', ')}`);
+  for (const needed of ['android.permission.INTERNET', 'android.permission.ACCESS_COARSE_LOCATION', 'android.permission.POST_NOTIFICATIONS']) {
+    assert(perms.includes(needed), `APK 缺少权限 ${needed}：${perms.join(', ')}`);
+  }
+  assert(!perms.some((p) => /ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM/.test(p)), `不得申请精确/后台定位或精确闹钟权限：${perms.join(', ')}`);
 });
 
-await test('3', 'APK 内 assets/public 含应用入口与存储层文件（index.html、app.js、storage.js、native-bridge.js），不含测试与源码构建工具', () => {
+await test('3', 'APK 内 assets/public 含应用入口、存储层与 Tips/天气模块，不含测试与源码构建工具', () => {
   const jar = findJar();
   assert(jar, 'jar.exe not found');
   const list = execFileSync(jar, ['tf', APK], { encoding: 'utf8' }).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-  for (const f of ['assets/public/index.html', 'assets/public/js/app.js', 'assets/public/js/storage.js', 'assets/public/js/native-bridge.js', 'assets/public/css/app.css', 'assets/public/manifest.webmanifest']) {
+  for (const f of ['assets/public/index.html', 'assets/public/js/app.js', 'assets/public/js/storage.js', 'assets/public/js/native-bridge.js', 'assets/public/js/tips.js', 'assets/public/js/weather.js', 'assets/public/js/notifications.js', 'assets/public/js/geo.js', 'assets/public/css/app.css', 'assets/public/manifest.webmanifest']) {
     assert(list.includes(f), `apk lacks ${f}`);
   }
   assert(!list.some((f) => /assets\/public\/(tests|runs|node_modules|scripts|android)\//.test(f)), 'no dev files in assets/public');
 });
 
-await test('4', 'www/ 是自包含的纯静态产物：相对路径引用、无外部域名、native-bridge.js 走 Capacitor Preferences', () => {
+await test('4', 'www/ 是自包含静态产物：相对路径引用、除 Open-Meteo 外无外部域名、native-bridge.js 走 Capacitor Preferences', () => {
   const idx = readFileSync(join(ROOT, 'www', 'index.html'), 'utf8');
   assert(/<script[^>]+type="module"[^>]+src="\.?\/?js\/app\.js"/.test(idx) || /src="\.\.?\/js\/app\.js"/.test(idx), 'index.html loads js/app.js via relative path');
-  const files = ['index.html', 'js/app.js', 'js/storage.js', 'js/native-bridge.js', 'sw.js', 'manifest.webmanifest'];
+  const files = ['index.html', 'js/app.js', 'js/storage.js', 'js/native-bridge.js', 'js/tips.js', 'js/weather.js', 'js/reminders.js', 'js/notifications.js', 'js/geo.js', 'sw.js', 'manifest.webmanifest'];
   for (const f of files) {
     if (!existsSync(join(ROOT, 'www', f))) continue;
     const src = readFileSync(join(ROOT, 'www', f), 'utf8');
-    assert(!/https?:\/\/(?!localhost|127\.0\.0\.1)/.test(src.replace(/\/\/.*$/gm, '')), `${f} references an external URL`);
+    for (const host of externalHosts(src)) {
+      assert(ALLOWED_EXTERNAL_HOSTS.has(host), `${f} references disallowed host ${host}`);
+    }
   }
   const bridge = readFileSync(join(ROOT, 'www', 'js', 'native-bridge.js'), 'utf8');
   assert(/Preferences/.test(bridge), 'bridge uses Capacitor Preferences');

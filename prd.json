@@ -1481,6 +1481,39 @@
         "log": "runs/T-254-20261218-214712/verify.log",
         "seconds": 91
       }
+    },
+    {
+      "id": "T-255",
+      "title": "每日预算提示 v5 收尾：权限、原生定位/通知接线、构建与文档、最终 APK",
+      "priority": 26,
+      "allowed_paths": [
+        "android/app/src/main/AndroidManifest.xml",
+        "native/geo.js",
+        "native/notifications.js",
+        "js/weather.js",
+        "js/reminders.js",
+        "js/app.js",
+        "js/views/settings.js",
+        "css/app.css",
+        "scripts/build-www.mjs",
+        "scripts/build-apk.mjs",
+        "sw.js",
+        "README.md",
+        "DESIGN.md",
+        "dist/INSTALL.md",
+        "dist/qingji.apk"
+      ],
+      "verify": "node tests/run-all.mjs t255 t231 t254 t253 t252 t251 t250 t246 t244 t228 t217 t209 t208 t202",
+      "acceptance": [
+        "Android 权限：AndroidManifest.xml 声明 INTERNET 与 ACCESS_COARSE_LOCATION；最终合并后的 APK 只包含 INTERNET、ACCESS_COARSE_LOCATION、POST_NOTIFICATIONS（及插件必需的非敏感权限），不得包含 ACCESS_FINE_LOCATION、ACCESS_BACKGROUND_LOCATION、SCHEDULE_EXACT_ALARM、USE_EXACT_ALARM。build-apk.mjs 不再删除 INTERNET 或强制“离线/无网络权限”，但仍需保证不申请精确/后台定位与精确闹钟。",
+        "原生桥：新增 native/geo.js（@capacitor/geolocation，checkPermissions/requestPermissions/getCurrentPosition，enableHighAccuracy:false）；js/weather.js 在原生壳内动态 import('./geo.js') 并走原生大致定位，浏览器仍走 navigator.geolocation，拒绝与失败降级保持 T-253 行为。js/reminders.js 在原生壳内动态 import('./notifications.js')，用 T-254 已有的原生本地通知适配（IDs 1001/1002、isExactNotification:false、allowWhileIdle:true）；保留 PWA 排期、每日提醒与每日预算提示全部 T-254 行为。",
+        "构建：scripts/build-www.mjs 允许 Open-Meteo 天气域名（仅此外部域名），把 native/notifications.js 打包到 www/js/notifications.js、native/geo.js 打包到 www/js/geo.js，并更新文件计数/日志；self-check 仍拒绝其他外域。sw.js 的 PRECACHE 补齐全部运行用 js 模块（含 js/tips.js、js/weather.js、js/views/home.js、js/icons.js、js/storage.js 等），离线 PWA 不因新增文件坏掉。",
+        "帮助与关于：设置页保持 4 个页签、5 个分组（不新增页签/分组），在帮助弹层补充每日预算提示、月储蓄目标、弹性额度、月预算 9% 宽限、Open-Meteo、大致定位（不申请后台定位/精确闹钟）、通知权限与本机数据口径，并说明“不是催你省钱”；关于页也体现这层理念。帮助/关于文案通过 t255 的关键字检查，无横向溢出/可点控件过小/console 错误。",
+        "文档与交付：README.md、DESIGN.md、scripts/build-apk.mjs 的安装说明、dist/INSTALL.md 同步为“本地优先 APK；仅天气联网，Open-Meteo + 大致定位；通知权限 POST_NOTIFICATIONS；不申请精确/后台定位与精确闹钟”，删除“完全离线/不申请网络权限/不联网/不申请 INTERNET”等虚假声明；README 列出 @capacitor/geolocation 与 @capacitor/local-notifications。最终用当前代码执行 npm run build:apk 产出最新 dist/qingji.apk 与 dist/INSTALL.md，APK 内含新原生 bundle。若实现者沙箱无法运行构建或浏览器测试，如实报告，lead 在验收前完成构建。",
+        "质量：保持 T-251/252/253/254 全部功能与回归；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、server.mjs、package.json；只改 allowed_paths 内的文件；不 commit。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }
