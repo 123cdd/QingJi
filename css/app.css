@@ -6200,6 +6200,7 @@ button:active:not(:disabled),
   padding: 12px;
   border-radius: 16px;
   background: var(--surface-2);
+  min-width: 0;
 }
 
 .import-panel .import-mode {
@@ -6216,12 +6217,94 @@ button:active:not(:disabled),
   font-weight: 600;
 }
 
-.import-run {
-  align-self: stretch;
+/* 导入预览（T-241）：始终可见的状态区域；空闲 / 读取中 / 错误 / 就绪四态 */
+.import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.import-run .icon {
-  margin-right: 6px;
+.import-preview.is-error {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+}
+
+.import-preview-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.import-preview-error {
+  margin: 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.import-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  font-weight: 600;
+}
+
+.import-preview-arrow {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.import-preview-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.import-preview-stat {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.import-preview-stat.is-add {
+  color: var(--success);
+}
+
+.import-preview-stat.is-update {
+  color: var(--primary);
+}
+
+.import-preview-stat.is-delete {
+  color: var(--danger);
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.import-actions .btn {
+  flex: 1 1 130px;
+  min-width: 0;
+  padding: 0 12px;
 }
 
 /* ---------- 关于：品牌横幅 + 数据构成条 ---------- */

@@ -18,6 +18,9 @@
 //      安全与提醒（T-228：security 组 / lock-open 行「应用锁」/ lock-dialog 表单（lock-pin / lock-confirm / lock-save，
 //      已开启时 lock-disable → lock-pin → lock-disable-confirm）/ reminder-toggle 开关 / reminder-time）；
 //      PIN 的加盐哈希在 store.setLock 里，页面只负责收集输入；锁屏本身在 js/app.js）
+//      tests/t241.mjs（导入安全：import-preview 状态区始终可见；未选 / 无效文件时 import-run 禁用；选文件后预览
+//      当前 → 导入后与新增 / 更新 / 删除条数并随 merge / replace 实时更新；import-backup 下载导入前备份；
+//      replace 经 confirm-dialog 二次确认（含不可恢复与计数）；成功后 toast 摘要并留在「数据」页签、恢复未选文件态）。
 //   - 每个 [data-testid="row"] 内恰好一个 <svg>（行首图标）；箭头、对勾一律用 CSS 画；功能面板放在行外的 .settings-row-block 里。
 //   - cat-name / cat-kind / cat-add / budget-input / budget-save / theme-select / currency-select / 导入控件 挂载即可见可用。
 //   - 分类图标只能点选：没有手填图标名的输入框，选中的图标名只保存在编辑器内部变量里（pickedIcon）。
@@ -37,7 +40,7 @@ import { h, clear, mountView, openModal, openHistoryLayer, openPicker, openDateP
 import { parseAmount, formatAmount } from '../money.js';
 import { budgetProgress, monthLabel, accountBalances } from '../stats.js';
 import { icon, iconEl, hasIcon, categoryIconName } from '../icons.js';
-import { DEFAULT_BOOK_ID } from '../store.js';
+import { DEFAULT_BOOK_ID, createStore } from '../store.js';
 import { requestReminderPermission, scheduleDailyReminder, unregisterDailyReminder } from '../reminders.js';
 
 const KIND_TEXT = { expense: '支出', income: '收入' };
@@ -1578,24 +1581,41 @@ export function mount(container, ctx) {
     onClick: () => download(`轻记-备份-${todayText}.csv`, `\uFEFF${store.exportCSV()}`, 'text/csv;charset=utf-8'),
   });
 
+  // 导入安全（T-241）：未选文件 / 无效文件时禁用开始导入；选中后先预览当前 → 导入后与新增 / 更新 / 删除条数，
+  // 整体覆盖需二次确认；覆盖前可先下载当前备份。预览用「当前数据的只读快照 + 临时 store」预演 store.importJSON，
+  // 复用它的完整校验与中文报错，同时绝不改动真实数据。
+  const importState = { seq: 0, status: 'idle', text: null, mode: null, stats: null, error: '', importing: false, disposed: false };
+  const importPreview = h(
+    'div',
+    { class: 'import-preview', 'data-testid': 'import-preview', role: 'status', 'aria-live': 'polite' },
+    h('p', { class: 'import-preview-hint' }, '选择 JSON 备份文件后，这里会显示导入预览。'),
+  );
   const fileNameEl = h('span', { class: 'import-file-name', 'data-testid': 'import-file-name' }, '未选择文件');
   const importFile = h('input', {
     type: 'file',
     class: 'visually-hidden',
     'data-testid': 'import-file',
     accept: '.json,application/json',
-    onchange: () => {
-      const file = importFile.files && importFile.files[0];
-      fileNameEl.textContent = file ? `已选择：${file.name}` : '未选择文件';
-      fileNameEl.classList.toggle('is-picked', !!file);
-    },
+    onchange: () => handleImportFileChange(),
   });
   const importPick = h('label', { class: 'btn btn-ghost import-pick' }, importFile, '选择文件');
   const importRow = row({ iconName: 'upload', tone: 'violet', title: '导入备份', subEl: fileNameEl, end: importPick });
-  const mergeRadio = h('input', { type: 'radio', id: 'settings-import-merge', name: 'qingji-import-mode', value: 'merge', 'data-testid': 'import-mode-merge' });
-  const replaceRadio = h('input', { type: 'radio', id: 'settings-import-replace', name: 'qingji-import-mode', value: 'replace', 'data-testid': 'import-mode-replace' });
+  const mergeRadio = h('input', { type: 'radio', id: 'settings-import-merge', name: 'qingji-import-mode', value: 'merge', 'data-testid': 'import-mode-merge', onchange: () => handleImportModeChange() });
+  const replaceRadio = h('input', { type: 'radio', id: 'settings-import-replace', name: 'qingji-import-mode', value: 'replace', 'data-testid': 'import-mode-replace', onchange: () => handleImportModeChange() });
   mergeRadio.checked = true;
+  const importBackup = h(
+    'button',
+    {
+      class: 'btn btn-ghost import-backup',
+      type: 'button',
+      'data-testid': 'import-backup',
+      onclick: () => download(`轻记-导入前备份-${todayText}.json`, store.exportJSON(), 'application/json'),
+    },
+    iconEl('download', { size: 18 }),
+    '下载备份',
+  );
   const importRun = h('button', { class: 'btn btn-primary import-run', type: 'button', 'data-testid': 'import-run', onclick: () => runImport() }, iconEl('repeat', { size: 18 }), '开始导入');
+  importRun.disabled = true;
   const importBlock = h(
     'div',
     { class: 'import-panel' },
@@ -1606,31 +1626,219 @@ export function mount(container, ctx) {
       h('label', { class: 'radio-chip' }, mergeRadio, h('span', { class: 'radio-chip-face' }, '合并导入')),
       h('label', { class: 'radio-chip' }, replaceRadio, h('span', { class: 'radio-chip-face' }, '整体覆盖')),
     ),
-    importRun,
+    importPreview,
+    h('div', { class: 'import-actions' }, importBackup, importRun),
   );
 
-  function runImport() {
+  function currentImportMode() {
+    return replaceRadio.checked ? 'replace' : 'merge';
+  }
+
+  // 全部账本的记录：store.listRecords() 默认只返回当前账本，预览必须覆盖全部账本
+  function readAllLedgerRecords() {
+    try {
+      const data = JSON.parse(store.exportJSON());
+      return Array.isArray(data.records) ? data.records : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // 预演导入并返回预览计数：
+  // merge：导入后 = 当前全部 + 新增，删除恒为 0；
+  // replace：导入后 = 文件记录数，删除 = 当前有而文件没有的 id 数（store.importJSON 的返回值不含删除数）。
+  function computeImportPreview(text, mode) {
+    const snapshot = store.exportJSON();
+    const sandbox = createStore({
+      getItem: (key) => (key === STORAGE_KEY ? snapshot : null),
+      setItem: () => {},
+    });
+    const result = sandbox.importJSON(text, mode);
+    const currentRecords = readAllLedgerRecords();
+    const fileRecords = JSON.parse(text).records;
+    let deleted = 0;
+    if (mode === 'replace') {
+      const fileIds = new Set(fileRecords.map((record) => record.id));
+      for (const record of currentRecords) if (!fileIds.has(record.id)) deleted += 1;
+    }
+    const added = Number(result.added) || 0;
+    const updated = Number(result.updated) || 0;
+    return {
+      mode,
+      current: currentRecords.length,
+      after: mode === 'replace' ? fileRecords.length : currentRecords.length + added,
+      added,
+      updated,
+      deleted,
+    };
+  }
+
+  function renderImportIdle() {
+    importPreview.className = 'import-preview';
+    importPreview.replaceChildren(h('p', { class: 'import-preview-hint' }, '选择 JSON 备份文件后，这里会显示导入预览。'));
+  }
+
+  function renderImportLoading() {
+    importPreview.className = 'import-preview is-loading';
+    importPreview.replaceChildren(h('p', { class: 'import-preview-hint' }, '正在读取文件并生成预览…'));
+  }
+
+  function renderImportError(message) {
+    const raw = String(message || '读取文件失败，请重试');
+    const detail = raw.includes('导入失败') ? raw : `导入失败：${raw}`;
+    importPreview.className = 'import-preview is-error';
+    importPreview.replaceChildren(
+      h('p', { class: 'import-preview-error' }, detail),
+      h('p', { class: 'import-preview-hint' }, '当前数据没有被改动，请检查文件后重新选择。'),
+    );
+  }
+
+  function renderImportReady(stats) {
+    importPreview.className = 'import-preview is-ready';
+    importPreview.replaceChildren(
+      h(
+        'div',
+        { class: 'import-preview-head' },
+        h('span', null, `当前 ${stats.current} 条`),
+        h('span', { class: 'import-preview-arrow', 'aria-hidden': 'true' }, '→'),
+        h('span', null, `导入后 ${stats.after} 条`),
+      ),
+      h(
+        'div',
+        { class: 'import-preview-stats' },
+        h('span', { class: 'import-preview-stat is-add' }, `新增 ${stats.added} 条`),
+        h('span', { class: 'import-preview-stat is-update' }, `更新 ${stats.updated} 条`),
+        h('span', { class: 'import-preview-stat is-delete' }, `删除 ${stats.deleted} 条`),
+      ),
+      h(
+        'p',
+        { class: 'import-preview-hint' },
+        stats.mode === 'replace' ? '整体覆盖：当前记录会被文件内容整体替换，导入前需二次确认。' : '合并导入：保留当前记录，按 id 合并文件里的记录。',
+      ),
+    );
+  }
+
+  function applyImportPreview() {
+    if (importState.status === 'ready' && importState.stats) renderImportReady(importState.stats);
+    else if (importState.status === 'error') renderImportError(importState.error);
+    else if (importState.status === 'loading') renderImportLoading();
+    else renderImportIdle();
+    importRun.disabled = importState.importing || importState.status !== 'ready';
+  }
+
+  function evaluateImportText() {
+    const mode = currentImportMode();
+    try {
+      importState.stats = computeImportPreview(importState.text, mode);
+      importState.mode = mode;
+      importState.error = '';
+      importState.status = 'ready';
+    } catch (error) {
+      importState.stats = null;
+      importState.mode = mode;
+      importState.error = messageOf(error, '导入失败，请检查文件');
+      importState.status = 'error';
+    }
+    applyImportPreview();
+  }
+
+  function handleImportFileChange() {
     const file = importFile.files && importFile.files[0];
+    fileNameEl.textContent = file ? `已选择：${file.name}` : '未选择文件';
+    fileNameEl.classList.toggle('is-picked', !!file);
+    // 每次换文件都作废进行中的读取：只认最后一次选择的结果
+    importState.seq += 1;
+    const seq = importState.seq;
+    importState.text = null;
+    importState.mode = null;
+    importState.stats = null;
+    importState.error = '';
     if (!file) {
-      ctx.toast('请先选择文件');
+      importState.status = 'idle';
+      applyImportPreview();
       return;
     }
+    importState.status = 'loading';
+    applyImportPreview();
     file
       .text()
-      .then((text) => {
-        let result = null;
-        try {
-          result = store.importJSON(text.replace(/^\uFEFF/, ''), replaceRadio.checked ? 'replace' : 'merge');
-        } catch (error) {
-          ctx.toast(messageOf(error, '导入失败，请检查文件'));
-          return;
-        }
-        // 成功导入后重新挂载本页（ctx.refresh()）：记下当前页签，重新挂载时仍停在「数据」，不跳回「账本」
-        pendingSettingsTab = activeTab;
-        ctx.refresh();
-        ctx.toast(`导入完成：新增 ${result.added} 条，更新 ${result.updated} 条`);
+      .then((raw) => {
+        if (importState.disposed || seq !== importState.seq) return;
+        // 去掉 UTF-8 BOM 再解析；格式 / 内容错误由 evaluateImportText 统一展示在预览里
+        importState.text = raw.replace(/^\uFEFF/, '');
+        evaluateImportText();
       })
-      .catch(() => ctx.toast('读取文件失败，请重试'));
+      .catch(() => {
+        if (importState.disposed || seq !== importState.seq) return;
+        importState.text = null;
+        importState.stats = null;
+        importState.error = '读取文件失败，请重试';
+        importState.status = 'error';
+        applyImportPreview();
+      });
+  }
+
+  function handleImportModeChange() {
+    // 读取尚未完成：读完后会按当时选中的模式生成预览；读取失败（text 为 null）：保持错误态
+    if (importState.status === 'loading' || importState.text == null) return;
+    evaluateImportText();
+  }
+
+  async function runImport() {
+    if (importState.importing || importState.status !== 'ready' || importState.text == null || !importState.stats) return;
+    const mode = currentImportMode();
+    let stats = importState.stats;
+    if (importState.mode !== mode) {
+      try {
+        stats = computeImportPreview(importState.text, mode);
+        importState.stats = stats;
+        importState.mode = mode;
+      } catch (error) {
+        importState.status = 'error';
+        importState.stats = null;
+        importState.error = messageOf(error, '导入失败，请检查文件');
+        applyImportPreview();
+        return;
+      }
+    }
+    if (mode === 'replace') {
+      const ok = await ctx.confirm({
+        title: '整体覆盖当前数据？',
+        message: `整体覆盖会删除当前全部 ${stats.current} 条记录并用文件内容替换，操作不可恢复；建议先点「下载备份」保存当前数据。当前 ${stats.current} 条 → 导入后 ${stats.after} 条（新增 ${stats.added} 条，更新 ${stats.updated} 条，删除 ${stats.deleted} 条）。`,
+        confirmText: '覆盖导入',
+        cancelText: '取消',
+        danger: true,
+      });
+      if (!ok || importState.disposed) return;
+    }
+    importState.importing = true;
+    importRun.disabled = true;
+    let result;
+    let deleted = mode === 'replace' ? stats.deleted : 0;
+    try {
+      // 确认框打开期间数据可能变化：执行前按当前 ids 与文件 ids 重算 replace 的删除数；
+      // store.importJSON 的返回值不含删除数，只能自己对比（merge 不删除，恒为 0）。
+      if (mode === 'replace') {
+        const fileRecords = JSON.parse(importState.text).records;
+        const fileIds = new Set(fileRecords.map((record) => record.id));
+        deleted = 0;
+        for (const record of readAllLedgerRecords()) if (!fileIds.has(record.id)) deleted += 1;
+      }
+      result = store.importJSON(importState.text, mode);
+    } catch (error) {
+      importState.importing = false;
+      importState.status = 'error';
+      importState.stats = null;
+      importState.error = messageOf(error, '导入失败，请检查文件');
+      applyImportPreview();
+      ctx.toast(importState.error.includes('导入失败') ? importState.error : `导入失败：${importState.error}`);
+      return;
+    }
+    // 成功导入后重新挂载本页（ctx.refresh()）：记下当前页签，重新挂载时仍停在「数据」，不跳回「账本」；
+    // 新挂载的导入区回到初始态：未选文件、预览空闲、import-run 禁用。
+    pendingSettingsTab = activeTab;
+    ctx.refresh();
+    ctx.toast(`导入完成：新增 ${result.added} 条，更新 ${result.updated} 条，删除 ${deleted} 条`);
   }
 
   const clearRow = row({
@@ -2248,6 +2456,7 @@ export function mount(container, ctx) {
     // 路由切换时 app.js 已先关闭所有模态框；这里是同一路由内重新挂载（ctx.refresh()）时的兜底：
     // 展开着的分类编辑器 / 打开着的弹层还占着历史记录，要一并回退，否则会留下“按返回键没反应”的脏记录
     unmount() {
+      importState.disposed = true;
       editorLayer = null;
       bookSheet = null;
       bookListEl = null;
