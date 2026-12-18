@@ -1,6 +1,6 @@
 // js/views/home.js — 主页面（首页，T-229）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }；根元素 [data-testid="home"]（tests/t229.mjs）。
-// 结构（自上而下）：页头（问候 + 日期 +「本月已记 N 笔（含转账 M 笔）· 连续记账 N 天」）→ 本月概览渐变卡（支出 / 收入 / 结余，点进 #/stats）
+// 结构（自上而下）：页头（问候 + 日期 +「本月已记 N 笔（含转账 M 笔）· 连续记账 N 天」；今天未记时连续天数截至昨天并提示「今天记一笔」续记）→ 本月概览渐变卡（支出 / 收入 / 结余，点进 #/stats）
 //      → 今日支出行（今日合计 + 较昨日）→ 快捷操作（记支出 / 记收入 / 转账 / 看统计）→ 最近记录（本月最多 5 条，与明细页相同的 record-row）
 //      → 账户余额 → 本周小图（周一到周日）→ 预算条。卡片之间 12px、内边距 16px、进入时错峰淡入上移（css/app.css「主页面」一节）。
 // 数据：只看当前账本（与明细 / 统计页一致）。本月概览 = monthReport（与统计页「本月」一致，转账不计）；今日支出 = 今天的支出合计；
@@ -88,11 +88,13 @@ function compactAmount(cents) {
   return text.endsWith('0') ? text.slice(0, -1) : text;
 }
 
-// 连续记账天数：从今天往前数，连续有记录的天数（今天没有记录则为 0）
-function streakDays(dates, today) {
+// 连续记账天数：今天已记时从今天往前数；今天未记时从昨天往前数（显示截至昨天的连续天数），中间缺一天就停。
+// 返回 { days, todayRecorded, pending }：todayRecorded = 今天已有记录；pending = 今天未记但截至昨天仍有连续天数（页头要提示续记）。
+function streakInfo(dates, today) {
+  const todayRecorded = dates.has(today);
   let streak = 0;
-  for (let cursor = today; dates.has(cursor); cursor = shiftDate(cursor, -1)) streak += 1;
-  return streak;
+  for (let cursor = todayRecorded ? today : shiftDate(today, -1); dates.has(cursor); cursor = shiftDate(cursor, -1)) streak += 1;
+  return { days: streak, todayRecorded, pending: !todayRecorded && streak > 0 };
 }
 
 // 明细行金额：支出带减号、收入带加号；转账不带符号（与 js/views/list.js 一致）
@@ -120,11 +122,23 @@ export function mount(container, ctx) {
   const report = monthReport(records, records, { year: ym.year, month: ym.month, today: Number(today.slice(8, 10)) });
   const todayExpense = expenseTotal(monthRecords.filter((record) => record.date === today));
   const yesterdayExpense = expenseTotal(records.filter((record) => record.date === shiftDate(today, -1)));
-  const streak = streakDays(new Set(records.map((record) => record.date)), today);
+  const streak = streakInfo(new Set(records.map((record) => record.date)), today);
   const greeting = greetingFor(now.getHours());
   // 本月已记：全部记录（含收入与转账）；有转账时注明其中转账的笔数
   const monthTransferCount = monthRecords.filter((record) => record.kind === 'transfer').length;
   const monthCountText = `本月已记 ${monthRecords.length} 笔${monthTransferCount > 0 ? `（含转账 ${monthTransferCount} 笔）` : ''}`;
+  // 页头连续记账文案：今天已记 →「连续记账 N 天」；今天未记但截至昨天有连续 → 注明「（截至昨天）」并提示续记；
+  // 今天与昨天都无记录 →「连续记账 0 天」+ 鼓励今天记一笔（不把更早的记录算作连续）。
+  let streakText = `连续记账 ${streak.days} 天`;
+  let streakHint = '';
+  if (!streak.todayRecorded) {
+    if (streak.pending) {
+      streakText += '（截至昨天）';
+      streakHint = '今天记一笔可续上';
+    } else {
+      streakHint = '今天记一笔开始连续记账';
+    }
+  }
 
   // ---------- 页头 ----------
   const header = h(
@@ -156,9 +170,15 @@ export function mount(container, ctx) {
     ),
     h(
       'p',
-      { class: 'home-streak', 'data-testid': 'home-streak' },
+      {
+        class: 'home-streak',
+        'data-testid': 'home-streak',
+        // 续记提示独占胶囊第二行：.home-streak 默认是 nowrap 单行胶囊，带提示时允许换行并留出上下内边距，避免窄屏横向溢出
+        style: streakHint ? { flexWrap: 'wrap', whiteSpace: 'normal', maxWidth: '100%', padding: '6px 12px', rowGap: '2px' } : null,
+      },
       iconEl('sparkles', { size: 14 }),
-      `${monthCountText} · 连续记账 ${streak} 天`,
+      `${monthCountText} · ${streakText}`,
+      streakHint ? h('span', { class: 'home-streak-hint', style: { flexBasis: '100%', paddingLeft: '20px' } }, streakHint) : null,
     ),
   );
 
