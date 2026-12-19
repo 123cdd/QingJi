@@ -1538,8 +1538,14 @@
         "视觉：卡片不再是普通白卡；按 data-weather（及无天气默认状态）使用柔和天气氛围渐变，晴天/雨天等视觉可区分，浅/深色主题均保持文字对比度；天气 chip 与图标清晰且有设计细节；360px 宽度无横向溢出，可点控件 ≥44px，沿用现有 CSS 变量/主题与动效降级；不引入新依赖，不联网获取图片或字体。",
         "质量：保持 T-251/252/253/254/229 全部既有功能与回归；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、server.mjs、package.json；只改 allowed_paths 内文件；不 commit。"
       ],
-      "passes": false,
-      "attempted": 0
+      "passes": true,
+      "attempted": 1,
+      "lastVerify": {
+        "at": "2026-12-19T03:39:25.083Z",
+        "exitCode": 0,
+        "log": "runs/T-256-20261219-113833/verify.log",
+        "seconds": 51.4
+      }
     }
   ]
 }
