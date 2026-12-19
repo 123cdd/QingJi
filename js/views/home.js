@@ -1,6 +1,8 @@
 // js/views/home.js — 主页面（首页，T-229）
 // 契约：导出 mount(container, ctx)，可返回 { unmount() }；根元素 [data-testid="home"]（tests/t229.mjs）。
-// 结构（自上而下）：页头（问候 + 日期 +「本月已记 N 笔（含转账 M 笔）· 连续记账 N 天」；今天未记时连续天数截至昨天并提示「今天记一笔」续记）→ 本月概览渐变卡（支出 / 收入 / 结余，点进 #/stats）
+// 结构（自上而下）：页头（问候 + 日期 +「本月已记 N 笔（含转账 M 笔）· 连续记账 N 天」；今天未记时连续天数截至昨天并提示「今天记一笔」续记）
+//      → 今日额度签（T-256 天气小票卡：今日弹性额度 / 天气氛围 / 主金额 / 口语化文案 / 弹性额度池；有预算且启用提示时显示）
+//      → 本月概览渐变卡（支出 / 收入 / 结余，点进 #/stats）
 //      → 今日支出行（今日合计 + 较昨日）→ 快捷操作（记支出 / 记收入 / 转账 / 看统计）→ 最近记录（本月最多 5 条，与明细页相同的 record-row）
 //      → 账户余额 → 本周小图（周一到周日）→ 预算条。卡片之间 12px、内边距 16px、进入时错峰淡入上移（css/app.css「主页面」一节）。
 // 数据：只看当前账本（与明细 / 统计页一致）。本月概览 = monthReport（与统计页「本月」一致，转账不计）；今日支出 = 今天的支出合计；
@@ -12,7 +14,7 @@ import { icon, iconEl, categoryIconName } from '../icons.js';
 import { formatAmount, formatMoney, parseAmount } from '../money.js';
 import { accountBalances, budgetProgress, monthKey, monthReport } from '../stats.js';
 import { buildTipSnapshot, dailyBaseForBudget, weeklyBaseSummary } from '../tips.js';
-import { buildTipCopy, loadWeatherForDate, readWeatherDay } from '../weather.js';
+import { buildTipCopy, loadWeatherForDate, readWeatherDay, weatherInfoForCode } from '../weather.js';
 import { syncDailyTipNotification } from '../reminders.js';
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -30,6 +32,15 @@ const QUICK_ACTIONS = [
   { testid: 'home-quick-transfer', label: '转账', icon: 'sort', tone: 'transfer', to: '#/add?kind=transfer' },
   { testid: 'home-quick-stats', label: '看统计', icon: 'stats', tone: 'muted', to: '#/stats' },
 ];
+// T-256：天气 tone → 图标名（chip 与水印共用；chip 文案只放中文 label）。
+const TIP_WEATHER_ICONS = {
+  clear: 'sun',
+  cloudy: 'cloud',
+  rain: 'cloud-rain',
+  snow: 'cloud-snow',
+  fog: 'cloud-fog',
+  storm: 'cloud-lightning',
+};
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -209,7 +220,7 @@ export function mount(container, ctx) {
     'a',
     {
       class: 'home-hero home-rise',
-      style: { '--i': '0' },
+      style: { '--i': '1' },
       href: '#/stats',
       'data-testid': 'home-month',
       'aria-label': `本月概览：支出 ${currency}${formatAmount(report.expenseCents)}，收入 ${currency}${formatAmount(report.incomeCents)}，结余 ${currency}${signedAmount(balance)}，点按查看统计`,
@@ -243,7 +254,7 @@ export function mount(container, ctx) {
   }
   const todayCard = h(
     'section',
-    { class: 'card home-today home-rise', style: { '--i': '1' }, 'data-testid': 'home-today' },
+    { class: 'card home-today home-rise', style: { '--i': '2' }, 'data-testid': 'home-today' },
     h(
       'div',
       { class: 'home-today-main' },
@@ -266,7 +277,7 @@ export function mount(container, ctx) {
   // ---------- 快捷操作 ----------
   const quick = h(
     'section',
-    { class: 'home-quick home-rise', style: { '--i': '2' }, 'data-testid': 'home-quick', 'aria-label': '快捷操作' },
+    { class: 'home-quick home-rise', style: { '--i': '3' }, 'data-testid': 'home-quick', 'aria-label': '快捷操作' },
     QUICK_ACTIONS.map((action) =>
       h(
         'button',
@@ -354,7 +365,7 @@ export function mount(container, ctx) {
     );
   const recentCard = h(
     'section',
-    { class: 'card home-section home-recent home-rise', style: { '--i': '3' }, 'data-testid': 'home-recent' },
+    { class: 'card home-section home-recent home-rise', style: { '--i': '4' }, 'data-testid': 'home-recent' },
     sectionHead(
       '最近记录',
       monthRecords.length ? `本月 ${monthRecords.length} 笔` : null,
@@ -385,7 +396,7 @@ export function mount(container, ctx) {
   const balances = accountBalances(records, accounts);
   const accountsCard = h(
     'section',
-    { class: 'card home-section home-accounts-card home-rise', style: { '--i': '4' }, 'data-testid': 'home-accounts-card' },
+    { class: 'card home-section home-accounts-card home-rise', style: { '--i': '5' }, 'data-testid': 'home-accounts-card' },
     sectionHead('账户', '当前余额', linkButton('home-accounts-all', '管理', '#/settings')),
     h(
       'div',
@@ -431,7 +442,7 @@ export function mount(container, ctx) {
   const weekTotal = week.reduce((sum, day) => sum + day.total, 0);
   const weekCard = h(
     'section',
-    { class: 'card home-section home-week home-rise', style: { '--i': '5' }, 'data-testid': 'home-week' },
+    { class: 'card home-section home-week home-rise', style: { '--i': '6' }, 'data-testid': 'home-week' },
     sectionHead('本周支出', `${WEEKDAY_NAMES[1]}至${WEEKDAY_NAMES[0]}`, h('span', { class: 'home-week-total', 'data-testid': 'home-week-total' }, currency, formatAmount(weekTotal))),
     h(
       'div',
@@ -488,7 +499,7 @@ export function mount(container, ctx) {
       : `已超支 ${formatMoney(progress.spent - progress.budget, currency)} · 本月还剩 ${progress.daysLeft} 天`;
     budgetCard = h(
       'section',
-      { class: `card home-section home-budget${state} home-rise`, style: { '--i': '6' }, 'data-testid': 'home-budget' },
+      { class: `card home-section home-budget${state} home-rise`, style: { '--i': '7' }, 'data-testid': 'home-budget' },
       sectionHead('月预算', `${ym.month}月`, linkButton('home-budget-edit', '调整', '#/settings')),
       h(
         'div',
@@ -523,21 +534,39 @@ export function mount(container, ctx) {
         store.setTipDay(today, snapshot);
       }
       const weekly = weeklyBaseSummary({ baseCents: snapshot.baseCents, date: today });
-      const diffText = snapshot.percent > 0
-        ? `比平常多 ${snapshot.percent}%`
-        : snapshot.percent < 0
-          ? `比平常少 ${Math.abs(snapshot.percent)}%`
-          : '和平常一样';
-      // T-253：天气只改文案前缀，不参与快照 / 随机金额。同一本地日期已有缓存时直接展示，不再请求；
+      // T-253 / T-256：天气只改文案与卡片氛围，不参与快照 / 随机金额。同一本地日期已有缓存时直接展示，不再请求；
       // 当天已失败（未缓存成功结果）时也不自动重试，等用户在设置里重新打开天气开关。
       let weatherCode = null;
       const cachedWeather = tipSettings.weather ? readWeatherDay(today) : null;
       if (cachedWeather && cachedWeather.status === 'ok') weatherCode = Number(cachedWeather.weatherCode);
+      const initialWeather = weatherInfoForCode(weatherCode);
       const tipCopyEl = h(
         'p',
         { class: 'home-tip-copy', 'data-testid': 'home-tip-copy' },
-        buildTipCopy({ tipCents: snapshot.tipCents, percent: snapshot.percent, weatherCode, currency }),
+        buildTipCopy({ percent: snapshot.percent, weatherCode }),
       );
+      // T-256：天气 chip（图标 + 中文 label）只在天气成功可用时渲染；无天气 / 失败 / 关闭时保持空节点。
+      const weatherSlot = h('span', { class: 'home-tip-weather-slot' });
+      const tipMark = h('span', { class: 'home-tip-mark', 'aria-hidden': 'true' });
+      const applyWeather = (info) => {
+        const iconName = info && info.tone ? TIP_WEATHER_ICONS[info.tone] : null;
+        const usable = Boolean(iconName && info.label);
+        tipCard.setAttribute('data-weather', usable ? info.tone : 'unknown');
+        if (!usable) {
+          weatherSlot.replaceChildren();
+          tipMark.replaceChildren();
+          return;
+        }
+        weatherSlot.replaceChildren(
+          h(
+            'span',
+            { class: 'home-tip-weather', 'data-testid': 'home-tip-weather' },
+            iconEl(iconName, { size: 16 }),
+            h('span', { class: 'home-tip-weather-label' }, info.label),
+          ),
+        );
+        tipMark.replaceChildren(iconEl(iconName, { size: 132 }));
+      };
       if (tipSettings.weather && !cachedWeather) {
         weatherStart = async () => {
           const result = await loadWeatherForDate(today);
@@ -551,13 +580,9 @@ export function mount(container, ctx) {
             return;
           }
           if (result.status === 'ok' && !disposed && store.getTipSettings().weather) {
-            // 加载中先显示无天气版；成功后原位替换，不重建卡片、不改快照。
-            tipCopyEl.textContent = buildTipCopy({
-              tipCents: snapshot.tipCents,
-              percent: snapshot.percent,
-              weatherCode: result.code,
-              currency,
-            });
+            // 加载中先显示无天气版；成功后原位同步 copy、chip 与卡片氛围，不重建卡片、不改快照。
+            tipCopyEl.textContent = buildTipCopy({ percent: snapshot.percent, weatherCode: result.code });
+            applyWeather(weatherInfoForCode(result.code));
           }
         };
       }
@@ -620,23 +645,30 @@ export function mount(container, ctx) {
       );
       tipCard = h(
         'section',
-        { class: 'card home-section home-tip home-rise', style: { '--i': '7' }, 'data-testid': 'home-tip' },
-        sectionHead('今日弹性额度', `${Number(today.slice(5, 7))}月${Number(today.slice(8, 10))}日`),
+        {
+          class: 'card home-section home-tip home-rise',
+          style: { '--i': '0' },
+          'data-testid': 'home-tip',
+          'data-weather': 'unknown',
+        },
+        tipMark,
+        sectionHead('今日弹性额度', `${Number(today.slice(5, 7))}月${Number(today.slice(8, 10))}日`, weatherSlot),
+        h('p', { class: 'home-tip-label' }, '今天能花'),
         h(
           'p',
-          { class: 'home-tip-amount' },
-          `今天可以花 ${formatMoney(snapshot.tipCents, currency)}`,
+          { class: 'home-tip-amount', 'data-testid': 'home-tip-amount' },
+          formatMoney(snapshot.tipCents, currency),
         ),
         tipCopyEl,
         h(
-          'p',
-          { class: 'home-tip-diff' },
-          `${diffText} · 平常一天 ${formatMoney(snapshot.baseCents, currency)}`,
-        ),
-        h(
-          'p',
-          { class: 'home-tip-week' },
-          `本周 ${weekly.days} 天基准合计 ${formatMoney(weekly.totalCents, currency)}`,
+          'div',
+          { class: 'home-tip-meta' },
+          h('p', { class: 'home-tip-diff' }, `平时一天 ${formatMoney(snapshot.baseCents, currency)}`),
+          h(
+            'p',
+            { class: 'home-tip-week' },
+            `本周还有 ${weekly.days} 天，照平时算约 ${formatMoney(weekly.totalCents, currency)}`,
+          ),
         ),
         h(
           'div',
@@ -657,11 +689,12 @@ export function mount(container, ctx) {
           poolMessage,
         ),
       );
+      applyWeather(initialWeather);
     }
   } else {
     budgetCard = h(
       'section',
-      { class: 'card home-section home-budget is-unset home-rise', style: { '--i': '6' }, 'data-testid': 'home-budget' },
+      { class: 'card home-section home-budget is-unset home-rise', style: { '--i': '7' }, 'data-testid': 'home-budget' },
       h(
         'div',
         { class: 'home-budget-empty' },
@@ -681,7 +714,8 @@ export function mount(container, ctx) {
     );
   }
 
-  ui.mountView(container, h('section', { class: 'page home', 'data-testid': 'home' }, header, hero, todayCard, quick, recentCard, accountsCard, weekCard, budgetCard, tipCard));
+  // T-256：今日额度签紧跟页头、在首屏第一张卡；其余卡片顺序不变。tipCard 为 null 时 h 会忽略。
+  ui.mountView(container, h('section', { class: 'page home', 'data-testid': 'home' }, header, tipCard, hero, todayCard, quick, recentCard, accountsCard, weekCard, budgetCard));
   // T-254：每日预算提示通知。有当月预算 + tips.enabled + tips.notify 时才走到权限判断；
   // 首页同时要定位时先等定位结果（geo-ok → notify），再申请通知权限；拒绝后由回调持久化 tips.notify=false，不自动重弹。
   const startTipNotification = async () => {

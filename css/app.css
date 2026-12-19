@@ -8184,9 +8184,9 @@ html.has-lock body {
 }
 
 /* ===================== 主页面（首页，T-229）=====================
- * 结构见 js/views/home.js：页头 → 本月概览渐变卡 → 今日支出 → 快捷操作 → 最近记录 → 账户 → 本周小图 → 预算。
+ * 结构见 js/views/home.js：页头 → 今日额度签（T-256，有预算且启用提示时显示）→ 本月概览渐变卡 → 今日支出 → 快捷操作 → 最近记录 → 账户 → 本周小图 → 预算。
  * 卡片间距 12px、卡片内边距 16px（沿用 .card）、页头到第一张卡 8px；
- * 入场：卡片带 .home-rise，按 --i（0–6）每张错后 80ms 淡入上移；prefers-reduced-motion 由文件前方的全局规则停掉。 */
+ * 入场：卡片带 .home-rise，按 --i（0–7）每张错后 80ms 淡入上移；prefers-reduced-motion 由文件前方的全局规则停掉。 */
 .home {
   display: flex;
   flex-direction: column;
@@ -8896,77 +8896,318 @@ html.has-lock body {
   color: var(--danger);
 }
 
-/* 今日弹性额度（T-251）：锁定金额 / 较平常多少 / 本周基准 */
-.home-tip-amount {
-  margin: 10px 0 0;
-  font-size: 22px;
+/* ============ 今日弹性额度签（T-251 / T-252 / T-253 / T-256）：手作天气小票 ============
+ * 页头正下方、首屏第一张卡。两种主题都用实色墨字 + 柔和纸感渐变（--tip-bg 按 data-weather 切换，
+ * 无天气 / 加载中 / 失败时为中性靛蓝纸面）；金额独占一行大字号等宽数字，天气 chip 只在可用时出现。 */
+.home-tip {
+  /* 浅色纸签令牌：墨色 / 次要墨色 / 强调色 / 胶囊与输入框表面 */
+  --tip-ink: #1c2230;
+  --tip-ink-2: #414b5e;
+  --tip-accent: #4f46e5;
+  --tip-chip-bg: rgba(255, 255, 255, 0.70);
+  --tip-chip-ring: rgba(28, 34, 48, 0.13);
+  --tip-line: rgba(28, 34, 48, 0.17);
+  --tip-field-bg: rgba(255, 255, 255, 0.80);
+  --tip-field-ring: rgba(28, 34, 48, 0.17);
+  --tip-panel-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 78%);
+  --tip-danger: #a32016;
+  --tip-btn: #4f46e5;
+  --tip-btn-ink: #ffffff;
+  /* 无天气默认态：中性靛蓝纸感渐变 */
+  --tip-bg:
+    radial-gradient(120% 95% at 100% 0%, rgba(129, 140, 248, 0.30), rgba(129, 140, 248, 0) 58%),
+    radial-gradient(90% 72% at 0% 100%, rgba(167, 139, 250, 0.15), rgba(167, 139, 250, 0) 60%),
+    linear-gradient(160deg, #eef0fd 0%, #f4f3fb 48%, #e6e9f8 100%);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 15px 16px 12px;
+  color: var(--tip-ink);
+  background-color: #edf0fc;
+  background-image: var(--tip-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    inset 0 0 0 1px rgba(28, 34, 48, 0.07),
+    0 10px 24px rgba(49, 60, 110, 0.13);
+}
+
+/* 各天气氛围（浅色）：均由「右上柔光 + 左下反光 + 纸面斜向底色」三层组成，晴天暖杏 / 雨天蓝青一眼可分 */
+.home-tip[data-weather="clear"] {
+  --tip-accent: #b45309;
+  --tip-btn: #a8480a;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(250, 176, 44, 0.46), rgba(250, 176, 44, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(253, 186, 116, 0.26), rgba(253, 186, 116, 0) 60%),
+    linear-gradient(158deg, #fff4d8 0%, #ffefd9 46%, #ffe3c4 100%);
+  background-color: #fff0d6;
+}
+
+.home-tip[data-weather="cloudy"] {
+  --tip-accent: #475569;
+  --tip-btn: #475569;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(148, 163, 184, 0.38), rgba(148, 163, 184, 0) 60%),
+    radial-gradient(90% 75% at 0% 100%, rgba(203, 213, 225, 0.30), rgba(203, 213, 225, 0) 60%),
+    linear-gradient(158deg, #f0f3f8 0%, #e9eef5 48%, #dde5ef 100%);
+  background-color: #e9eef5;
+}
+
+.home-tip[data-weather="rain"] {
+  --tip-accent: #0369a1;
+  --tip-btn: #0369a1;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(56, 189, 248, 0.36), rgba(56, 189, 248, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(59, 130, 246, 0.20), rgba(59, 130, 246, 0) 60%),
+    linear-gradient(158deg, #e8f4ff 0%, #e3eefb 48%, #d2e2f6 100%);
+  background-color: #e3eefb;
+}
+
+.home-tip[data-weather="snow"] {
+  --tip-accent: #3b5bb5;
+  --tip-btn: #3b5bb5;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(129, 140, 248, 0.30), rgba(129, 140, 248, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(125, 211, 252, 0.28), rgba(125, 211, 252, 0) 60%),
+    linear-gradient(158deg, #edf6ff 0%, #e7f1fc 48%, #deebfa 100%);
+  background-color: #e7f1fc;
+}
+
+.home-tip[data-weather="fog"] {
+  --tip-accent: #4b5f58;
+  --tip-btn: #4b5f58;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(148, 163, 170, 0.34), rgba(148, 163, 170, 0) 60%),
+    radial-gradient(90% 75% at 0% 100%, rgba(180, 190, 186, 0.28), rgba(180, 190, 186, 0) 60%),
+    linear-gradient(158deg, #f0f2ef 0%, #e9eeea 48%, #dfe7e3 100%);
+  background-color: #e9eeea;
+}
+
+.home-tip[data-weather="storm"] {
+  --tip-accent: #5b3ec7;
+  --tip-btn: #5b3ec7;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(139, 92, 246, 0.38), rgba(139, 92, 246, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(99, 102, 241, 0.24), rgba(99, 102, 241, 0) 60%),
+    linear-gradient(158deg, #ece9fb 0%, #e4e1f6 48%, #d8d5ef 100%);
+  background-color: #e4e1f6;
+}
+
+/* 内容层压在天气水印之上；水印本身仅作低透明度装饰 */
+.home-tip > :not(.home-tip-mark) {
+  position: relative;
+  z-index: 1;
+}
+
+.home-tip-mark {
+  position: absolute;
+  top: 42px;
+  right: -20px;
+  z-index: 0;
+  display: block;
+  color: var(--tip-accent);
+  opacity: 0.13;
+  line-height: 0;
+  pointer-events: none;
+  transform: rotate(-10deg);
+}
+
+.home-tip-mark:empty {
+  display: none;
+}
+
+.home-tip-mark svg {
+  display: block;
+  width: 132px;
+  height: 132px;
+}
+
+/* 标题行：标题 + 日期（左）、天气胶囊（右） */
+.home-tip .home-section-head {
+  margin: 0 0 2px;
+  min-height: 30px;
+}
+
+.home-tip .home-section-title {
+  min-width: 0;
+  color: var(--tip-ink);
   font-weight: 700;
-  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.home-tip .home-section-sub {
+  color: var(--tip-ink-2);
+}
+
+.home-tip-weather-slot {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.home-tip-weather-slot:empty {
+  display: none;
+}
+
+.home-tip-weather {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 11px 4px 9px;
+  border-radius: 999px;
+  background: var(--tip-chip-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--tip-chip-ring),
+    0 2px 5px rgba(30, 40, 70, 0.07);
+  color: var(--tip-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.home-tip-weather svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--tip-accent);
+}
+
+.home-tip-weather-label {
+  display: inline-block;
+}
+
+/* 引导语「今天能花」：小票上的手写标签，前面一道天气色短竖线 */
+.home-tip-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--tip-ink-2);
+}
+
+.home-tip-label::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--tip-accent);
+}
+
+/* 主金额（T-256）：独占一行、大字号等宽数字，文本只含金额 */
+.home-tip-amount {
+  margin: 2px 0 0;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
-  color: var(--text);
+  font-feature-settings: "tnum" 1;
+  color: var(--tip-ink);
   overflow-wrap: anywhere;
 }
 
-/* T-253：天气文案句（无缓存 / 加载中先不显示天气前缀，成功后原位补上） */
+/* 口语化天气句（T-256：不含金额；无天气 / 加载中先无 lead，成功后原位补上） */
 .home-tip-copy {
-  margin: 6px 0 0;
-  font-size: 14px;
+  margin: 8px 0 0;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.55;
   font-variant-numeric: tabular-nums;
-  color: var(--text);
+  color: var(--tip-ink);
   overflow-wrap: anywhere;
+}
+
+/* 次要说明：平时一天 / 本周照平时算约——左侧细线像便签角的备注 */
+.home-tip-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 9px;
+  padding-left: 9px;
+  border-left: 2px solid var(--tip-line);
 }
 
 .home-tip-diff,
 .home-tip-week {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-2);
+  font-weight: 500;
+  line-height: 1.55;
+  color: var(--tip-ink-2);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
-/* 弹性额度池（T-252）：今日可花 / 池余额 / 预留输入；输入框字号 16px，可点区域 ≥ 44px */
+/* 弹性额度池（T-252）：虚线撕口 + 两侧半圆缺口的小票副券；输入框字号 16px，可点区域 ≥ 44px */
 .home-tip-pool-panel {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  position: relative;
+  margin: 14px -16px 0;
+  padding: 13px 16px 2px;
+  border-top: 1px dashed var(--tip-line);
+  background: var(--tip-panel-bg);
+}
+
+.home-tip-pool-panel::before,
+.home-tip-pool-panel::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--tip-line);
+}
+
+.home-tip-pool-panel::before {
+  left: -8px;
+}
+
+.home-tip-pool-panel::after {
+  right: -8px;
 }
 
 .home-tip-today {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.45;
-  color: var(--text);
+  color: var(--tip-ink);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .home-tip-pool {
-  margin-top: 4px;
+  margin-top: 3px;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.45;
-  color: var(--text);
+  color: var(--tip-ink);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .home-tip-pool-hint {
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: 3px;
+  font-size: 13px;
   line-height: 1.5;
-  color: var(--text-2);
+  color: var(--tip-ink-2);
   overflow-wrap: anywhere;
 }
 
 .home-tip-pool-label {
   display: block;
-  margin-top: 10px;
+  margin-top: 11px;
   font-size: 13px;
+  font-weight: 600;
   line-height: 1.5;
-  color: var(--text-2);
+  color: var(--tip-ink-2);
 }
 
 .home-tip-pool-row {
@@ -8981,15 +9222,48 @@ html.has-lock body {
   flex: 1 1 0;
   width: 100%;
   min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
   font-size: 16px;
+  font-weight: 600;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  color: var(--tip-ink);
+  background: var(--tip-field-bg);
+  border: 1px solid var(--tip-field-ring);
+  border-radius: 13px;
+  box-shadow: inset 0 1px 2px rgba(28, 34, 48, 0.05);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.home-tip-pool-input::placeholder {
+  color: var(--tip-ink-2);
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.home-tip-pool-input:focus {
+  outline: none;
+  border-color: var(--tip-accent);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.20), inset 0 1px 2px rgba(28, 34, 48, 0.05);
 }
 
 .home-tip-pool-save {
   flex: 0 0 auto;
-  padding: 0 16px;
+  min-height: 46px;
+  padding: 0 18px;
   font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--tip-btn-ink);
+  background: var(--tip-btn);
+  border-radius: 13px;
+  box-shadow: 0 3px 8px rgba(30, 35, 70, 0.16);
+}
+
+.home-tip-pool-save:focus-visible {
+  outline: 2px solid var(--tip-accent);
+  outline-offset: 2px;
 }
 
 .home-tip-pool-msg {
@@ -8997,12 +9271,231 @@ html.has-lock body {
   margin-top: 4px;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--text-2);
+  color: var(--tip-ink-2);
   overflow-wrap: anywhere;
 }
 
 .home-tip-pool-msg.is-error {
-  color: var(--danger);
+  color: var(--tip-danger);
+}
+
+/* 深色主题（手动 data-theme="dark"）：深色纸面 + 浅墨字，各天气保留可辨的冷暖色调 */
+[data-theme="dark"] .home-tip {
+  --tip-ink: #f6f4ee;
+  --tip-ink-2: #cdd2e0;
+  --tip-accent: #a5b4fc;
+  --tip-chip-bg: rgba(255, 255, 255, 0.10);
+  --tip-chip-ring: rgba(255, 255, 255, 0.17);
+  --tip-line: rgba(255, 255, 255, 0.17);
+  --tip-field-bg: rgba(255, 255, 255, 0.08);
+  --tip-field-ring: rgba(255, 255, 255, 0.19);
+  --tip-panel-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 78%);
+  --tip-danger: #fecaca;
+  --tip-btn: #4f46e5;
+  --tip-btn-ink: #ffffff;
+  --tip-bg:
+    radial-gradient(120% 95% at 100% 0%, rgba(129, 140, 248, 0.30), rgba(129, 140, 248, 0) 58%),
+    radial-gradient(90% 72% at 0% 100%, rgba(124, 58, 237, 0.20), rgba(124, 58, 237, 0) 60%),
+    linear-gradient(160deg, #262b4c 0%, #20243e 48%, #1a1e33 100%);
+  background-color: #20243e;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="dark"] .home-tip[data-weather="clear"] {
+  --tip-ink: #fbf3e2;
+  --tip-ink-2: #e2d6c2;
+  --tip-accent: #fbbf24;
+  --tip-btn: #a8480a;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(251, 191, 36, 0.26), rgba(251, 191, 36, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(217, 119, 6, 0.20), rgba(217, 119, 6, 0) 60%),
+    linear-gradient(158deg, #3b2f1e 0%, #33291a 48%, #292015 100%);
+  background-color: #33291a;
+}
+
+[data-theme="dark"] .home-tip[data-weather="cloudy"] {
+  --tip-accent: #cbd5e1;
+  --tip-btn: #475569;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(148, 163, 184, 0.26), rgba(148, 163, 184, 0) 60%),
+    radial-gradient(90% 75% at 0% 100%, rgba(100, 116, 139, 0.24), rgba(100, 116, 139, 0) 60%),
+    linear-gradient(158deg, #2c3342 0%, #252b38 48%, #1e2330 100%);
+  background-color: #252b38;
+}
+
+[data-theme="dark"] .home-tip[data-weather="rain"] {
+  --tip-ink-2: #c5d6e6;
+  --tip-accent: #7dd3fc;
+  --tip-btn: #0369a1;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(56, 189, 248, 0.28), rgba(56, 189, 248, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(37, 99, 235, 0.26), rgba(37, 99, 235, 0) 60%),
+    linear-gradient(158deg, #1d3349 0%, #182c40 48%, #132537 100%);
+  background-color: #182c40;
+}
+
+[data-theme="dark"] .home-tip[data-weather="snow"] {
+  --tip-ink-2: #ccd5ea;
+  --tip-accent: #c7d2fe;
+  --tip-btn: #3b5bb5;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(129, 140, 248, 0.30), rgba(129, 140, 248, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(56, 189, 248, 0.20), rgba(56, 189, 248, 0) 60%),
+    linear-gradient(158deg, #26304f 0%, #1f2942 48%, #1a2338 100%);
+  background-color: #1f2942;
+}
+
+[data-theme="dark"] .home-tip[data-weather="fog"] {
+  --tip-ink-2: #c9d2cf;
+  --tip-accent: #d3dcd9;
+  --tip-btn: #4b5f58;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(148, 163, 170, 0.24), rgba(148, 163, 170, 0) 60%),
+    radial-gradient(90% 75% at 0% 100%, rgba(120, 134, 130, 0.22), rgba(120, 134, 130, 0) 60%),
+    linear-gradient(158deg, #2b3336 0%, #242c2e 48%, #1f2628 100%);
+  background-color: #242c2e;
+}
+
+[data-theme="dark"] .home-tip[data-weather="storm"] {
+  --tip-ink-2: #d3cde9;
+  --tip-accent: #d8b4fe;
+  --tip-btn: #5b3ec7;
+  --tip-bg:
+    radial-gradient(125% 100% at 100% 0%, rgba(167, 139, 250, 0.32), rgba(167, 139, 250, 0) 58%),
+    radial-gradient(90% 75% at 0% 100%, rgba(99, 102, 241, 0.26), rgba(99, 102, 241, 0) 60%),
+    linear-gradient(158deg, #2e2452 0%, #271f45 48%, #1f1839 100%);
+  background-color: #271f45;
+}
+
+/* 跟随系统深色（主题为 auto 且系统深色时） */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .home-tip {
+    --tip-ink: #f6f4ee;
+    --tip-ink-2: #cdd2e0;
+    --tip-accent: #a5b4fc;
+    --tip-chip-bg: rgba(255, 255, 255, 0.10);
+    --tip-chip-ring: rgba(255, 255, 255, 0.17);
+    --tip-line: rgba(255, 255, 255, 0.17);
+    --tip-field-bg: rgba(255, 255, 255, 0.08);
+    --tip-field-ring: rgba(255, 255, 255, 0.19);
+    --tip-panel-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 78%);
+    --tip-danger: #fecaca;
+    --tip-btn: #4f46e5;
+    --tip-btn-ink: #ffffff;
+    --tip-bg:
+      radial-gradient(120% 95% at 100% 0%, rgba(129, 140, 248, 0.30), rgba(129, 140, 248, 0) 58%),
+      radial-gradient(90% 72% at 0% 100%, rgba(124, 58, 237, 0.20), rgba(124, 58, 237, 0) 60%),
+      linear-gradient(160deg, #262b4c 0%, #20243e 48%, #1a1e33 100%);
+    background-color: #20243e;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+      0 12px 28px rgba(0, 0, 0, 0.42);
+  }
+
+  :root:not([data-theme="light"]) .home-tip[data-weather="clear"] {
+    --tip-ink: #fbf3e2;
+    --tip-ink-2: #e2d6c2;
+    --tip-accent: #fbbf24;
+    --tip-btn: #a8480a;
+    --tip-bg:
+      radial-gradient(125% 100% at 100% 0%, rgba(251, 191, 36, 0.26), rgba(251, 191, 36, 0) 58%),
+      radial-gradient(90% 75% at 0% 100%, rgba(217, 119, 6, 0.20), rgba(217, 119, 6, 0) 60%),
+      linear-gradient(158deg, #3b2f1e 0%, #33291a 48%, #292015 100%);
+    background-color: #33291a;
+  }
+
+  :root:not([data-theme="light"]) .home-tip[data-weather="cloudy"] {
+    --tip-accent: #cbd5e1;
+    --tip-btn: #475569;
+    --tip-bg:
+      radial-gradient(125% 100% at 100% 0%, rgba(148, 163, 184, 0.26), rgba(148, 163, 184, 0) 60%),
+      radial-gradient(90% 75% at 0% 100%, rgba(100, 116, 139, 0.24), rgba(100, 116, 139, 0) 60%),
+      linear-gradient(158deg, #2c3342 0%, #252b38 48%, #1e2330 100%);
+    background-color: #252b38;
+  }
+
+  :root:not([data-theme="light"]) .home-tip[data-weather="rain"] {
+    --tip-ink-2: #c5d6e6;
+    --tip-accent: #7dd3fc;
+    --tip-btn: #0369a1;
+    --tip-bg:
+      radial-gradient(125% 100% at 100% 0%, rgba(56, 189, 248, 0.28), rgba(56, 189, 248, 0) 58%),
+      radial-gradient(90% 75% at 0% 100%, rgba(37, 99, 235, 0.26), rgba(37, 99, 235, 0) 60%),
+      linear-gradient(158deg, #1d3349 0%, #182c40 48%, #132537 100%);
+    background-color: #182c40;
+  }
+
+  :root:not([data-theme="light"]) .home-tip[data-weather="snow"] {
+    --tip-ink-2: #ccd5ea;
+    --tip-accent: #c7d2fe;
+    --tip-btn: #3b5bb5;
+    --tip-bg:
+      radial-gradient(125% 100% at 100% 0%, rgba(129, 140, 248, 0.30), rgba(129, 140, 248, 0) 58%),
+      radial-gradient(90% 75% at 0% 100%, rgba(56, 189, 248, 0.20), rgba(56, 189, 248, 0) 60%),
+      linear-gradient(158deg, #26304f 0%, #1f2942 48%, #1a2338 100%);
+    background-color: #1f2942;
+  }
+
+  :root:not([data-theme="light"]) .home-tip[data-weather="fog"] {
+    --tip-ink-2: #c9d2cf;
+    --tip-accent: #d3dcd9;
+    --tip-btn: #4b5f58;
+    --tip-bg:
+      radial-gradient(125% 100% at 100% 0%, rgba(148, 163, 170, 0.24), rgba(148, 163, 170, 0) 60%),
+      radial-gradient(90% 75% at 0% 100%, rgba(120, 134, 130, 0.22), rgba(120, 134, 130, 0) 60%),
+      linear-gradient(158deg, #2b3336 0%, #242c2e 48%, #1f2628 100%);
+    background-color: #242c2e;
+  }
+
+  :root:not([data-theme="light"]) .home-tip[data-weather="storm"] {
+    --tip-ink-2: #d3cde9;
+    --tip-accent: #d8b4fe;
+    --tip-btn: #5b3ec7;
+    --tip-bg:
+      radial-gradient(125% 100% at 100% 0%, rgba(167, 139, 250, 0.32), rgba(167, 139, 250, 0) 58%),
+      radial-gradient(90% 75% at 0% 100%, rgba(99, 102, 241, 0.26), rgba(99, 102, 241, 0) 60%),
+      linear-gradient(158deg, #2e2452 0%, #271f45 48%, #1f1839 100%);
+    background-color: #271f45;
+  }
+}
+
+/* 窄屏（360px）：收紧纸签内边距与金额字号，池输入 + 预留按钮仍宽松不挤 */
+@media (max-width: 360px) {
+  .home-tip {
+    padding: 14px 14px 10px;
+  }
+
+  .home-tip .home-section-head {
+    gap: 6px 8px;
+  }
+
+  .home-tip-amount {
+    font-size: 40px;
+  }
+
+  .home-tip-weather {
+    padding: 4px 9px 4px 8px;
+    font-size: 12.5px;
+  }
+
+  .home-tip-mark {
+    right: -18px;
+  }
+
+  .home-tip-pool-panel {
+    margin-left: -14px;
+    margin-right: -14px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .home-tip-pool-save {
+    padding: 0 16px;
+  }
 }
 
 @keyframes home-fill-in {

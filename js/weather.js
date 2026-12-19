@@ -1,43 +1,76 @@
-// js/weather.js — T-253 天气与大致定位（仅 Web 层）
-// 晴天/多云 →「今天天气不错」，雨天 →「今天有雨」；与当天已锁定的建议金额、涨跌合为一句。
+// js/weather.js — T-253 天气与大致定位（仅 Web 层）；T-256 扩充 WMO 映射与口语化天气句。
+// 天气只影响首页弹性额度卡的氛围与文案（lead / tone / label），不参与快照金额与随机。
 // 缓存只保留最近一次「日期 + 当天坐标 + 天气」：同一天直接复用，本地日期变化后旧记录失效并重新获取；
 // 只保存当天最近一次，不累积位置历史。定位或天气失败后记录当天失败，避免自动反复请求。
-import { formatMoney } from './money.js';
-
 export const WEATHER_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 const WEATHER_CACHE_KEY = 'qingji.weather.v1';
 const WEATHER_TIMEOUT_MS = 8000;
 
-// WMO weather_code：0 晴、1-3 多云/阴；61/63/65 小雨/中雨/大雨。
-const WEATHER_PREFIX = new Map([
-  [0, '今天天气不错'],
-  [1, '今天天气不错'],
-  [2, '今天天气不错'],
-  [3, '今天天气不错'],
-  [61, '今天有雨'],
-  [63, '今天有雨'],
-  [65, '今天有雨'],
+// WMO weather_code → [中文标签, 氛围 tone, 天气句 lead]（T-256 契约，完整映射见 tests/t256.mjs）。
+// tone：clear / cloudy / rain / snow / fog / storm，对应首页卡片的 data-weather 与天气图标。
+const WEATHER_INFO = new Map([
+  [0, ['晴', 'clear', '今天天气不错']],
+  [1, ['晴间多云', 'clear', '今天天气不错']],
+  [2, ['多云', 'cloudy', '今天多云']],
+  [3, ['阴', 'cloudy', '今天天有点阴']],
+  [45, ['雾', 'fog', '今天有雾']],
+  [48, ['雾', 'fog', '今天有雾']],
+  [51, ['毛毛雨', 'rain', '今天有毛毛雨']],
+  [53, ['毛毛雨', 'rain', '今天有毛毛雨']],
+  [55, ['毛毛雨', 'rain', '今天有毛毛雨']],
+  [56, ['冻毛毛雨', 'rain', '今天有冻毛毛雨']],
+  [57, ['冻毛毛雨', 'rain', '今天有冻毛毛雨']],
+  [61, ['小雨', 'rain', '今天有小雨']],
+  [63, ['中雨', 'rain', '今天有中雨']],
+  [65, ['大雨', 'rain', '今天有大雨']],
+  [66, ['冻雨', 'rain', '今天有冻雨']],
+  [67, ['冻雨', 'rain', '今天有冻雨']],
+  [71, ['小雪', 'snow', '今天有小雪']],
+  [73, ['中雪', 'snow', '今天有中雪']],
+  [75, ['大雪', 'snow', '今天有大雪']],
+  [77, ['米雪', 'snow', '今天有米雪']],
+  [80, ['阵雨', 'rain', '今天有阵雨']],
+  [81, ['阵雨', 'rain', '今天有阵雨']],
+  [82, ['阵雨', 'rain', '今天有阵雨']],
+  [85, ['阵雪', 'snow', '今天有阵雪']],
+  [86, ['阵雪', 'snow', '今天有阵雪']],
+  [95, ['雷阵雨', 'storm', '今天可能有雷阵雨']],
+  [96, ['雷阵雨', 'storm', '今天可能有雷阵雨']],
+  [99, ['雷阵雨', 'storm', '今天可能有雷阵雨']],
 ]);
 
 // 同一天的并发挂载共用一个进行中的请求（页面切走再回来不重复拉取）。
 const inFlight = new Map();
 
-export function weatherPrefixForCode(code) {
-  if (code === null || code === undefined || code === '') return '';
-  const value = Number(code);
-  if (!Number.isFinite(value)) return '';
-  return WEATHER_PREFIX.get(Math.round(value)) || '';
+function emptyWeatherInfo() {
+  return { label: '', tone: '', lead: '' };
 }
 
-// 首页 home-tip-copy 的唯一文案来源。金额取当天快照，天气只改前缀，不改快照/随机金额。
-export function buildTipCopy({ tipCents, percent, weatherCode = null, currency = '¥' }) {
-  const diffText = percent > 0
-    ? `比平常多${percent}%`
-    : percent < 0
-      ? `比平常少${Math.abs(percent)}%`
-      : '与平常持平';
-  const prefix = weatherPrefixForCode(weatherCode);
-  return `${prefix ? `${prefix}，` : ''}今日建议${formatMoney(tipCents, currency)}，${diffText}。`;
+// 按 WMO 码取天气信息；支持数字字符串（如 '55'）。未知 / null / 空 / 非法输入返回三个空串。
+export function weatherInfoForCode(code) {
+  if (typeof code !== 'number' && typeof code !== 'string') return emptyWeatherInfo();
+  if (typeof code === 'string' && code.trim() === '') return emptyWeatherInfo();
+  const value = Number(code);
+  if (!Number.isFinite(value)) return emptyWeatherInfo();
+  const entry = WEATHER_INFO.get(Math.round(value));
+  if (!entry) return emptyWeatherInfo();
+  return { label: entry[0], tone: entry[1], lead: entry[2] };
+}
+
+// 兼容旧调用：只取天气句前缀（lead）。
+export function weatherPrefixForCode(code) {
+  return weatherInfoForCode(code).lead;
+}
+
+// 首页 home-tip-copy 的唯一文案来源（T-256）：不含金额，口语化天气句 + 建议 + 趋势。
+// 金额由主数字与 diff/week 单独展示；天气只改文案，不改快照 / 随机金额。
+export function buildTipCopy({ percent, weatherCode = null }) {
+  const p = Number(percent);
+  const pct = Number.isFinite(p) ? p : 0;
+  const advice = pct > 0 ? '手头可以松快些' : pct < 0 ? '花销收着点' : '照常安排就好';
+  const trend = pct > 0 ? `比平时多${pct}%` : pct < 0 ? `比平时少${-pct}%` : '和平时一样';
+  const lead = weatherInfoForCode(weatherCode).lead;
+  return `${lead ? `${lead}，` : ''}${advice}：${trend}。`;
 }
 
 function storageOrNull() {

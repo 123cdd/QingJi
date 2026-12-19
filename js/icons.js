@@ -75,6 +75,18 @@ const PATHS = {
 
 // PATHS-END
 
+// T-256 天气图标（云 / 雨 / 雪 / 雾 / 雷）：未走 iconfont 抓取流程，手绘补充；
+// 沿用同一套规范：24×24 viewBox、只画几何、颜色一律 currentColor，模块顶层不访问 DOM。
+const WEATHER_PATHS = {
+  cloud: '<path d="M7.3 18.4h9.2a4.3 4.3 0 0 0 1.05-8.47A5.9 5.9 0 0 0 6.05 11.4a3.55 3.55 0 0 0 1.25 7z"/>',
+  'cloud-rain': '<path d="M7.2 14.6h9.4a3.9 3.9 0 0 0 1-7.68A5.4 5.4 0 0 0 6.6 8.3a3.2 3.2 0 0 0 .6 6.3z"/><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.6 17l-1.1 2.6"/><path d="M12.6 17l-1.1 2.6"/><path d="M16.6 17l-1.1 2.6"/></g>',
+  'cloud-snow': '<path d="M7.2 14.4h9.4a3.9 3.9 0 0 0 1-7.68A5.4 5.4 0 0 0 6.6 8.1a3.2 3.2 0 0 0 .6 6.3z"/><circle cx="8.1" cy="17.8" r="1.35"/><circle cx="12" cy="20" r="1.35"/><circle cx="15.9" cy="17.8" r="1.35"/>',
+  'cloud-fog': '<path d="M7.2 13.6h9.4a3.7 3.7 0 0 0 .9-7.3A5.2 5.2 0 0 0 6.7 7.5a3.1 3.1 0 0 0 .5 6.1z"/><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5.5 16.2h10.2"/><path d="M8.2 19.2h10.3"/></g>',
+  'cloud-lightning': '<path d="M7.2 13.6h9.4a3.7 3.7 0 0 0 .9-7.3A5.2 5.2 0 0 0 6.7 7.5a3.1 3.1 0 0 0 .5 6.1z"/><path d="M13 15.3l-3.4 4.7h2.6l-0.9 3.3 3.9-5.1h-2.5l0.3-2.9z"/>',
+};
+
+Object.assign(PATHS, WEATHER_PATHS);
+
 const FALLBACK_ICON = 'other';
 const DEFAULT_SIZE = 24;
 
