@@ -1520,6 +1520,26 @@
         "log": "runs/T-255-20261218-221031/verify.log",
         "seconds": 138.5
       }
+    },
+    {
+      "id": "T-256",
+      "title": "首页弹性额度卡重做：首屏前置、天气氛围与口语化文案",
+      "priority": 27,
+      "allowed_paths": [
+        "js/views/home.js",
+        "js/weather.js",
+        "js/icons.js",
+        "css/app.css"
+      ],
+      "verify": "node tests/run-all.mjs t256 t253 t251 t254 t252 t229",
+      "acceptance": [
+        "天气：js/weather.js 导出 weatherInfoForCode(code) 返回 {label,tone,lead}，完整覆盖 WMO 0/1/2/3、45/48、51/53/55、56/57、61/63/65、66/67、71/73/75、77、80/81/82、85/86、95/96/99；tone 为 clear/cloudy/rain/snow/fog/storm；未知/空/非法输入返回空串字段。buildTipCopy 改为不含金额的口语化天气句：有天气为“{lead}，{手头可以松快些|花销收着点|照常安排就好}：{比平时多N%|比平时少N%|和平时一样}。”，无天气时省略 lead；“今日建议”“比平常”不再出现在首页卡片。保留现有缓存、定位、失败/拒绝降级、按天缓存和通知行为。",
+        "卡片：首页 [data-testid=home-tip] 移到页头 .home-header 之后、月概览 [data-testid=home-month] 之前（首屏显眼位置）；重排 --i 动画序号。新增 [data-testid=home-tip-weather] 天气 chip（SVG 图标 + 中文 label；无天气/失败时不渲染）且卡片 data-weather 标记 tone；新增 [data-testid=home-tip-amount] 单独展示主金额（formatMoney，字号 ≥36px），保留「今日弹性额度」标题、今天能花引导语、home-tip-copy、home-tip-today、home-tip-pool、home-tip-pool-input、home-tip-pool-save、home-tip-pool-message 及既有快照/预留/额度池逻辑；.home-tip-diff 文案改为“平时一天 ¥…”，.home-tip-week 改为“本周还有 N 天，照平时算约 ¥…”。异步天气到达后同步更新 copy、chip、data-weather。",
+        "视觉：卡片不再是普通白卡；按 data-weather（及无天气默认状态）使用柔和天气氛围渐变，晴天/雨天等视觉可区分，浅/深色主题均保持文字对比度；天气 chip 与图标清晰且有设计细节；360px 宽度无横向溢出，可点控件 ≥44px，沿用现有 CSS 变量/主题与动效降级；不引入新依赖，不联网获取图片或字体。",
+        "质量：保持 T-251/252/253/254/229 全部既有功能与回归；不修改 tests/、prd.json、progress.txt、AGENTS.md、loop.mjs、server.mjs、package.json；只改 allowed_paths 内文件；不 commit。"
+      ],
+      "passes": false,
+      "attempted": 0
     }
   ]
 }

@@ -338,8 +338,8 @@ await test('8', '首页今日提示：首次打开锁定、切换/重载不变�
 
     let tipText = await text(p, 'home-tip');
     assert(tipText.includes('32.25'), `应显示锁定金额 32.25，实际：${tipText}`);
-    assert(/比平常多\s*6\s*[%％]/.test(tipText), `应显示比平常多 6%，实际：${tipText}`);
-    assert(tipText.includes('平常一天') && tipText.includes('30.43'), `应显示平常一天 30.43，实际：${tipText}`);
+    assert(/比平时多\s*6\s*[%％]/.test(tipText), `应显示比平时多 6%，实际：${tipText}`);
+    assert(tipText.includes('平时一天') && tipText.includes('30.43'), `应显示平时一天 30.43，实际：${tipText}`);
     assert(tipText.includes('本周') && tipText.includes('91.29'), `应显示周基准汇总 91.29，实际：${tipText}`);
     await noOverflow(p, 'T-251 今日提示');
 

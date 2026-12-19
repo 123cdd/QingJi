@@ -20,12 +20,14 @@
 //   - 天气加载中或接口 reject/HTTP 500 时不得阻塞首页：先显示无天气版，加载成功后原位更新为天气版；
 //     失败不产生 pageerror/console.error，不自动反复请求。
 //   - 天气按天缓存：同一天重载不再 fetch；次日（本地日期）重新 fetch。
-//   - 天气文案与金额、涨跌同句，放在 [data-testid="home-tip-copy"] 单个元素中；空格会被规范化比较：
-//       天气码 0/1/2/3 → “今天天气不错”；61/63/65 → “今天有雨”；
-//       p=+6（2026-01-09，B=100000）有天气：“今天天气不错，今日建议¥46.07，比平常多6%。”
-//       p=-8（2026-02-06，B=100000）有雨：“今天有雨，今日建议¥39.99，比平常少8%。”
-//       p=0（2026-01-13，B=100000）晴天：“今天天气不错，今日建议¥52.63，与平常持平。”
-//       无天气/降级：“今日建议¥46.07，比平常多6%。”
+//   - 天气 chip 位于 [data-testid="home-tip-weather"]（含天气图标）；
+//     卡片 [data-testid="home-tip"] 用 data-weather 标记 tone（clear/cloudy/rain/snow/fog/storm），无天气时无 chip；
+//     文案放在 [data-testid="home-tip-copy"] 单个元素中，口语化且不再包含金额；空格会被规范化比较：
+//       p=+6（2026-01-09，B=100000）晴天：“今天天气不错，手头可以松快些：比平时多6%。”
+//       p=-8（2026-02-06，B=100000）小雨：“今天有小雨，花销收着点：比平时少8%。”
+//       p=0（2026-01-13，B=100000）晴天：“今天天气不错，照常安排就好：和平时一样。”
+//       无天气/降级：“手头可以松快些：比平时多6%。”
+//       （完整 WMO 映射与天气句规则见 T-256）
 //   - 新增开关 testid：tip-enabled、tip-weather（checkbox，设置→偏好，security 组内；不新增 settings group/tab，
 //     不破坏 T-250 的 4 页签/5 组）。
 import { suite, test, finish, assert, eq } from './harness.mjs';
@@ -37,10 +39,10 @@ const NOW = '2026-01-09T09:00:00+08:00'; // 周五，p=+6
 const TOMORROW = '2026-01-10T09:00:00+08:00';
 const RAIN_DAY = '2026-02-06T09:00:00+08:00'; // p=-8
 const ZERO_DAY = '2026-01-13T09:00:00+08:00'; // p=0
-const NICE_COPY = '今天天气不错，今日建议¥46.07，比平常多6%。';
-const FALLBACK_COPY = '今日建议¥46.07，比平常多6%。';
-const RAIN_COPY = '今天有雨，今日建议¥39.99，比平常少8%。';
-const ZERO_COPY = '今天天气不错，今日建议¥52.63，与平常持平。';
+const NICE_COPY = '今天天气不错，手头可以松快些：比平时多6%。';
+const FALLBACK_COPY = '手头可以松快些：比平时多6%。';
+const RAIN_COPY = '今天有小雨，花销收着点：比平时少8%。';
+const ZERO_COPY = '今天天气不错，照常安排就好：和平时一样。';
 
 const norm = (s) => String(s).replace(/\s+/g, '').replace(/％/g, '%');
 
@@ -247,7 +249,15 @@ async function seedDay(page, date) {
   }, { date, snapshot });
 }
 
-await test('1', '首次有预算时请求大致定位并拉取 Open-Meteo 当前天气，展示同句文案', async () => {
+async function assertWeatherChip(page, label, tone, tag) {
+  const chip = page.locator('[data-testid="home-tip-weather"]').first();
+  await chip.waitFor({ state: 'visible', timeout: 5000 });
+  eq(norm(await chip.innerText()), label, `${tag}：天气 chip 文本`);
+  assert((await chip.locator('svg').count()) >= 1, `${tag}：天气 chip 应带图标`);
+  eq(await page.locator('[data-testid="home-tip"]').first().getAttribute('data-weather'), tone, `${tag}：data-weather`);
+}
+
+await test('1', '首次有预算时请求大致定位并拉取 Open-Meteo 当前天气，展示天气 chip 与口语化文案', async () => {
   const app = await launchApp({ now: NOW, initScript: installStubs });
   try {
     const p = app.page;
@@ -264,6 +274,7 @@ await test('1', '首次有预算时请求大致定位并拉取 Open-Meteo 当前
     await p.reload({ waitUntil: 'load' });
     await p.locator('[data-testid="home-tip"]').waitFor({ state: 'visible', timeout: 5000 });
     await waitCopy(p, NICE_COPY, '晴天文案');
+    await assertWeatherChip(p, '晴', 'clear', '晴天');
     await waitUntil(() => geoCount(p), (n) => n === 1, '应发起且只发起 1 次定位请求');
 
     const geo = await p.evaluate(() => window.__geo.calls);
@@ -299,6 +310,7 @@ await test('2', '天气按天缓存：同日重载不重复请求，次日重新
     await seedActiveTip(p);
     await p.reload({ waitUntil: 'load' });
     await waitCopy(p, NICE_COPY, '首日晴天文案');
+    await assertWeatherChip(p, '晴', 'clear', '首日晴天');
     await waitUntil(() => weatherCount(p), (n) => n === 1, '首日应请求一次天气');
 
     await p.reload({ waitUntil: 'load' });
@@ -310,11 +322,12 @@ await test('2', '天气按天缓存：同日重载不重复请求，次日重新
     await setNow(p, TOMORROW);
     const copy = await waitCopy(
       p,
-      /^今天有雨，今日建议¥\d+\.\d{2}，(?:比平常(?:多|少)\d+%|与平常持平)。$/,
+      /^今天有小雨，(?:手头可以松快些|花销收着点|照常安排就好)：(?:比平时(?:多|少)\d+%|和平时一样)。$/,
       '次日应显示雨天文案',
     );
+    await assertWeatherChip(p, '小雨', 'rain', '次日雨天');
     await waitUntil(() => weatherCount(p), (n) => n >= 1, '次日应重新请求天气');
-    assert(copy.startsWith('今天有雨，今日建议¥'), `次日天气变化后文案应更新，实际：${copy}`);
+    assert(copy.startsWith('今天有小雨，'), `次日天气变化后文案应更新，实际：${copy}`);
     app.noErrors('T-253 天气缓存');
   } finally {
     await app.close();
@@ -337,6 +350,7 @@ await test('3', '天气加载中首页不阻塞：先显示无天气版，返回
     await waitUntil(() => weatherCount(p), (n) => n === 1, '应发起天气请求');
     await waitUntil(() => p.evaluate(() => typeof window.__weatherRelease), (v) => v === 'function', '天气请求应处于延迟返回状态');
     await waitCopy(p, FALLBACK_COPY, '加载中先显示无天气版');
+    eq(await p.locator('[data-testid="home-tip-weather"]').count(), 0, '加载中尚无天气 chip');
     await noOverflow(p, 'T-253 加载中');
     eq(await weatherCount(p), 1, '加载中不应重复请求天气');
 
@@ -344,6 +358,7 @@ await test('3', '天气加载中首页不阻塞：先显示无天气版，返回
       if (window.__weatherRelease) window.__weatherRelease();
     });
     await waitCopy(p, NICE_COPY, '延迟返回后更新为天气版');
+    await assertWeatherChip(p, '晴', 'clear', '延迟返回');
     app.noErrors('T-253 非阻塞');
   } finally {
     await app.close();
@@ -369,6 +384,7 @@ await test('4', '天气接口 reject 或 HTTP 500 时静默降级，仍显示预
       await waitCopy(p, FALLBACK_COPY, `${mode}：降级无天气文案`);
       await p.waitForTimeout(250);
       eq(norm(await text(p, 'home-tip-copy')), FALLBACK_COPY, `${mode}：不应显示天气句`);
+      eq(await p.locator('[data-testid="home-tip-weather"]').count(), 0, `${mode}：失败时不应显示天气 chip`);
       eq(await weatherCount(p), 1, `${mode}：失败后不应自动反复请求天气`);
       app.noErrors(`T-253 ${mode}`);
     } finally {
@@ -417,6 +433,7 @@ await test('5', '定位拒绝后关闭天气开关、不自动重试；设置中
     await waitUntil(async () => (await storeTipSettings(p)).weather, (v) => v === true, '手动重新开启天气');
     await tap(p, 'tab-home');
     await waitCopy(p, NICE_COPY, '手动重试后恢复天气文案');
+    await assertWeatherChip(p, '晴', 'clear', '手动重试');
     await waitUntil(() => geoCount(p), (n) => n >= 1, '手动重试应请求定位');
     await waitUntil(() => weatherCount(p), (n) => n >= 1, '手动重试应请求天气');
     app.noErrors('T-253 定位拒绝与重试');
@@ -438,6 +455,7 @@ await test('6', '天气映射与下浮文案：雨天 p<0、晴天 p=0', async (
     await seedDay(p, '2026-02-06');
     await p.reload({ waitUntil: 'load' });
     await waitCopy(p, RAIN_COPY, '雨天/下浮文案');
+    await assertWeatherChip(p, '小雨', 'rain', '小雨');
     app.noErrors('T-253 雨天文案');
   } finally {
     await app.close();
@@ -455,6 +473,7 @@ await test('6', '天气映射与下浮文案：雨天 p<0、晴天 p=0', async (
     await seedDay(p, '2026-01-13');
     await p.reload({ waitUntil: 'load' });
     await waitCopy(p, ZERO_COPY, '天气/持平文案');
+    await assertWeatherChip(p, '晴', 'clear', '晴天持平');
     app.noErrors('T-253 持平文案');
   } finally {
     await app.close();
@@ -494,6 +513,7 @@ await test('7', '设置开关：关闭天气不再请求；关闭每日提示隐
     await p.locator('[data-testid="home-tip"]').waitFor({ state: 'visible', timeout: 5000 });
     await waitCopy(p, FALLBACK_COPY, '关闭天气后仍显示预算文案');
     await p.waitForTimeout(300);
+    eq(await p.locator('[data-testid="home-tip-weather"]').count(), 0, '关闭天气时不应显示天气 chip');
     eq(await geoCount(p), 0, '关闭天气后不应请求定位');
     eq(await weatherCount(p), 0, '关闭天气后不应请求天气');
 
